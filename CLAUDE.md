@@ -47,6 +47,8 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 
 ## Commands (fill in as they exist)
 
+[README.md](README.md) is the human guide to running the bench (logins, scenarios, gotchas). Keep it in step when commands, flags or scenarios change.
+
 ```
 make sim                         # tbs-sim on configs/2x20.yaml, tag server :8091 (CONFIG=…, SPEED=…)
 make scenario S=tube-blockage SPEED=600   # SPEED=0 = flat out

@@ -1,1 +1,166 @@
-# tbs-sim
+# TBS proof of concept
+
+A supervisory app and a simulated PLC for tube bundle gas monitoring in underground mines.
+
+- **`tbs-sim`** is a simulated PLC and plant: it sequences sample points, runs the pumps and valves, and simulates the analysers, tubes, room safety system and UPS. It is a bench tool only, never a production controller.
+- **`tbs-server`** is the supervisory app: it reads the PLC, records readings to the historian, runs the calculations and alarms, and serves the HMI.
+- **The HMI** (`web/`) runs in a browser. It has the overview, points, mine map, Coward explosibility diagram, alarms, and the maintenance mimic.
+
+[PLAN.md](PLAN.md) is the design: scope, architecture, the PLC tag contract, decisions made so far, and open questions for the domain team (§12).
+
+## Setup (once)
+
+You need:
+
+- **Go** 1.26 or later.
+- **Node.js** 20.19 or later, for the HMI.
+- **PostgreSQL with TimescaleDB**, optional. Without it, run the server with `DB=memory` (nothing is kept).
+
+```
+make web-install      # HMI dependencies
+make web-build        # build the HMI; tbs-server serves it
+make db-setup         # optional: creates the tbs and tbs_test databases (asks for sudo)
+```
+
+## A bench session
+
+Run each in its own terminal, from the repo root:
+
+```
+make sim              # the simulated PLC (tag server on :8091)
+make server           # the app (on :8090), following the sim
+```
+
+Then open **http://localhost:8090**.
+
+| What | Where |
+|---|---|
+| HMI and API | http://localhost:8090 (`/api/...`, live feed at `/ws/live`) |
+| Sim tag server | `ws://localhost:8091/tags` |
+| HMI dev server (only when working on the HMI) | `make web`, then http://localhost:5173 |
+
+Stopping and restarting either side is fine: the server reconnects to the sim, and the HMI reconnects to the server.
+
+### Options
+
+`make sim` and `make server` take these variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SPEED` | `60` | Sim speed × real time (1–600; `0` = as fast as possible). See [Sim speed](#sim-speed-compresses-everything) below. |
+| `CONFIG` | `configs/2x20.yaml` | Site config. **The sim and the server must use the same one.** |
+| `DB` | local Postgres | `DB=memory` runs the server without a database. |
+
+Example configs:
+
+- `configs/2x20.yaml`: 2 banks of 20 points;
+- `configs/1x40.yaml`: 1 bank of 40;
+- `configs/4x10.yaml`: 4 banks of 10.
+
+All the flags are listed by `go run ./cmd/tbs-sim -h` and `go run ./cmd/tbs-server -h`.
+
+## Logging in
+
+Anyone can **view** without logging in. **Operating** needs a login: acknowledging or shelving alarms, maintenance mode, devices, routes and calibration. (`tbs-server -public-view=false` requires a login to view as well.)
+
+**The first admin.** The first time the server starts with an empty user list, it creates a user called `admin`:
+
+- with the password in `TBS_ADMIN_PASSWORD`, if that's set:
+  ```
+  TBS_ADMIN_PASSWORD='choose-one' make server
+  ```
+- otherwise with a **random password, printed once** in the server's log ("no users: created user admin with a generated password"). Copy it then: it is never shown again, and only a hash is stored.
+
+With `DB=memory` there are no stored users, so this happens on every start.
+
+**Adding users** (also the way back in if the admin password is lost):
+
+```
+TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server useradd \
+  -db 'postgres:///tbs?host=/var/run/postgresql' -username jo -name "Jo Smith" -roles operate
+```
+
+| Role | Can |
+|---|---|
+| `view` | Look at everything. |
+| `operate` | Alarm actions, maintenance mode, device control, routes, calibration checks. |
+| `configure` | Push the site configuration to the PLC. |
+| `admin` | All of the above. |
+
+## Scenarios
+
+`make sim` runs with fresh air at every point, and nothing happens. Scenarios add gas and events:
+
+```
+make scenario S=explosive-demo SPEED=20
+```
+
+| Scenario | What it shows | Length (plant time) | Suggested `SPEED` |
+|---|---|---|---|
+| `explosive-demo` | A seal breach to explosive, a seal drifting into explosive, a methane build-up and a heating (CO, Graham's ratio). Alarms within ~40–90 min. | 3 h | 20 |
+| `normal` | Normal operation: fresh air, returns, fuel-rich and inert goaf seals. Raises no alarms. | 2 h | 60 |
+| `sealed-area` | Air ingress drives a seal toward explosive over hours: a trajectory warning with an ETA, then the explosive alarm. | 12 h | 600 |
+| `tube-blockage` | P07's tube blocks 25 min in. | 1 h 30 min | 60 |
+| `analyser-fault` | Analyser A-LO loses comms from 20 to 60 min; the bank runs degraded. | 1 h 30 min | 60 |
+| `room-trip` | Hazardous-area power trips for 20 min: one trip state, no flood of knock-on faults. | 4 h | 60 |
+| `pump-inhibit` | The room system inhibits the sample pumps for 15 min. | 1 h 30 min | 60 |
+| `mains-failure` | Mains fails, the UPS runs flat, power returns 20 min later. | 4 h | 60 |
+| `ups-bypass` | The UPS is left in bypass for an hour. | 1 h 30 min | 60 |
+| `comms-lost` | The PLC link drops for 15 min: stale data, then recovery with a recorded gap. | 1 h | 60 |
+
+Each file in `scenarios/` explains itself at the top. Scenarios use `configs/2x20.yaml`, the server's default.
+
+**A scenario stops at its length.** When it ends, the sim exits and the server shows *PLC comms lost*. To keep it going (the gases hold their final values):
+
+```
+go run ./cmd/tbs-sim -scenario scenarios/explosive-demo.yaml -speed 20 -duration 24h
+```
+
+## Things that catch people out
+
+### Sim speed compresses everything
+
+At `SPEED=60`, one real second is a minute of plant time, for everything: valve travel, fault delays, calibration settling, and the 30-minute maintenance timeout (about 30 real seconds). The HMI shows plant time ("times out in 29 min").
+
+**For maintenance work, run the sim at real time: `make sim SPEED=1`.** Use high speeds to watch sequencing and scenarios.
+
+### Sped-up runs and the database
+
+Readings are timestamped with the PLC's clock. A sped-up sim's clock runs ahead of real time: an hour at 60× puts it more than two days ahead. Every time you restart the sim, its clock goes back to *now*. With Postgres, the stored history then holds readings dated in the "future" from earlier runs. Those count as the newest readings and hide what the current run is doing (e.g. an explosive point that the Explosibility page treats as fresh air).
+
+A real PLC's clock doesn't do this. On the bench:
+
+- for demos, use **`make server DB=memory`** and start clean each time; or
+- clear the bench history (**this deletes all readings, alarms, events and the audit log; users are kept**):
+  ```
+  psql 'postgres:///tbs?host=/var/run/postgresql' -c "TRUNCATE readings, point_values, tube_samples, events, alarm_log, alarms_current, commands, audit_log, calibrations, app_status"
+  ```
+
+### Maintenance: one gas source at a time
+
+The PLC allows only one gas source into a bank's sample line at a time. Sources are a point's select valve, a cal cylinder, reference air, bag in, and the crossover. Taking a bank into maintenance leaves every valve as it was, so the point being sampled still has its select valve open. To flow a cylinder by hand, close that valve first; the refusal message names it (e.g. `PV-P05`). Or use **Workflows → Calibration check**, which sets every valve for you.
+
+On the mimic, hover over any symbol to see its device ID. Point select valves are in the manifold, under each numbered tube.
+
+### Pending is normal
+
+Device requests on the mimic stay *pending* until the PLC has accepted them **and** reported the new state. The HMI never shows a change before the PLC does. If the PLC refuses, the reason is shown; if it doesn't answer, you're told it may not have happened.
+
+## Tests
+
+```
+make test       # Go and HMI tests: configs load, scenarios play, the app end to end
+make test-db    # the same plus the Postgres historian (needs make db-setup)
+make check      # formatting, go vet, then the tests: what CI should run
+```
+
+## Layout of the repo
+
+| Path | What |
+|---|---|
+| `cmd/tbs-sim`, `cmd/tbs-server` | The two programs. |
+| `configs/` | Example site configs (generated by `scripts/gen-example-configs.py`: edit that, not the YAML). |
+| `scenarios/` | Sim scenarios. |
+| `layouts/` | Maintenance mimic layouts. |
+| `internal/` | The Go code; [CLAUDE.md](CLAUDE.md) has a map. |
+| `web/` | The HMI (React, Vite, TypeScript). |
