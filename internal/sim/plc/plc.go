@@ -15,19 +15,8 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/sim/simio"
 )
 
-// Tags is the PLC's whole tag database, as exposed by the tag contract.
-type Tags struct {
-	System       contract.System
-	Bank         [contract.MaxBanks]contract.Bank
-	Analyser     [contract.MaxAnalysers]contract.Analyser
-	Point        [contract.MaxPoints]contract.Point
-	Device       [contract.MaxDevices]contract.Device
-	Cmd          contract.Cmd
-	CmdAck       contract.CmdAck
-	AppHeartbeat int32
-	ParamStage   contract.Params
-	ParamActive  contract.Params
-}
+// Tags is the PLC's whole tag database.
+type Tags = contract.Tags
 
 // PLC is the simulated controller. Scan runs the program; the Write methods
 // are the app-writable tags. All methods are safe for concurrent use.
@@ -45,6 +34,9 @@ type PLC struct {
 	appHBSeen  bool
 	appHBAt    time.Time
 	hbAcc      time.Duration
+
+	// watchdogClock times the app heartbeat; nil = scan (PLC) time.
+	watchdogClock func() time.Time
 
 	// Current scan.
 	now time.Time
@@ -163,9 +155,12 @@ func (p *PLC) Scan(now time.Time, dt time.Duration, in *simio.Inputs, out *simio
 	p.now, p.dt, p.in = now, dt, in
 
 	if p.firstScan {
-		// Never act on a command left over from before a restart.
+		// Never act on a command written while the PLC wasn't running, and
+		// never pretend it was done: reject it explicitly.
+		if c := p.tags.Cmd; c.Seq != p.tags.CmdAck.Seq {
+			p.tags.CmdAck = contract.CmdAck{Seq: c.Seq, Result: int32(contract.ResultRejectedMode), Reason: contract.ReasonNotRunning}
+		}
 		p.lastCmdSeq = p.tags.Cmd.Seq
-		p.tags.CmdAck.Seq = p.tags.Cmd.Seq
 		p.lastAppHB = p.tags.AppHeartbeat
 		p.firstScan = false
 	}
@@ -183,13 +178,27 @@ func (p *PLC) Scan(now time.Time, dt time.Duration, in *simio.Inputs, out *simio
 	p.writeStatus()
 }
 
+// UseWallClockWatchdog times the app heartbeat on the given clock instead
+// of scan time. The app heartbeat is a comms watchdog, so when the sim runs
+// accelerated and a real app writes it in wall time, it must be timed in
+// wall time too. (On a real PLC the two clocks are the same.)
+func (p *PLC) UseWallClockWatchdog(clock func() time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.watchdogClock = clock
+}
+
 func (p *PLC) appHeartbeat() {
+	now := p.now
+	if p.watchdogClock != nil {
+		now = p.watchdogClock()
+	}
 	if hb := p.tags.AppHeartbeat; hb != p.lastAppHB {
 		p.lastAppHB = hb
 		p.appHBSeen = true
-		p.appHBAt = p.now
+		p.appHBAt = now
 	}
-	p.tags.System.AppHeartbeatOK = p.appHBSeen && p.now.Sub(p.appHBAt) < AppHeartbeatTimeout
+	p.tags.System.AppHeartbeatOK = p.appHBSeen && now.Sub(p.appHBAt) < AppHeartbeatTimeout
 }
 
 func (p *PLC) hazOK() bool {

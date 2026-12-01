@@ -7,47 +7,47 @@ package config
 type Config struct {
 	// Version is the master config version, pushed to the PLC as
 	// ConfigVersion. Bump it on every change.
-	Version int  `yaml:"version"`
-	Site    Site `yaml:"site"`
+	Version int  `yaml:"version" json:"version"`
+	Site    Site `yaml:"site" json:"site"`
 }
 
 // Site describes one tube bundle installation.
 type Site struct {
-	Name               string              `yaml:"name"`
-	Cabinets           []Cabinet           `yaml:"cabinets"`
-	Banks              []Bank              `yaml:"banks"`  // 1..4
-	Points             []Point             `yaml:"points"` // ≤ 40 total
-	InterfaceConsumers []InterfaceConsumer `yaml:"interface_consumers"`
-	GCPod              *GCPod              `yaml:"gc_pod"` // optional module
+	Name               string              `yaml:"name" json:"name"`
+	Cabinets           []Cabinet           `yaml:"cabinets" json:"cabinets"`
+	Banks              []Bank              `yaml:"banks" json:"banks"`   // 1..4
+	Points             []Point             `yaml:"points" json:"points"` // ≤ 40 total
+	InterfaceConsumers []InterfaceConsumer `yaml:"interface_consumers" json:"interface_consumers"`
+	GCPod              *GCPod              `yaml:"gc_pod" json:"gc_pod"` // optional module
 }
 
 // Cabinet is a control cabinet on the non-hazardous side.
 type Cabinet struct {
-	ID   string `yaml:"id"`
-	Name string `yaml:"name"`
+	ID   string `yaml:"id" json:"id"`
+	Name string `yaml:"name" json:"name"`
 }
 
 // Bank is a selector manifold with its own sample pump and analysers.
 type Bank struct {
-	ID            string `yaml:"id"`
-	Name          string `yaml:"name"`
-	Cabinet       string `yaml:"cabinet"`
-	ManifoldPorts int    `yaml:"manifold_ports"` // physical ports on the manifold
+	ID            string `yaml:"id" json:"id"`
+	Name          string `yaml:"name" json:"name"`
+	Cabinet       string `yaml:"cabinet" json:"cabinet"`
+	ManifoldPorts int    `yaml:"manifold_ports" json:"manifold_ports"` // physical ports on the manifold
 
-	Analysers []Analyser `yaml:"analysers"` // 1..2
+	Analysers []Analyser `yaml:"analysers" json:"analysers"` // 1..2
 
 	// RangeSwitch says how to pick the reported value for each gas measured
 	// by both analysers. Required for every such gas; only valid with 2.
-	RangeSwitch map[Gas]RangeSwitch `yaml:"range_switch"`
+	RangeSwitch map[Gas]RangeSwitch `yaml:"range_switch" json:"range_switch"`
 
 	// Sequence lists every point in the bank in sampling order. Optional;
 	// the default is manifold port order.
-	Sequence []string `yaml:"sequence"`
+	Sequence []string `yaml:"sequence" json:"sequence"`
 
-	Timing Timing     `yaml:"timing"`
-	Faults BankFaults `yaml:"faults"`
+	Timing Timing     `yaml:"timing" json:"timing"`
+	Faults BankFaults `yaml:"faults" json:"faults"`
 
-	Number int `yaml:"-"` // 1-based bank number in the tag contract
+	Number int `yaml:"-" json:"-"` // 1-based bank number in the tag contract
 }
 
 // Range is an analyser's role within its bank.
@@ -61,13 +61,13 @@ const (
 
 // Analyser is one gas analyser.
 type Analyser struct {
-	ID    string           `yaml:"id"`
-	Model string           `yaml:"model"`
-	Range Range            `yaml:"range"`
-	Gases map[Gas]GasRange `yaml:"gases"`
+	ID    string           `yaml:"id" json:"id"`
+	Model string           `yaml:"model" json:"model"`
+	Range Range            `yaml:"range" json:"range"`
+	Gases map[Gas]GasRange `yaml:"gases" json:"gases"`
 
-	Number int `yaml:"-"` // 1-based analyser number in the tag contract
-	Slot   int `yaml:"-"` // 1 or 2 within its bank
+	Number int `yaml:"-" json:"-"` // 1-based analyser number in the tag contract
+	Slot   int `yaml:"-" json:"-"` // 1 or 2 within its bank
 }
 
 // Gas is an analysed gas, as carried in the tag contract.
@@ -101,9 +101,9 @@ func (g Gas) ContractUnit() Unit {
 
 // GasRange is an analyser's measuring range for one gas.
 type GasRange struct {
-	Min  float64 `yaml:"min"`
-	Max  float64 `yaml:"max"`
-	Unit Unit    `yaml:"unit"`
+	Min  float64 `yaml:"min" json:"min"`
+	Max  float64 `yaml:"max" json:"max"`
+	Unit Unit    `yaml:"unit" json:"unit"`
 }
 
 // RangeSwitch is either a hysteresis pair (report low range until ToHigh is
@@ -111,59 +111,59 @@ type GasRange struct {
 // choice (Use) for gases where switching is meaningless, e.g. identical O2
 // ranges.
 type RangeSwitch struct {
-	ToHigh *float64 `yaml:"to_high"`
-	ToLow  *float64 `yaml:"to_low"`
-	Use    Range    `yaml:"use"` // low or high
+	ToHigh *float64 `yaml:"to_high" json:"to_high"`
+	ToLow  *float64 `yaml:"to_low" json:"to_low"`
+	Use    Range    `yaml:"use" json:"use"` // low or high
 }
 
 // Timing is a bank's sequencing times, pushed to the PLC.
 type Timing struct {
-	FlushS            int `yaml:"flush_s"`
-	StabiliseS        int `yaml:"stabilise_s"`
-	ReadWindowS       int `yaml:"read_window_s"`
-	RestartStabiliseS int `yaml:"restart_stabilise_s"`
-	ManualTimeoutS    int `yaml:"manual_timeout_s"`
+	FlushS            int `yaml:"flush_s" json:"flush_s"`
+	StabiliseS        int `yaml:"stabilise_s" json:"stabilise_s"`
+	ReadWindowS       int `yaml:"read_window_s" json:"read_window_s"`
+	RestartStabiliseS int `yaml:"restart_stabilise_s" json:"restart_stabilise_s"`
+	ManualTimeoutS    int `yaml:"manual_timeout_s" json:"manual_timeout_s"`
 }
 
 // BankFaults are a bank's fault thresholds, pushed to the PLC.
 type BankFaults struct {
-	SampleFlowMinLpm float64    `yaml:"sample_flow_min_lpm"`
-	SampleFlowDelayS int        `yaml:"sample_flow_delay_s"`
-	Tube             TubeFaults `yaml:"tube"` // defaults for every tube in the bank
+	SampleFlowMinLpm float64    `yaml:"sample_flow_min_lpm" json:"sample_flow_min_lpm"`
+	SampleFlowDelayS int        `yaml:"sample_flow_delay_s" json:"sample_flow_delay_s"`
+	Tube             TubeFaults `yaml:"tube" json:"tube"` // defaults for every tube in the bank
 }
 
 // TubeFaults are the purge flow/vacuum band for a tube.
 type TubeFaults struct {
-	PurgeFlowMinLpm   float64 `yaml:"purge_flow_min_lpm"`
-	PurgeFlowMaxLpm   float64 `yaml:"purge_flow_max_lpm"`
-	PurgeVacuumMinKPa float64 `yaml:"purge_vacuum_min_kpa"`
-	PurgeVacuumMaxKPa float64 `yaml:"purge_vacuum_max_kpa"`
-	DelayS            int     `yaml:"delay_s"`
+	PurgeFlowMinLpm   float64 `yaml:"purge_flow_min_lpm" json:"purge_flow_min_lpm"`
+	PurgeFlowMaxLpm   float64 `yaml:"purge_flow_max_lpm" json:"purge_flow_max_lpm"`
+	PurgeVacuumMinKPa float64 `yaml:"purge_vacuum_min_kpa" json:"purge_vacuum_min_kpa"`
+	PurgeVacuumMaxKPa float64 `yaml:"purge_vacuum_max_kpa" json:"purge_vacuum_max_kpa"`
+	DelayS            int     `yaml:"delay_s" json:"delay_s"`
 }
 
 // TubeFaultsOverride overrides individual bank tube-fault defaults for one point.
 type TubeFaultsOverride struct {
-	PurgeFlowMinLpm   *float64 `yaml:"purge_flow_min_lpm"`
-	PurgeFlowMaxLpm   *float64 `yaml:"purge_flow_max_lpm"`
-	PurgeVacuumMinKPa *float64 `yaml:"purge_vacuum_min_kpa"`
-	PurgeVacuumMaxKPa *float64 `yaml:"purge_vacuum_max_kpa"`
-	DelayS            *int     `yaml:"delay_s"`
+	PurgeFlowMinLpm   *float64 `yaml:"purge_flow_min_lpm" json:"purge_flow_min_lpm"`
+	PurgeFlowMaxLpm   *float64 `yaml:"purge_flow_max_lpm" json:"purge_flow_max_lpm"`
+	PurgeVacuumMinKPa *float64 `yaml:"purge_vacuum_min_kpa" json:"purge_vacuum_min_kpa"`
+	PurgeVacuumMaxKPa *float64 `yaml:"purge_vacuum_max_kpa" json:"purge_vacuum_max_kpa"`
+	DelayS            *int     `yaml:"delay_s" json:"delay_s"`
 }
 
 // Point is one sample point and its tube.
 type Point struct {
-	ID           string              `yaml:"id"`
-	Name         string              `yaml:"name"`
-	Description  string              `yaml:"description"`
-	Bank         string              `yaml:"bank"`
-	ManifoldPort int                 `yaml:"manifold_port"`
-	Tube         Tube                `yaml:"tube"`
-	TubeFaults   *TubeFaultsOverride `yaml:"tube_faults"`
-	Map          *MapPos             `yaml:"map"`
-	Enabled      *bool               `yaml:"enabled"`  // default true
-	Priority     int                 `yaml:"priority"` // default 1; N ≥ 2 = also sampled every N slots
+	ID           string              `yaml:"id" json:"id"`
+	Name         string              `yaml:"name" json:"name"`
+	Description  string              `yaml:"description" json:"description"`
+	Bank         string              `yaml:"bank" json:"bank"`
+	ManifoldPort int                 `yaml:"manifold_port" json:"manifold_port"`
+	Tube         Tube                `yaml:"tube" json:"tube"`
+	TubeFaults   *TubeFaultsOverride `yaml:"tube_faults" json:"tube_faults"`
+	Map          *MapPos             `yaml:"map" json:"map"`
+	Enabled      *bool               `yaml:"enabled" json:"enabled"`   // default true
+	Priority     int                 `yaml:"priority" json:"priority"` // default 1; N ≥ 2 = also sampled every N slots
 
-	Number int `yaml:"-"` // 1-based point number in the tag contract
+	Number int `yaml:"-" json:"-"` // 1-based point number in the tag contract
 }
 
 // IsEnabled reports whether the point is enabled for sampling.
@@ -171,27 +171,27 @@ func (p *Point) IsEnabled() bool { return p.Enabled == nil || *p.Enabled }
 
 // Tube is a sample tube from the point to the analyser room.
 type Tube struct {
-	LengthM      float64 `yaml:"length_m"`
-	BoreMM       float64 `yaml:"bore_mm"`        // internal diameter
-	PurgeFlowLpm float64 `yaml:"purge_flow_lpm"` // nominal design purge flow
+	LengthM      float64 `yaml:"length_m" json:"length_m"`
+	BoreMM       float64 `yaml:"bore_mm" json:"bore_mm"`               // internal diameter
+	PurgeFlowLpm float64 `yaml:"purge_flow_lpm" json:"purge_flow_lpm"` // nominal design purge flow
 }
 
 // MapPos is a point's position on the mine plan, in plan coordinates.
 type MapPos struct {
-	X float64 `yaml:"x"`
-	Y float64 `yaml:"y"`
+	X float64 `yaml:"x" json:"x"`
+	Y float64 `yaml:"y" json:"y"`
 }
 
 // InterfaceConsumer is a site PLC or SCADA system that reads the mine interface data set.
 type InterfaceConsumer struct {
-	ID   string `yaml:"id"`
-	Name string `yaml:"name"`
-	Kind string `yaml:"kind"` // "stub" in the PoC
+	ID   string `yaml:"id" json:"id"`
+	Name string `yaml:"name" json:"name"`
+	Kind string `yaml:"kind" json:"kind"` // "stub" in the PoC
 }
 
 // GCPod is the optional direct-sampling GC module.
 type GCPod struct {
-	Banks []string `yaml:"banks"` // banks that can route a tube to the GC
+	Banks []string `yaml:"banks" json:"banks"` // banks that can route a tube to the GC
 }
 
 // Bank returns the bank with the given ID, or nil.

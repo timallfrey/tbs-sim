@@ -42,3 +42,39 @@ const (
 	TagParamStage   = "TBS_ParamStage"   // Params, app → PLC (inert until WriteParams)
 	TagParamActive  = "TBS_ParamActive"  // Params, PLC → app (what the PLC is running)
 )
+
+// Tags is every controller-scope tag in the contract: what a client sees
+// when it reads the whole PLC.
+type Tags struct {
+	System       System
+	Bank         [MaxBanks]Bank
+	Analyser     [MaxAnalysers]Analyser
+	Point        [MaxPoints]Point
+	Device       [MaxDevices]Device
+	Cmd          Cmd
+	CmdAck       CmdAck
+	AppHeartbeat int32
+	ParamStage   Params
+	ParamActive  Params
+}
+
+// TagNames maps each controller-scope tag name to its Tags field name.
+var TagNames = map[string]string{
+	TagSystem:       "System",
+	TagBank:         "Bank",
+	TagAnalyser:     "Analyser",
+	TagPoint:        "Point",
+	TagDevice:       "Device",
+	TagCmd:          "Cmd",
+	TagCmdAck:       "CmdAck",
+	TagAppHeartbeat: "AppHeartbeat",
+	TagParamStage:   "ParamStage",
+	TagParamActive:  "ParamActive",
+}
+
+// AppWritable lists the tags the app may write. Everything else is PLC → app.
+var AppWritable = map[string]bool{
+	TagCmd:          true,
+	TagAppHeartbeat: true,
+	TagParamStage:   true,
+}

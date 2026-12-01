@@ -48,17 +48,20 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 ## Commands (fill in as they exist)
 
 ```
-make sim                         # tbs-sim on configs/2x20.yaml (CONFIG=…, SPEED=…)
+make sim                         # tbs-sim on configs/2x20.yaml, tag server :8091 (CONFIG=…, SPEED=…)
 make scenario S=tube-blockage SPEED=600   # SPEED=0 = flat out
-make test                        # go test ./... (configs load, scenarios play)
+make server                      # tbs-server on :8090 following the sim (DB=memory: no Postgres)
+make db-setup                    # one-time local Postgres/TimescaleDB setup (sudo)
+make test                        # go test ./... (configs load, scenarios play, app end-to-end)
+make test-db                     # same plus the Postgres historian
 make check                       # gofmt check + go vet + tests
-go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -v, -status, …)
+go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -listen, -fake-app, …)
+go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, …)
 ```
 
 Planned:
 
 ```
-make server       # run tbs-server
 make web          # vite dev server
 ```
 
@@ -71,7 +74,18 @@ make web          # vite dev server
 - `internal/sim/process`: the simulated plant. Its model constants (`model.go`) shape the sim only and are not domain values.
 - `internal/sim/simio`: the IO image between PLC and plant. Real-device drivers will be `simio.Source`s that run after the plant.
 - `internal/sim/scenario`, `scenarios/`: YAML scenarios. Event times are plant time from the start.
-- `internal/sim`: the runner (clock, pacing, scenario events), plus the watcher that turns tag changes into log events. Scenario tests live here.
+- `internal/sim`: the runner (clock, pacing, scenario events). Scenario tests live here.
+- `internal/sim/tagserver`: the PoC tag protocol (JSON over WebSocket); the wire format is documented in its package comment.
+- `internal/watch`: turns tag snapshots into named events (state, readings, faults, acks). Used by both the sim log view and the app.
+- `internal/plcclient`: the app's only view of the PLC. It must never import `internal/sim/...`; only its tests may.
+- `internal/app`: the app core:
+  - comms state, heartbeats and the command handshake (`commander`, the only writer of `TBS_Cmd`);
+  - config sync;
+  - recording to the historian;
+  - the live `State` model.
+- `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
+- `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api`, the live feed at `/ws/live`.
+- Env: `DATABASE_URL` (server); `TBS_TEST_DATABASE_URL` (enables the Postgres tests).
 
 ## When unsure
 

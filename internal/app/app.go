@@ -1,0 +1,404 @@
+// Package app is the supervisory app's core (the "app" side of the
+// PLC/app split, PLAN.md §4): it follows the PLC through plcclient, records
+// readings and events in the historian, keeps the PLC's parameters in step
+// with the master config, and publishes live state for the HMI.
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/contract"
+	"github.com/timallfrey/tbs-sim/internal/historian"
+	"github.com/timallfrey/tbs-sim/internal/live"
+	"github.com/timallfrey/tbs-sim/internal/plcclient"
+	"github.com/timallfrey/tbs-sim/internal/watch"
+)
+
+// Options configure the service.
+type Options struct {
+	Config *config.Config
+	PLC    plcclient.Client
+	Store  historian.Store
+	Hub    *live.Hub
+	Log    *slog.Logger
+
+	// AutoPush pushes the master config's parameters whenever the PLC's
+	// differ (after a PLC swap, lost retained memory, a new config).
+	AutoPush bool
+
+	PLCStaleAfter      time.Duration // heartbeat stall before live values are stale; default 5 s
+	HeartbeatPeriod    time.Duration // app heartbeat write period; default 1 s
+	CmdTimeout         time.Duration // wait for each command ack; default 5 s
+	TubeSampleInterval time.Duration // PLC time between tube samples; default 60 s; < 0 = off
+	StatePeriod        time.Duration // min time between live state messages; default 250 ms
+
+	Now func() time.Time // wall clock; default time.Now
+}
+
+// Service is the running app core.
+type Service struct {
+	o      Options
+	cfg    *config.Config
+	log    *slog.Logger
+	store  historian.Store
+	hub    *live.Hub
+	plc    plcclient.Client
+	cmd    *commander
+	writer *writer
+	params *contract.Params // desired, from the master config
+
+	mu             sync.Mutex
+	tags           contract.Tags
+	watch          *watch.Watcher
+	connected      bool // transport up
+	stale          bool // heartbeat stalled
+	everConnected  bool
+	commsLostAt    time.Time
+	lastHB         int32
+	lastHBAt       time.Time
+	lastUpdate     time.Time
+	nextAppHB      int32
+	lastTubeSample time.Time
+	stateVer       uint64
+	cfgState       ConfigState
+	pushing        bool
+	pushedKey      string // params pushed automatically since connect, to avoid loops
+}
+
+// New creates the service.
+func New(o Options) (*Service, error) {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	def := func(d *time.Duration, v time.Duration) {
+		if *d == 0 {
+			*d = v
+		}
+	}
+	def(&o.PLCStaleAfter, 5*time.Second)
+	def(&o.HeartbeatPeriod, time.Second)
+	def(&o.CmdTimeout, 5*time.Second)
+	def(&o.TubeSampleInterval, time.Minute)
+	def(&o.StatePeriod, 250*time.Millisecond)
+
+	params, err := o.Config.Params()
+	if err != nil {
+		return nil, fmt.Errorf("master config: %w", err)
+	}
+	s := &Service{
+		o: o, cfg: o.Config, log: o.Log, store: o.Store, hub: o.Hub, plc: o.PLC, params: params,
+		watch: watch.New(o.Config),
+	}
+	s.cmd = newCommander(o.PLC, o.Store, o.Log, o.CmdTimeout, o.Now)
+	s.writer = newWriter(o.Store, o.Log)
+	s.cfgState = ConfigState{
+		AppVersion: params.ConfigVersion, AppChecksum: checksumHex(params.Checksum()), AutoPush: o.AutoPush,
+	}
+	return s, nil
+}
+
+// Config returns the master config.
+func (s *Service) Config() *config.Config { return s.cfg }
+
+// Store returns the historian.
+func (s *Service) Store() historian.Store { return s.store }
+
+// Dropped returns how many historian writes have been lost.
+func (s *Service) Dropped() int64 { return s.writer.dropped.Load() }
+
+// Run runs the service until ctx ends.
+func (s *Service) Run(ctx context.Context) error {
+	var wg sync.WaitGroup
+	start := func(f func(context.Context)) {
+		wg.Add(1)
+		go func() { defer wg.Done(); f(ctx) }()
+	}
+	start(func(ctx context.Context) { s.plc.Run(ctx) })
+	start(s.writer.run)
+	start(s.heartbeatLoop)
+	start(s.publishLoop)
+
+	s.appEvent(ctx, "app", historian.SeverityInfo, "app started", map[string]any{
+		"config_version": s.params.ConfigVersion, "site": s.cfg.Site.Name,
+	})
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.appEvent(context.WithoutCancel(ctx), "app", historian.SeverityInfo, "app stopped", nil)
+			wg.Wait()
+			return nil
+		case u := <-s.plc.Updates():
+			s.onUpdate(ctx, u)
+		case <-tick.C:
+			s.checkStale(ctx)
+		}
+	}
+}
+
+// State returns the current live state.
+func (s *Service) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stateLocked()
+}
+
+func (s *Service) stateLocked() State {
+	st := buildState(s.cfg, s.watch, &s.tags)
+	sys := &s.tags.System
+	st.PLC = PLCState{
+		Connected: s.connected, CommsOK: s.connected && !s.stale, Heartbeat: sys.Heartbeat,
+		Clock: plcTime(sys.ClockUs), AppHeartbeatOK: sys.AppHeartbeatOK, LastUpdate: s.lastUpdate,
+		CommsLostSince: s.commsLostAt,
+	}
+	st.Config = s.cfgState
+	return st
+}
+
+func (s *Service) changed() { s.stateVer++ }
+
+// onUpdate handles one snapshot. Comms count as up only once the PLC's
+// heartbeat is seen moving: a connection to a PLC that isn't scanning (or
+// hasn't scanned yet) gives nothing trustworthy to record or act on.
+func (s *Service) onUpdate(ctx context.Context, u plcclient.Update) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.o.Now().UTC()
+
+	if !u.Connected {
+		if s.connected {
+			s.connected = false
+			if !s.stale {
+				s.commsLost(ctx, now, "connection to PLC lost")
+			}
+			s.stale = true
+		}
+		return
+	}
+
+	t := u.Tags
+	s.lastUpdate = now
+	if !s.connected { // transport up; wait for the heartbeat
+		s.connected, s.stale = true, true
+		s.lastHB, s.lastHBAt = t.System.Heartbeat, now
+		s.nextAppHB = t.AppHeartbeat + 1
+		s.pushedKey = "" // a different PLC may be on the other end now
+	}
+	commsUp := false
+	if t.System.Heartbeat != s.lastHB {
+		s.lastHB, s.lastHBAt = t.System.Heartbeat, now
+		if s.stale {
+			s.stale, commsUp = false, true
+		}
+	}
+	prev := s.tags.System
+	s.tags = t
+	s.changed()
+	if s.stale {
+		return
+	}
+	if commsUp {
+		s.watch.Reset() // new baseline: changes during the outage aren't replayed
+		s.cmd.sync(&t)
+		s.commsRestored(ctx, now)
+	}
+
+	at := plcTime(t.System.ClockUs)
+	for _, e := range s.watch.Diff(at, t) {
+		s.onWatchEvent(ctx, &t, e)
+	}
+	s.cmd.observe(t.CmdAck)
+	s.tubeSamples(at, &t)
+
+	if commsUp || prev.ConfigVersion != t.System.ConfigVersion ||
+		prev.ConfigChecksum != t.System.ConfigChecksum || prev.RunningDefaults != t.System.RunningDefaults {
+		s.checkConfig(ctx)
+	}
+}
+
+// commsLost records the start of a comms gap. Readings are never back-filled.
+func (s *Service) commsLost(ctx context.Context, now time.Time, why string) {
+	s.commsLostAt = now
+	s.changed()
+	s.appEvent(ctx, "comms", historian.SeverityWarning, "PLC comms lost: "+why+"; live values are stale", nil)
+}
+
+func (s *Service) commsRestored(ctx context.Context, now time.Time) {
+	if !s.everConnected {
+		s.everConnected = true
+		s.appEvent(ctx, "comms", historian.SeverityInfo, "PLC comms established", nil)
+		return
+	}
+	gap := now.Sub(s.commsLostAt)
+	s.appEvent(ctx, "comms", historian.SeverityInfo, fmt.Sprintf("PLC comms restored after %v (data gap, not back-filled)", gap.Round(time.Second)),
+		map[string]any{"gap_s": gap.Seconds(), "from": s.commsLostAt, "to": now})
+	s.commsLostAt = time.Time{}
+}
+
+func (s *Service) checkStale(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.connected && !s.stale && s.o.Now().UTC().Sub(s.lastHBAt) > s.o.PLCStaleAfter {
+		s.stale = true
+		s.commsLost(ctx, s.lastHBAt, fmt.Sprintf("PLC heartbeat stalled for %v", s.o.PLCStaleAfter))
+	}
+}
+
+func severity(l slog.Level) string {
+	if l >= slog.LevelWarn {
+		return historian.SeverityWarning
+	}
+	return historian.SeverityInfo
+}
+
+func (s *Service) onWatchEvent(ctx context.Context, t *contract.Tags, e watch.Event) {
+	switch e.Kind {
+	case watch.KindPoint:
+		return // point selections are in the live state; not worth an event row each
+	case watch.KindReading:
+		s.onReading(ctx, t, e)
+		return
+	}
+	ev := historian.Event{
+		Time: e.Time, Source: historian.SourcePLC, Kind: e.Kind, Severity: severity(e.Level),
+		BankID: e.Bank, PointID: e.Point, Message: e.Msg,
+	}
+	s.writer.events(ev)
+	s.hub.Publish(live.Message{Type: live.TypeEvent, Data: ev})
+}
+
+func (s *Service) onReading(ctx context.Context, t *contract.Tags, e watch.Event) {
+	r := e.Reading
+	pt := s.cfg.Point(e.Point)
+	if pt == nil {
+		return
+	}
+	bank := s.cfg.Bank(pt.Bank)
+	age := gasAge(pt, t.Point[pt.Number-1].PurgeFlowLpm)
+	at := plcTime(r.TimeUs)
+	msg := ReadingMsg{Time: at, Point: pt.ID, Bank: bank.ID, Valid: r.Valid, Missed: e.Missed, GasAgeS: age}
+	var rows []historian.Reading
+	for _, a := range bank.Analysers {
+		slot := a.Slot - 1
+		ok := r.AnalyserOK[slot]
+		row := historian.Reading{
+			Time: at, PointID: pt.ID, PointNumber: pt.Number, BankID: bank.ID, AnalyserID: a.ID, Slot: a.Slot,
+			AnalyserOK: ok, Valid: r.Valid, GasAgeS: age, ResultSeq: r.Seq, ConfigVersion: t.System.ConfigVersion,
+		}
+		am := AnalyserReadMsg{ID: a.ID, Slot: a.Slot, Range: string(a.Range), OK: ok, Values: map[string]float32{}}
+		if ok {
+			vals := gasValues(&a, r.Avg[slot])
+			am.Values = vals
+			for k, v := range vals {
+				v := v
+				switch k {
+				case "co_ppm":
+					row.COPpm = &v
+				case "co2_pct":
+					row.CO2Pct = &v
+				case "ch4_pct":
+					row.CH4Pct = &v
+				case "o2_pct":
+					row.O2Pct = &v
+				}
+			}
+		}
+		rows = append(rows, row)
+		msg.Analysers = append(msg.Analysers, am)
+	}
+	s.writer.readings(rows)
+	s.hub.Publish(live.Message{Type: live.TypeReading, Data: msg})
+	if e.Missed > 0 {
+		ev := historian.Event{
+			Time: at, Source: historian.SourceApp, Kind: "gap", Severity: historian.SeverityWarning, BankID: bank.ID,
+			Message: fmt.Sprintf("bank %s: %d reading(s) missed before %s (not back-filled)", bank.ID, e.Missed, pt.ID),
+			Data:    map[string]any{"missed": e.Missed, "result_seq": r.Seq},
+		}
+		s.writer.events(ev)
+		s.hub.Publish(live.Message{Type: live.TypeEvent, Data: ev})
+	}
+}
+
+func (s *Service) tubeSamples(at time.Time, t *contract.Tags) {
+	if s.o.TubeSampleInterval < 0 || at.Sub(s.lastTubeSample) < s.o.TubeSampleInterval {
+		return
+	}
+	s.lastTubeSample = at
+	var ts []historian.TubeSample
+	for _, p := range s.cfg.Site.Points {
+		tp := &t.Point[p.Number-1]
+		ts = append(ts, historian.TubeSample{
+			Time: at, PointID: p.ID, PurgeFlowLpm: tp.PurgeFlowLpm, PurgeVacuumKPa: tp.PurgeVacuumKPa,
+			TubeFault: tp.TubeFault, TubeFaultCode: int16(tp.TubeFaultCode), Selected: tp.Selected,
+		})
+	}
+	s.writer.tubes(ts)
+}
+
+// appEvent records and publishes an app-raised event (app wall clock).
+func (s *Service) appEvent(_ context.Context, kind, sev, msg string, data map[string]any) {
+	ev := historian.Event{Time: s.o.Now().UTC(), Source: historian.SourceApp, Kind: kind, Severity: sev, Message: msg, Data: data}
+	lvl := slog.LevelInfo
+	if sev == historian.SeverityWarning {
+		lvl = slog.LevelWarn
+	}
+	s.log.Log(context.Background(), lvl, msg, "kind", kind)
+	s.writer.events(ev)
+	s.hub.Publish(live.Message{Type: live.TypeEvent, Data: ev})
+}
+
+// heartbeatLoop writes TBS_AppHeartbeat while connected.
+func (s *Service) heartbeatLoop(ctx context.Context) {
+	t := time.NewTicker(s.o.HeartbeatPeriod)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		s.mu.Lock()
+		ok, v := s.connected, s.nextAppHB
+		s.nextAppHB++
+		s.mu.Unlock()
+		if !ok {
+			continue
+		}
+		wctx, cancel := context.WithTimeout(ctx, s.o.HeartbeatPeriod)
+		if err := s.plc.WriteAppHeartbeat(wctx, v); err != nil {
+			s.log.Debug("app heartbeat write failed", "err", err)
+		}
+		cancel()
+	}
+}
+
+// publishLoop sends the live state when it has changed, at most once per StatePeriod.
+func (s *Service) publishLoop(ctx context.Context) {
+	t := time.NewTicker(s.o.StatePeriod)
+	defer t.Stop()
+	var sent uint64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		s.mu.Lock()
+		ver := s.stateVer
+		var st State
+		if ver != sent {
+			st = s.stateLocked()
+		}
+		s.mu.Unlock()
+		if ver != sent {
+			s.hub.Publish(live.Message{Type: live.TypeState, Data: st})
+			sent = ver
+		}
+	}
+}

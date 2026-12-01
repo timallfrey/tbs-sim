@@ -10,6 +10,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/contract"
 	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
+	"github.com/timallfrey/tbs-sim/internal/watch"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -60,14 +61,14 @@ func near(a float32, b, tol float64) bool { return math.Abs(float64(a)-b) <= tol
 func TestScenarioNormal(t *testing.T) {
 	evs := run(t, "normal", "", 0)
 
-	for _, kind := range []string{KindTubeFault, KindBankFault, KindState} {
+	for _, kind := range []string{watch.KindTubeFault, watch.KindBankFault, watch.KindState} {
 		if got := ofKind(evs, kind); len(got) > 0 {
 			t.Errorf("unexpected %s events: %s …", kind, got[0].Msg)
 		}
 	}
 
 	sampled := map[string]int{}
-	for _, e := range ofKind(evs, KindReading) {
+	for _, e := range ofKind(evs, watch.KindReading) {
 		r := e.Reading
 		if !r.Valid || !r.AnalyserOK[0] || !r.AnalyserOK[1] {
 			t.Errorf("invalid reading: %s", e.Msg)
@@ -106,7 +107,7 @@ func pointID(n int) string { return fmt.Sprintf("P%02d", n) }
 func TestScenarioTubeBlockage(t *testing.T) {
 	evs := run(t, "tube-blockage", "", 0)
 
-	tf := ofKind(evs, KindTubeFault)
+	tf := ofKind(evs, watch.KindTubeFault)
 	if len(tf) != 1 || tf[0].Point != "P07" {
 		t.Fatalf("tube fault events %v, want one on P07", tf)
 	}
@@ -114,12 +115,12 @@ func TestScenarioTubeBlockage(t *testing.T) {
 	if code != contract.TubeFaultBlocked || tf[0].Elapsed < 25*time.Minute || tf[0].Elapsed > 28*time.Minute {
 		t.Errorf("P07 fault %v at %v, want Blocked within 3 min of 25m", code, tf[0].Elapsed)
 	}
-	if bf := ofKind(evs, KindBankFault); len(bf) > 0 {
+	if bf := ofKind(evs, watch.KindBankFault); len(bf) > 0 {
 		t.Errorf("knock-on bank faults: %s", bf[0].Msg)
 	}
 
 	sawBlockedRead := false
-	for _, e := range ofKind(evs, KindReading) {
+	for _, e := range ofKind(evs, watch.KindReading) {
 		after := e.Elapsed > tf[0].Elapsed
 		switch {
 		case e.Point == "P07" && after:
@@ -142,7 +143,7 @@ func TestScenarioAnalyserFault(t *testing.T) {
 	evs := run(t, "analyser-fault", "", 0)
 
 	var degraded, recovered int
-	for _, e := range ofKind(evs, KindReading) {
+	for _, e := range ofKind(evs, watch.KindReading) {
 		r := e.Reading
 		if !r.Valid {
 			t.Errorf("reading invalid: %s", e.Msg)
@@ -167,7 +168,7 @@ func TestScenarioAnalyserFault(t *testing.T) {
 		t.Errorf("degraded %d, recovered %d readings; want a run of each", degraded, recovered)
 	}
 
-	bf := ofKind(evs, KindBankFault)
+	bf := ofKind(evs, watch.KindBankFault)
 	if len(bf) != 2 || bf[0].Bank != "A" || bf[0].Tags.Bank[0].FaultWord != contract.BankFaultAnalyser ||
 		bf[1].Tags.Bank[0].FaultWord != 0 {
 		var msgs []string
@@ -184,7 +185,7 @@ func TestNormalOnEveryLayout(t *testing.T) {
 	for _, layout := range []string{"1x40", "2x20", "4x10"} {
 		t.Run(layout, func(t *testing.T) {
 			evs := run(t, "normal", layout, 30*time.Minute)
-			readings := ofKind(evs, KindReading)
+			readings := ofKind(evs, watch.KindReading)
 			banks := map[string]bool{}
 			for _, e := range readings {
 				banks[e.Bank] = true
@@ -196,7 +197,7 @@ func TestNormalOnEveryLayout(t *testing.T) {
 			if len(banks) != want {
 				t.Errorf("readings from %d banks, want %d", len(banks), want)
 			}
-			if f := append(ofKind(evs, KindBankFault), ofKind(evs, KindTubeFault)...); len(f) > 0 {
+			if f := append(ofKind(evs, watch.KindBankFault), ofKind(evs, watch.KindTubeFault)...); len(f) > 0 {
 				t.Errorf("unexpected fault: %s", f[0].Msg)
 			}
 		})

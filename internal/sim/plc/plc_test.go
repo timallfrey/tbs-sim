@@ -419,8 +419,9 @@ func TestHandshake(t *testing.T) {
 	r := &rig{t: t, hw: hw, now: t0, p: p, room: simio.Room{HazPowerOK: true, SamplePumpPermit: true, HazVoltagePresent: true}}
 	r.run(time.Second)
 	tg := r.tags()
-	if tg.CmdAck.Seq != 41 || contract.BankMode(tg.Bank[0].Mode) != contract.ModeAuto {
-		t.Fatalf("stale command: ack %d mode %v; want ack 41 and no action", tg.CmdAck.Seq, contract.BankMode(tg.Bank[0].Mode))
+	if tg.CmdAck != (contract.CmdAck{Seq: 41, Result: int32(contract.ResultRejectedMode), Reason: contract.ReasonNotRunning}) ||
+		contract.BankMode(tg.Bank[0].Mode) != contract.ModeAuto {
+		t.Fatalf("stale command: ack %+v mode %v; want rejected NotRunning and no action", tg.CmdAck, contract.BankMode(tg.Bank[0].Mode))
 	}
 
 	// Same Seq written again is not re-executed.

@@ -1,0 +1,267 @@
+package historian
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"io/fs"
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Postgres is a TimescaleDB Store.
+type Postgres struct {
+	pool *pgxpool.Pool
+}
+
+// OpenPostgres connects, applies pending migrations and returns the store.
+// searchPath, if set, overrides the schema search path (tests use a
+// throwaway schema).
+func OpenPostgres(ctx context.Context, dsn, searchPath string) (*Postgres, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("historian: parse DSN: %w", err)
+	}
+	if searchPath != "" {
+		cfg.ConnConfig.RuntimeParams["search_path"] = searchPath
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("historian: connect: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("historian: connect: %w", err)
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Postgres{pool: pool}, nil
+}
+
+func (p *Postgres) Close() { p.pool.Close() }
+
+var migrationName = regexp.MustCompile(`^(\d{4})_.*\.sql$`)
+
+// migrationLock is the advisory lock key held while migrating.
+const migrationLock = 0x7b5_0001
+
+// Migrate applies every embedded migration not yet applied, in order, each
+// as one atomic multi-statement script, under an advisory lock.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationLock); err != nil {
+		return fmt.Errorf("migrate: lock: %w", err)
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", migrationLock)
+
+	var hasTS bool
+	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'timescaledb')").Scan(&hasTS); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	if !hasTS {
+		if _, err := conn.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS timescaledb"); err != nil {
+			return fmt.Errorf("migrate: timescaledb extension missing and could not be created (run scripts/db-setup.sh): %w", err)
+		}
+	}
+
+	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    integer PRIMARY KEY,
+		filename   text NOT NULL,
+		applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	applied := map[int]bool{}
+	rows, err := conn.Query(ctx, "SELECT version FROM schema_migrations")
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			return err
+		}
+		applied[v] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return err
+	}
+	slices.Sort(names)
+	for _, path := range names {
+		file := path[len("migrations/"):]
+		m := migrationName.FindStringSubmatch(file)
+		if m == nil {
+			return fmt.Errorf("migrate: bad migration file name %q", file)
+		}
+		v, _ := strconv.Atoi(m[1])
+		if applied[v] {
+			continue
+		}
+		body, err := migrations.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		// A multi-statement simple query runs as one implicit transaction,
+		// so a failing migration leaves nothing behind.
+		script := string(body) + fmt.Sprintf("\nINSERT INTO schema_migrations (version, filename) VALUES (%d, '%s');", v, file)
+		if _, err := conn.Conn().PgConn().Exec(ctx, script).ReadAll(); err != nil {
+			return fmt.Errorf("migrate %s: %w", file, err)
+		}
+	}
+	return nil
+}
+
+func (p *Postgres) sendBatch(ctx context.Context, b *pgx.Batch) error {
+	if b.Len() == 0 {
+		return nil
+	}
+	return p.pool.SendBatch(ctx, b).Close()
+}
+
+func (p *Postgres) InsertReadings(ctx context.Context, rs []Reading) error {
+	b := &pgx.Batch{}
+	for _, r := range rs {
+		b.Queue(`INSERT INTO readings (time, point_id, point_number, bank_id, analyser_id, analyser_slot,
+			analyser_ok, valid, co_ppm, co2_pct, ch4_pct, o2_pct, gas_age_s, result_seq, config_version)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+			ON CONFLICT DO NOTHING`,
+			r.Time, r.PointID, r.PointNumber, r.BankID, r.AnalyserID, r.Slot,
+			r.AnalyserOK, r.Valid, r.COPpm, r.CO2Pct, r.CH4Pct, r.O2Pct, r.GasAgeS, r.ResultSeq, r.ConfigVersion)
+	}
+	if err := p.sendBatch(ctx, b); err != nil {
+		return fmt.Errorf("insert readings: %w", err)
+	}
+	return nil
+}
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func (p *Postgres) InsertEvents(ctx context.Context, es []Event) error {
+	b := &pgx.Batch{}
+	for _, e := range es {
+		b.Queue(`INSERT INTO events (time, source, kind, severity, bank_id, point_id, message, data)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			e.Time, e.Source, e.Kind, e.Severity, nullable(e.BankID), nullable(e.PointID), e.Message, e.Data)
+	}
+	if err := p.sendBatch(ctx, b); err != nil {
+		return fmt.Errorf("insert events: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) InsertCommand(ctx context.Context, c *Command) error {
+	err := p.pool.QueryRow(ctx, `INSERT INTO commands (sent_at, seq, code, bank, point, device, arg, user_id, purpose)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		c.SentAt, c.Seq, c.Code, c.Bank, c.Point, c.Device, c.Arg, c.UserID, nullable(c.Purpose)).Scan(&c.ID)
+	if err != nil {
+		return fmt.Errorf("insert command: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) UpdateCommand(ctx context.Context, c *Command) error {
+	_, err := p.pool.Exec(ctx, `UPDATE commands SET result = $2, reason = $3, acked_at = $4, error = $5 WHERE id = $1`,
+		c.ID, nullable(c.Result), c.Reason, c.AckedAt, nullable(c.Error))
+	if err != nil {
+		return fmt.Errorf("update command: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) InsertTubeSamples(ctx context.Context, ts []TubeSample) error {
+	if len(ts) == 0 {
+		return nil
+	}
+	_, err := p.pool.CopyFrom(ctx, pgx.Identifier{"tube_samples"},
+		[]string{"time", "point_id", "purge_flow_lpm", "purge_vacuum_kpa", "tube_fault", "tube_fault_code", "selected"},
+		pgx.CopyFromSlice(len(ts), func(i int) ([]any, error) {
+			t := ts[i]
+			return []any{t.Time, t.PointID, t.PurgeFlowLpm, t.PurgeVacuumKPa, t.TubeFault, t.TubeFaultCode, t.Selected}, nil
+		}))
+	if err != nil {
+		return fmt.Errorf("insert tube samples: %w", err)
+	}
+	return nil
+}
+
+// timeFilter adds optional time bounds to a WHERE clause.
+func timeFilter(where string, args []any, from, to time.Time) (string, []any) {
+	if !from.IsZero() {
+		args = append(args, from)
+		where += fmt.Sprintf(" AND time >= $%d", len(args))
+	}
+	if !to.IsZero() {
+		args = append(args, to)
+		where += fmt.Sprintf(" AND time < $%d", len(args))
+	}
+	return where, args
+}
+
+func (p *Postgres) Readings(ctx context.Context, q ReadingQuery) ([]Reading, error) {
+	where, args := "TRUE", []any{}
+	if q.PointID != "" {
+		args = append(args, q.PointID)
+		where += fmt.Sprintf(" AND point_id = $%d", len(args))
+	}
+	where, args = timeFilter(where, args, q.From, q.To)
+	args = append(args, limit(q.Limit, 1000))
+	rows, err := p.pool.Query(ctx, `SELECT time, point_id, point_number, bank_id, analyser_id, analyser_slot,
+		analyser_ok, valid, co_ppm, co2_pct, ch4_pct, o2_pct, gas_age_s, result_seq, config_version
+		FROM readings WHERE `+where+fmt.Sprintf(" ORDER BY time DESC, analyser_slot LIMIT $%d", len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query readings: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Reading, error) {
+		var r Reading
+		var num, slot int16
+		err := row.Scan(&r.Time, &r.PointID, &num, &r.BankID, &r.AnalyserID, &slot,
+			&r.AnalyserOK, &r.Valid, &r.COPpm, &r.CO2Pct, &r.CH4Pct, &r.O2Pct, &r.GasAgeS, &r.ResultSeq, &r.ConfigVersion)
+		r.PointNumber, r.Slot = int(num), int(slot)
+		r.Time = r.Time.UTC()
+		return r, err
+	})
+}
+
+func (p *Postgres) Events(ctx context.Context, q EventQuery) ([]Event, error) {
+	where, args := "TRUE", []any{}
+	if q.Kind != "" {
+		args = append(args, q.Kind)
+		where += fmt.Sprintf(" AND kind = $%d", len(args))
+	}
+	where, args = timeFilter(where, args, q.From, q.To)
+	args = append(args, limit(q.Limit, 200))
+	rows, err := p.pool.Query(ctx, `SELECT time, source, kind, severity, COALESCE(bank_id, ''), COALESCE(point_id, ''), message, data
+		FROM events WHERE `+where+fmt.Sprintf(" ORDER BY time DESC LIMIT $%d", len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query events: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Event, error) {
+		var e Event
+		err := row.Scan(&e.Time, &e.Source, &e.Kind, &e.Severity, &e.BankID, &e.PointID, &e.Message, &e.Data)
+		e.Time = e.Time.UTC()
+		return e, err
+	})
+}

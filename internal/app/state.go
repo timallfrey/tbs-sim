@@ -1,0 +1,237 @@
+package app
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/timallfrey/tbs-sim/internal/calc"
+	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/contract"
+	"github.com/timallfrey/tbs-sim/internal/watch"
+)
+
+// State is the live view the HMI renders. Everything is keyed by config
+// IDs and names; PLC numbers never reach the UI.
+type State struct {
+	Site      string          `json:"site"`
+	PLC       PLCState        `json:"plc"`
+	Config    ConfigState     `json:"config"`
+	Room      RoomState       `json:"room"`
+	UPS       UPSState        `json:"ups"`
+	Banks     []BankState     `json:"banks"`
+	Points    []PointState    `json:"points"`
+	Analysers []AnalyserState `json:"analysers"`
+}
+
+// PLCState is the app's view of its PLC connection.
+type PLCState struct {
+	Connected      bool      `json:"connected"` // transport up
+	CommsOK        bool      `json:"comms_ok"`  // connected and heartbeat moving; false = live values are stale
+	Heartbeat      int32     `json:"heartbeat"`
+	Clock          time.Time `json:"clock"`            // PLC clock; ages are measured against this
+	AppHeartbeatOK bool      `json:"app_heartbeat_ok"` // PLC's view of us
+	LastUpdate     time.Time `json:"last_update"`      // app wall clock
+	CommsLostSince time.Time `json:"comms_lost_since,omitzero"`
+}
+
+// ConfigState compares the app's master config with what the PLC runs.
+type ConfigState struct {
+	AppVersion      int32     `json:"app_version"`
+	AppChecksum     string    `json:"app_checksum"`
+	PLCVersion      int32     `json:"plc_version"`
+	PLCChecksum     string    `json:"plc_checksum"`
+	RunningDefaults bool      `json:"running_defaults"`
+	InSync          bool      `json:"in_sync"`
+	Mismatch        string    `json:"mismatch,omitempty"`
+	AutoPush        bool      `json:"auto_push"`
+	LastPush        time.Time `json:"last_push,omitzero"`
+	LastPushResult  string    `json:"last_push_result,omitempty"`
+}
+
+// RoomState is the room safety system's status (read only).
+type RoomState struct {
+	HazPowerOK        bool     `json:"haz_power_ok"`
+	HazVoltagePresent bool     `json:"haz_voltage_present"`
+	SamplePumpPermit  bool     `json:"sample_pump_permit"`
+	FanOK             bool     `json:"fan_ok"`
+	Alarms            []string `json:"alarms"`
+}
+
+// UPSState is the UPS status.
+type UPSState struct {
+	OnBattery  bool    `json:"on_battery"`
+	LowBattery bool    `json:"low_battery"`
+	Bypass     bool    `json:"bypass"`
+	RuntimeMin float32 `json:"runtime_min"`
+}
+
+// BankState is one bank.
+type BankState struct {
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	State            string   `json:"state"`
+	Mode             string   `json:"mode"`
+	Step             string   `json:"step"`
+	CurrentPoint     string   `json:"current_point,omitempty"`
+	NextPoints       []string `json:"next_points"`
+	StepTimerMs      int32    `json:"step_timer_ms"`
+	SamplePumpRun    bool     `json:"sample_pump_run"`
+	SamplePumpFb     bool     `json:"sample_pump_fb"`
+	SampleFlowLpm    float32  `json:"sample_flow_lpm"`
+	SampleVacuumKPa  float32  `json:"sample_vacuum_kpa"`
+	ReadingValid     bool     `json:"reading_valid"`
+	Faults           []string `json:"faults"`
+	CycleCount       int32    `json:"cycle_count"`
+	ManualRemainingS int32    `json:"manual_remaining_s"`
+}
+
+// PointState is one sample point and its tube.
+type PointState struct {
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Bank           string     `json:"bank"`
+	Enabled        bool       `json:"enabled"`
+	Selected       bool       `json:"selected"`
+	PurgeFlowLpm   float32    `json:"purge_flow_lpm"`
+	PurgeVacuumKPa float32    `json:"purge_vacuum_kpa"`
+	TubeFault      bool       `json:"tube_fault"`
+	TubeFaultCode  string     `json:"tube_fault_code,omitempty"`
+	LastSampled    *time.Time `json:"last_sampled"` // PLC clock; nil = no valid reading since PLC start
+	GasAgeS        *float32   `json:"gas_age_s"`    // tube transit at the current purge flow; nil if no flow
+}
+
+// AnalyserState is one analyser.
+type AnalyserState struct {
+	ID      string             `json:"id"`
+	Bank    string             `json:"bank"`
+	Slot    int                `json:"slot"`
+	Range   string             `json:"range"`
+	CommsOK bool               `json:"comms_ok"`
+	Status  []string           `json:"status"`
+	InCal   bool               `json:"in_cal"`
+	Live    map[string]float32 `json:"live"` // measured gases only; empty without comms
+}
+
+// ReadingMsg is a completed read window as sent on the live feed.
+type ReadingMsg struct {
+	Time      time.Time         `json:"time"`
+	Point     string            `json:"point"`
+	Bank      string            `json:"bank"`
+	Valid     bool              `json:"valid"`
+	Missed    int               `json:"missed,omitempty"` // readings lost before this one
+	GasAgeS   *float32          `json:"gas_age_s"`
+	Analysers []AnalyserReadMsg `json:"analysers"`
+}
+
+// AnalyserReadMsg is one analyser's part of a reading.
+type AnalyserReadMsg struct {
+	ID     string             `json:"id"`
+	Slot   int                `json:"slot"`
+	Range  string             `json:"range"`
+	OK     bool               `json:"ok"`
+	Values map[string]float32 `json:"values"` // measured gases only; empty if not OK
+}
+
+func checksumHex(c int32) string { return fmt.Sprintf("%08x", uint32(c)) }
+
+func plcTime(us int64) time.Time {
+	if us == 0 {
+		return time.Time{}
+	}
+	return time.UnixMicro(us).UTC()
+}
+
+// gasValues picks an analyser's measured gases out of a contract value set.
+func gasValues(a *config.Analyser, g contract.Gases) map[string]float32 {
+	out := map[string]float32{}
+	for _, gas := range config.AnalyserGases {
+		if _, ok := a.Gases[gas]; !ok {
+			continue
+		}
+		switch gas {
+		case config.CO:
+			out["co_ppm"] = g.COPpm
+		case config.CO2:
+			out["co2_pct"] = g.CO2Pct
+		case config.CH4:
+			out["ch4_pct"] = g.CH4Pct
+		case config.O2:
+			out["o2_pct"] = g.O2Pct
+		}
+	}
+	return out
+}
+
+// gasAge is the tube transit at a measured flow, or nil.
+func gasAge(p *config.Point, flowLpm float32) *float32 {
+	d, err := calc.TubeTransit(p.Tube.LengthM, p.Tube.BoreMM, float64(flowLpm))
+	if err != nil {
+		return nil
+	}
+	s := float32(d.Seconds())
+	return &s
+}
+
+// buildState renders tags into the live view.
+func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags) State {
+	st := State{Site: cfg.Site.Name}
+	sys := &t.System
+	st.Room = RoomState{
+		HazPowerOK: sys.RoomHazPowerOK, HazVoltagePresent: sys.HazVoltagePresent,
+		SamplePumpPermit: sys.RoomSamplePumpPermit, FanOK: sys.RoomFanOK, Alarms: watch.RoomAlarms(sys.RoomAlarm),
+	}
+	st.UPS = UPSState{OnBattery: sys.UPSOnBattery, LowBattery: sys.UPSLowBattery, Bypass: sys.UPSBypass, RuntimeMin: sys.UPSRuntimeMin}
+
+	for _, b := range cfg.Site.Banks {
+		tb := &t.Bank[b.Number-1]
+		next := []string{}
+		for _, n := range tb.NextPoints {
+			if n != 0 {
+				next = append(next, w.PointID(n))
+			}
+		}
+		bs := BankState{
+			ID: b.ID, Name: b.Name,
+			State: contract.BankState(tb.State).String(), Mode: contract.BankMode(tb.Mode).String(),
+			Step: contract.PointStep(tb.Step).String(), NextPoints: next, StepTimerMs: tb.StepTimerMs,
+			SamplePumpRun: tb.SamplePumpRun, SamplePumpFb: tb.SamplePumpFb,
+			SampleFlowLpm: tb.SampleFlowLpm, SampleVacuumKPa: tb.SampleVacuumKPa,
+			ReadingValid: tb.ReadingValid, Faults: watch.BankFaults(tb.FaultWord),
+			CycleCount: tb.CycleCount, ManualRemainingS: tb.ManualRemainingS,
+		}
+		if tb.CurrentPoint != 0 {
+			bs.CurrentPoint = w.PointID(tb.CurrentPoint)
+		}
+		st.Banks = append(st.Banks, bs)
+
+		for _, a := range b.Analysers {
+			ta := &t.Analyser[a.Number-1]
+			as := AnalyserState{
+				ID: a.ID, Bank: b.ID, Slot: a.Slot, Range: string(a.Range), CommsOK: ta.CommsOK,
+				Status: watch.AnalyserStatus(ta.StatusWord), InCal: ta.InCal, Live: map[string]float32{},
+			}
+			if ta.CommsOK {
+				as.Live = gasValues(&a, ta.Live)
+			}
+			st.Analysers = append(st.Analysers, as)
+		}
+	}
+
+	for i := range cfg.Site.Points {
+		p := &cfg.Site.Points[i]
+		tp := &t.Point[p.Number-1]
+		ps := PointState{
+			ID: p.ID, Name: p.Name, Bank: p.Bank, Enabled: tp.Enabled, Selected: tp.Selected,
+			PurgeFlowLpm: tp.PurgeFlowLpm, PurgeVacuumKPa: tp.PurgeVacuumKPa, TubeFault: tp.TubeFault,
+			GasAgeS: gasAge(p, tp.PurgeFlowLpm),
+		}
+		if tp.TubeFault {
+			ps.TubeFaultCode = contract.TubeFaultCode(tp.TubeFaultCode).String()
+		}
+		if ls := plcTime(tp.LastSampledUs); !ls.IsZero() {
+			ps.LastSampled = &ls
+		}
+		st.Points = append(st.Points, ps)
+	}
+	return st
+}

@@ -9,6 +9,8 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,6 +19,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/sim"
 	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
+	"github.com/timallfrey/tbs-sim/internal/sim/tagserver"
 )
 
 func main() {
@@ -35,7 +38,8 @@ func run() error {
 		status       = flag.Duration("status", 10*time.Minute, "sim time between status summaries; 0 = off")
 		cold         = flag.Bool("cold", false, "cold start: run the restart sequence before sampling")
 		defaults     = flag.Bool("defaults", false, "start the PLC on safe defaults, as after a PLC swap")
-		fakeApp      = flag.Bool("fake-app", true, "keep the app heartbeat alive (no app connects until M2)")
+		listen       = flag.String("listen", ":8091", "tag server address for the app (PoC tag protocol at /tags); empty = off")
+		fakeApp      = flag.String("fake-app", "auto", "keep the app heartbeat alive without an app: on, off, or auto (on only when -listen is empty)")
 		verbose      = flag.Bool("v", false, "also log every point selection")
 		startAt      = flag.String("start", "", "sim clock start, RFC 3339 (default: now)")
 	)
@@ -83,13 +87,18 @@ func run() error {
 		},
 	}))
 
+	fake := *fakeApp == "on" || (*fakeApp == "auto" && *listen == "")
+	if *fakeApp != "on" && *fakeApp != "off" && *fakeApp != "auto" {
+		return fmt.Errorf("-fake-app %q: want on, off or auto", *fakeApp)
+	}
+
 	s, err := sim.New(sim.Options{
 		Config:   cfg,
 		Scenario: scen,
 		Start:    start,
 		Cold:     *cold,
 		Defaults: *defaults,
-		FakeApp:  *fakeApp,
+		FakeApp:  fake,
 		OnEvent: func(e sim.Event) {
 			attrs := []any{"t", clock(e.Elapsed), "kind", e.Kind}
 			if e.Bank != "" {
@@ -106,11 +115,30 @@ func run() error {
 	if scen != nil {
 		name = scen.Name
 	}
-	log.Info("starting", "t", clock(0), "site", cfg.Site.Name, "scenario", name,
+	log.Info("starting", "t", clock(0), "site", cfg.Site.Name, "scenario", name, "fake_app", fake,
 		"speed", *speed, "duration", *duration, "start", s.Now().Format(time.RFC3339))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if *listen != "" {
+		// A real app writes its heartbeat in wall time.
+		s.PLC().UseWallClockWatchdog(time.Now)
+		ts := tagserver.New(s.PLC(), log)
+		mux := http.NewServeMux()
+		mux.Handle("/tags", ts)
+		srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		ln, err := net.Listen("tcp", *listen)
+		if err != nil {
+			return fmt.Errorf("tag server: %w", err)
+		}
+		go srv.Serve(ln)
+		defer func() {
+			ts.Close()
+			srv.Close()
+		}()
+		log.Info("tag server listening", "addr", ln.Addr().String(), "path", "/tags", "fake_app", fake)
+	}
 
 	summary := func() {
 		for _, line := range s.Summary() {

@@ -13,6 +13,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/sim/process"
 	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
 	"github.com/timallfrey/tbs-sim/internal/sim/simio"
+	"github.com/timallfrey/tbs-sim/internal/watch"
 )
 
 // Options configure a run.
@@ -52,7 +53,7 @@ type Sim struct {
 	appHBAcc   time.Duration
 	fakeApp    bool
 
-	watch   *watcher
+	watch   *watch.Watcher
 	onEvent func(Event)
 }
 
@@ -96,7 +97,7 @@ func New(o Options) (*Sim, error) {
 			return nil, err
 		}
 	}
-	s.watch = newWatcher(o.Config)
+	s.watch = watch.New(o.Config)
 	return s, nil
 }
 
@@ -128,7 +129,9 @@ func (s *Sim) Step() error {
 	}
 	s.plc.Scan(s.now, dt, &s.img.In, &s.img.Out)
 	s.now = s.now.Add(dt)
-	s.emit(s.watch.diff(s.now, s.Elapsed(), s.plc.Snapshot()))
+	for _, e := range s.watch.Diff(s.now, s.plc.Snapshot()) {
+		s.emit(Event{Event: e, Elapsed: s.Elapsed()})
+	}
 	return nil
 }
 
@@ -152,17 +155,14 @@ func (s *Sim) fireEvents() error {
 			s.plc.WriteCmd(cmd)
 		}
 		if e.Gas == nil || e.Note != "" {
-			s.emit([]Event{{Time: s.now, Elapsed: s.Elapsed(), Kind: KindScenario, Msg: e.Describe()}})
+			s.emit(Event{Event: watch.Event{Time: s.now, Kind: KindScenario, Msg: e.Describe()}, Elapsed: s.Elapsed()})
 		}
 	}
 	return nil
 }
 
-func (s *Sim) emit(evs []Event) {
-	if s.onEvent == nil {
-		return
-	}
-	for _, e := range evs {
+func (s *Sim) emit(e Event) {
+	if s.onEvent != nil {
 		s.onEvent(e)
 	}
 }

@@ -331,6 +331,13 @@ Command codes (initial):
 ### 6.4 PoC transport
 In the PoC, `tbs-sim` exposes the tag contract over a **simple JSON-over-WebSocket tag protocol**: read, subscribe and write by tag path.
 
+As built (M2):
+- **Addresses:** `ws://<sim>:8091/tags`; the wire format is in `internal/sim/tagserver`.
+- **Paths:** tag paths like `TBS_Bank[1].Result.Avg[0].CH4Pct`, with 0-based arrays.
+- **Subscriptions** send every path once, then only paths that changed, checked every 50 ms of real time.
+- **Writes** are whole-tag only, and only to `TBS_Cmd`, `TBS_AppHeartbeat` and `TBS_ParamStage`. A command is always written in one piece.
+- **Missed readings:** the app subscribes to everything. If a bank's `Result.Seq` jumps by more than one between snapshots, the missed readings are logged as a gap event.
+
 `tbs-server` talks to it through a `plcclient.Client` interface:
 - **PoC:** the `sim` implementation.
 - **Later:** `opcua` (preferred for production, if the target Logix controller and firmware has an OPC UA server), or `logix` (CIP tag access via libplctag or gologix). The latter has an ODVA licensing question; see §11.
@@ -536,6 +543,41 @@ Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quick
 
 ---
 
+### App core as built (M2)
+
+These are interpretations made while building the server. Each is easy to change, and the ones needing review are in §12.
+
+- **Comms state:**
+  - Comms count as up only once the PLC heartbeat is seen moving, not merely when the transport connects. A PLC in program mode, or one that hasn't scanned yet, is "connected, stale".
+  - A heartbeat stalled for more than 5 s, or a dropped connection, gives one "PLC comms lost" event; live values are marked stale.
+  - Recovery gives "comms restored after N (data gap, not back-filled)".
+- **Config sync:**
+  - On comms up, and whenever the PLC's active version, checksum or `RunningDefaults` change, the app compares them with the master config and records any mismatch.
+  - With auto-push on (the default), it pushes once per config per connection: stage, then `WriteParams` through the handshake. It then confirms the push by the PLC reporting the expected version and checksum.
+  - A rejected push is not retried automatically. `POST /api/config/push` pushes on request.
+- **Command handshake (app side):**
+  - One command at a time. Seq continues from `max(TBS_Cmd.Seq, TBS_CmdAck.Seq)` on connect.
+  - If no ack arrives within 5 s, the **same** Seq is rewritten once (safe, because the PLC acts at most once per Seq), then the command fails.
+  - Every command is recorded with its result.
+- **PLC first scan:** a command found unacknowledged on the first scan is rejected with `RejectedMode` / `ReasonNotRunning` ("arrived while the PLC wasn't running; not executed"). It is never executed and never falsely acknowledged as OK.
+- **Time base:**
+  - Readings and PLC-derived events use the PLC clock (`Result.TimeUs`, `System.ClockUs`); app-raised events use the server's wall clock. In production the two agree via NTP.
+  - With an accelerated sim, PLC-time data runs ahead of wall time. That's fine for a bench, but use a fresh database per accelerated run if that's confusing.
+  - Ages in the UI are measured against the PLC clock (`state.plc.clock`).
+- **Sim app watchdog:** when the sim's tag server is on, the sim PLC times the app heartbeat on the wall clock, because the app writes it in wall time. On a real PLC the two clocks are the same.
+- **Historian:**
+  - **Readings:** one row per analyser per reading, raw values only. NULL means the analyser doesn't measure that gas or wasn't usable for the whole window. The reported (range-selected) value is computed by calc in M3.
+  - **Gas age** is the tube transit at the measured tube flow at read time.
+  - **Tube samples:** every 60 s of PLC time.
+  - **Write failures** are retried 3 times, then dropped and counted (health reports `degraded`). They are never back-filled.
+- **Live feed (`/ws/live`):**
+  - The feed sends `hello`, a full `state` snapshot, then `state` (full, at most 4 per second, only when changed), `reading` and `event` messages.
+  - A client too slow to keep up is disconnected with a "reconnect" close reason, rather than silently missing messages.
+- **API:**
+  - `/api/health`, `/api/state`, `/api/config`, `POST /api/config/push`, `/api/readings?point=&from=&to=&limit=`, `/api/events?kind=&from=&to=&limit=`.
+  - There's **no authentication** and no general command endpoint yet. Both arrive with users and roles (M5), so the server is bench/LAN only until then.
+- **Ports:** `tbs-server` on :8090, the sim tag server on :8091. Airstream's :8080 stays free.
+
 ## 10. Calculations (must be verified by the domain team)
 
 All constants live in **one package** (`calc/constants.go`), each with a source reference and a `// VERIFY` marker until the domain team signs it off. Every calculation needs table-driven tests with reference values supplied by the domain team.
@@ -604,6 +646,10 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Restart sequence (§7.3): confirm the "pump on" in §7.1 means the purge pumps, with the sample pump started only for analyser stabilisation.
 - [ ] Behaviour on pump inhibit and return from manual (§7.3): hold and re-flush, and a restart purge only if purge stopped. Is that right?
 - [ ] PLC safe defaults (`sim/plc/defaults.go`) and the app heartbeat timeout (15 s).
+- [ ] Auto-push policy (§9, "App core as built"): push automatically on any mismatch, once per config per connection? Or only when the PLC reports `RunningDefaults`, with other mismatches needing an operator?
+- [ ] Comms-stale threshold: 5 s without a PLC heartbeat change. Command ack timeout: 5 s, with one rewrite of the same Seq.
+- [ ] Historian retention and compression (none set yet), and the tube-sample interval (60 s).
+- [ ] API authentication and roles before anything leaves the bench (planned for M5 with the maintenance HMI).
 - [ ] Is tube blow-back a thing on our systems?
 - [ ] S715 Modbus signal list; RS232 vs RS485 on our units; Ethernet converter fitted?
 - [ ] Balluff bench unit firmware version and REST write support.

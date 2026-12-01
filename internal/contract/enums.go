@@ -179,6 +179,7 @@ const (
 	ReasonNoAppHeartbeat int32 = 3 // manual takeover needs a live app
 	ReasonPointDisabled  int32 = 4
 	ReasonNoPoint        int32 = 5 // bank has no current point
+	ReasonNotRunning     int32 = 6 // command arrived while the PLC was not running; not executed
 )
 
 // ParseCmdCode returns the code with the given name, as printed by String.
