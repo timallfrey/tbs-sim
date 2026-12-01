@@ -1,0 +1,6618 @@
+{
+ "name": "standard",
+ "bank": "A",
+ "width": 1620,
+ "height": 720,
+ "nodes": [
+  {
+   "id": "lbl-manifold",
+   "symbol": "label",
+   "x": 110,
+   "y": 22,
+   "rotation": 0,
+   "label": "Sample point manifold · bank A",
+   "ports": {}
+  },
+  {
+   "id": "lbl-line",
+   "symbol": "label",
+   "x": 20,
+   "y": 440,
+   "rotation": 0,
+   "label": "Sample line",
+   "ports": {}
+  },
+  {
+   "id": "lbl-select",
+   "symbol": "label",
+   "x": 500,
+   "y": 440,
+   "rotation": 0,
+   "label": "Gas select",
+   "ports": {}
+  },
+  {
+   "id": "lbl-cond",
+   "symbol": "label",
+   "x": 830,
+   "y": 440,
+   "rotation": 0,
+   "label": "Conditioning",
+   "ports": {}
+  },
+  {
+   "id": "lbl-analysers",
+   "symbol": "label",
+   "x": 1250,
+   "y": 400,
+   "rotation": 0,
+   "label": "Analysers",
+   "ports": {}
+  },
+  {
+   "id": "lbl-env",
+   "symbol": "label",
+   "x": 40,
+   "y": 640,
+   "rotation": 0,
+   "label": "Environment",
+   "ports": {}
+  },
+  {
+   "id": "v-bagin",
+   "symbol": "valve3",
+   "x": 60,
+   "y": 480,
+   "rotation": 180,
+   "label": "Bag in",
+   "bind": {
+    "kind": "device",
+    "id": "A-BAG-IN"
+   },
+   "ports": {
+    "a": {
+     "x": 44,
+     "y": 480
+    },
+    "b": {
+     "x": 60,
+     "y": 464
+    },
+    "c": {
+     "x": 76,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "bag-in",
+   "symbol": "bag_in",
+   "x": 20,
+   "y": 545,
+   "rotation": 0,
+   "label": "Bag in",
+   "ports": {
+    "out": {
+     "x": 20,
+     "y": 532
+    }
+   }
+  },
+  {
+   "id": "j-air1",
+   "symbol": "junction",
+   "x": 130,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 130,
+     "y": 480
+    },
+    "n": {
+     "x": 130,
+     "y": 480
+    },
+    "s": {
+     "x": 130,
+     "y": 480
+    },
+    "w": {
+     "x": 130,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-air-ar",
+   "symbol": "valve2",
+   "x": 130,
+   "y": 530,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "A-AIR-AR"
+   },
+   "ports": {
+    "a": {
+     "x": 130,
+     "y": 514
+    },
+    "b": {
+     "x": 130,
+     "y": 546
+    }
+   }
+  },
+  {
+   "id": "air-ar",
+   "symbol": "air_inlet",
+   "x": 100,
+   "y": 585,
+   "rotation": 0,
+   "label": "Analyser-room air",
+   "bind": {
+    "kind": "calgas",
+    "id": "air_analyser_room"
+   },
+   "ports": {
+    "out": {
+     "x": 113,
+     "y": 585
+    }
+   }
+  },
+  {
+   "id": "j-air2",
+   "symbol": "junction",
+   "x": 190,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 190,
+     "y": 480
+    },
+    "n": {
+     "x": 190,
+     "y": 480
+    },
+    "s": {
+     "x": 190,
+     "y": 480
+    },
+    "w": {
+     "x": 190,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-air-pr",
+   "symbol": "valve2",
+   "x": 190,
+   "y": 530,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "A-AIR-PR"
+   },
+   "ports": {
+    "a": {
+     "x": 190,
+     "y": 514
+    },
+    "b": {
+     "x": 190,
+     "y": 546
+    }
+   }
+  },
+  {
+   "id": "air-pr",
+   "symbol": "air_inlet",
+   "x": 160,
+   "y": 615,
+   "rotation": 0,
+   "label": "Pump-room air",
+   "bind": {
+    "kind": "calgas",
+    "id": "air_pump_room"
+   },
+   "ports": {
+    "out": {
+     "x": 173,
+     "y": 615
+    }
+   }
+  },
+  {
+   "id": "j-pt",
+   "symbol": "junction",
+   "x": 250,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 250,
+     "y": 480
+    },
+    "n": {
+     "x": 250,
+     "y": 480
+    },
+    "s": {
+     "x": 250,
+     "y": 480
+    },
+    "w": {
+     "x": 250,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "pt-sample",
+   "symbol": "gauge",
+   "x": 250,
+   "y": 410,
+   "rotation": 0,
+   "label": "Sample vacuum",
+   "bind": {
+    "kind": "instrument",
+    "id": "A-PT-SAMPLE"
+   },
+   "ports": {
+    "tap": {
+     "x": 250,
+     "y": 425
+    }
+   }
+  },
+  {
+   "id": "j-cross",
+   "symbol": "junction",
+   "x": 310,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 310,
+     "y": 480
+    },
+    "n": {
+     "x": 310,
+     "y": 480
+    },
+    "s": {
+     "x": 310,
+     "y": 480
+    },
+    "w": {
+     "x": 310,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "pump",
+   "symbol": "pump",
+   "x": 380,
+   "y": 480,
+   "rotation": 0,
+   "label": "Sample pump",
+   "bind": {
+    "kind": "device",
+    "id": "A-SAMPLE-PUMP"
+   },
+   "ports": {
+    "in": {
+     "x": 362,
+     "y": 480
+    },
+    "out": {
+     "x": 398,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-inlet",
+   "symbol": "valve2",
+   "x": 450,
+   "y": 480,
+   "rotation": 0,
+   "label": "Sample inlet",
+   "bind": {
+    "kind": "device",
+    "id": "A-SAMPLE-INLET"
+   },
+   "ports": {
+    "a": {
+     "x": 434,
+     "y": 480
+    },
+    "b": {
+     "x": 466,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "j-zero",
+   "symbol": "junction",
+   "x": 530,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 530,
+     "y": 480
+    },
+    "n": {
+     "x": 530,
+     "y": 480
+    },
+    "s": {
+     "x": 530,
+     "y": 480
+    },
+    "w": {
+     "x": 530,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-zero",
+   "symbol": "valve2",
+   "x": 530,
+   "y": 540,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "A-ZERO"
+   },
+   "ports": {
+    "a": {
+     "x": 530,
+     "y": 524
+    },
+    "b": {
+     "x": 530,
+     "y": 556
+    }
+   }
+  },
+  {
+   "id": "cyl-zero",
+   "symbol": "cylinder",
+   "x": 530,
+   "y": 600,
+   "rotation": 0,
+   "label": "Zero",
+   "bind": {
+    "kind": "calgas",
+    "id": "zero"
+   },
+   "ports": {
+    "out": {
+     "x": 530,
+     "y": 575
+    }
+   }
+  },
+  {
+   "id": "j-co",
+   "symbol": "junction",
+   "x": 590,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 590,
+     "y": 480
+    },
+    "n": {
+     "x": 590,
+     "y": 480
+    },
+    "s": {
+     "x": 590,
+     "y": 480
+    },
+    "w": {
+     "x": 590,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-co",
+   "symbol": "valve2",
+   "x": 590,
+   "y": 540,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "A-SPAN-CO"
+   },
+   "ports": {
+    "a": {
+     "x": 590,
+     "y": 524
+    },
+    "b": {
+     "x": 590,
+     "y": 556
+    }
+   }
+  },
+  {
+   "id": "cyl-co",
+   "symbol": "cylinder",
+   "x": 590,
+   "y": 600,
+   "rotation": 0,
+   "label": "CO span",
+   "bind": {
+    "kind": "calgas",
+    "id": "span_co"
+   },
+   "ports": {
+    "out": {
+     "x": 590,
+     "y": 575
+    }
+   }
+  },
+  {
+   "id": "j-co2",
+   "symbol": "junction",
+   "x": 650,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 650,
+     "y": 480
+    },
+    "n": {
+     "x": 650,
+     "y": 480
+    },
+    "s": {
+     "x": 650,
+     "y": 480
+    },
+    "w": {
+     "x": 650,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-co2",
+   "symbol": "valve2",
+   "x": 650,
+   "y": 540,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "A-SPAN-CO2"
+   },
+   "ports": {
+    "a": {
+     "x": 650,
+     "y": 524
+    },
+    "b": {
+     "x": 650,
+     "y": 556
+    }
+   }
+  },
+  {
+   "id": "cyl-co2",
+   "symbol": "cylinder",
+   "x": 650,
+   "y": 600,
+   "rotation": 0,
+   "label": "CO2 span",
+   "bind": {
+    "kind": "calgas",
+    "id": "span_co2"
+   },
+   "ports": {
+    "out": {
+     "x": 650,
+     "y": 575
+    }
+   }
+  },
+  {
+   "id": "j-ch4",
+   "symbol": "junction",
+   "x": 710,
+   "y": 480,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 710,
+     "y": 480
+    },
+    "n": {
+     "x": 710,
+     "y": 480
+    },
+    "s": {
+     "x": 710,
+     "y": 480
+    },
+    "w": {
+     "x": 710,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-ch4",
+   "symbol": "valve2",
+   "x": 710,
+   "y": 540,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "A-SPAN-CH4"
+   },
+   "ports": {
+    "a": {
+     "x": 710,
+     "y": 524
+    },
+    "b": {
+     "x": 710,
+     "y": 556
+    }
+   }
+  },
+  {
+   "id": "cyl-ch4",
+   "symbol": "cylinder",
+   "x": 710,
+   "y": 600,
+   "rotation": 0,
+   "label": "CH4 span",
+   "bind": {
+    "kind": "calgas",
+    "id": "span_ch4"
+   },
+   "ports": {
+    "out": {
+     "x": 710,
+     "y": 575
+    }
+   }
+  },
+  {
+   "id": "v-bagout",
+   "symbol": "valve3",
+   "x": 790,
+   "y": 464,
+   "rotation": 270,
+   "label": "Bag out",
+   "bind": {
+    "kind": "device",
+    "id": "A-BAG-OUT"
+   },
+   "ports": {
+    "a": {
+     "x": 790,
+     "y": 448
+    },
+    "b": {
+     "x": 806,
+     "y": 464
+    },
+    "c": {
+     "x": 790,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "bag-out",
+   "symbol": "bag_out",
+   "x": 790,
+   "y": 395,
+   "rotation": 0,
+   "label": "Bag out",
+   "ports": {
+    "in": {
+     "x": 790,
+     "y": 408
+    }
+   }
+  },
+  {
+   "id": "cooler",
+   "symbol": "cooler",
+   "x": 880,
+   "y": 480,
+   "rotation": 0,
+   "label": "Gas cooler",
+   "bind": {
+    "kind": "device",
+    "id": "A-COOLER"
+   },
+   "ports": {
+    "drain": {
+     "x": 880,
+     "y": 494
+    },
+    "in": {
+     "x": 852,
+     "y": 480
+    },
+    "out": {
+     "x": 908,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "condensate",
+   "symbol": "condensate_pump",
+   "x": 880,
+   "y": 545,
+   "rotation": 0,
+   "label": "Condensate",
+   "bind": {
+    "kind": "device",
+    "id": "A-CONDENSATE"
+   },
+   "ports": {
+    "in": {
+     "x": 880,
+     "y": 532
+    },
+    "out": {
+     "x": 880,
+     "y": 558
+    }
+   }
+  },
+  {
+   "id": "drain",
+   "symbol": "drain",
+   "x": 880,
+   "y": 600,
+   "rotation": 0,
+   "label": "Drain",
+   "ports": {
+    "in": {
+     "x": 880,
+     "y": 591
+    }
+   }
+  },
+  {
+   "id": "fm-mass",
+   "symbol": "flowmeter",
+   "x": 960,
+   "y": 480,
+   "rotation": 0,
+   "bind": {
+    "kind": "instrument",
+    "id": "A-FT-MASS"
+   },
+   "ports": {
+    "in": {
+     "x": 946,
+     "y": 480
+    },
+    "out": {
+     "x": 974,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "ft-mass",
+   "symbol": "gauge",
+   "x": 960,
+   "y": 410,
+   "rotation": 0,
+   "label": "Mass flow",
+   "bind": {
+    "kind": "instrument",
+    "id": "A-FT-MASS"
+   },
+   "ports": {
+    "tap": {
+     "x": 960,
+     "y": 425
+    }
+   }
+  },
+  {
+   "id": "rotameter",
+   "symbol": "rotameter",
+   "x": 1030,
+   "y": 480,
+   "rotation": 0,
+   "label": "Flow",
+   "ports": {
+    "in": {
+     "x": 1020,
+     "y": 480
+    },
+    "out": {
+     "x": 1040,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "v-gc",
+   "symbol": "valve3",
+   "x": 1100,
+   "y": 464,
+   "rotation": 270,
+   "label": "GC",
+   "ports": {
+    "b": {
+     "x": 1116,
+     "y": 464
+    },
+    "c": {
+     "x": 1100,
+     "y": 480
+    }
+   },
+   "plain": true,
+   "connect": [
+    [
+     "c",
+     "b"
+    ]
+   ]
+  },
+  {
+   "id": "v-bypass",
+   "symbol": "valve3",
+   "x": 1200,
+   "y": 464,
+   "rotation": 270,
+   "label": "Bypass",
+   "bind": {
+    "kind": "device",
+    "id": "A-BYPASS"
+   },
+   "ports": {
+    "a": {
+     "x": 1200,
+     "y": 448
+    },
+    "b": {
+     "x": 1216,
+     "y": 464
+    },
+    "c": {
+     "x": 1200,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "vent-bypass",
+   "symbol": "vent",
+   "x": 1200,
+   "y": 400,
+   "rotation": 0,
+   "ports": {
+    "in": {
+     "x": 1200,
+     "y": 411
+    }
+   }
+  },
+  {
+   "id": "rack",
+   "symbol": "analyser_rack",
+   "x": 1350,
+   "y": 480,
+   "rotation": 0,
+   "bind": {
+    "kind": "bank",
+    "id": "A"
+   },
+   "ports": {
+    "in": {
+     "x": 1250,
+     "y": 480
+    },
+    "out": {
+     "x": 1450,
+     "y": 480
+    }
+   }
+  },
+  {
+   "id": "vent-rack",
+   "symbol": "vent",
+   "x": 1490,
+   "y": 430,
+   "rotation": 0,
+   "ports": {
+    "in": {
+     "x": 1490,
+     "y": 441
+    }
+   }
+  },
+  {
+   "id": "tt-ar",
+   "symbol": "gauge",
+   "x": 80,
+   "y": 680,
+   "rotation": 0,
+   "label": "Analyser room",
+   "bind": {
+    "kind": "instrument",
+    "id": "TT-ANALYSER-ROOM"
+   },
+   "ports": {
+    "tap": {
+     "x": 80,
+     "y": 695
+    }
+   }
+  },
+  {
+   "id": "tt-er",
+   "symbol": "gauge",
+   "x": 230,
+   "y": 680,
+   "rotation": 0,
+   "label": "Electrical room",
+   "bind": {
+    "kind": "instrument",
+    "id": "TT-ELECTRICAL-ROOM"
+   },
+   "ports": {
+    "tap": {
+     "x": 230,
+     "y": 695
+    }
+   }
+  },
+  {
+   "id": "mf-sample-out",
+   "symbol": "junction",
+   "x": 60,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 60,
+     "y": 150
+    },
+    "n": {
+     "x": 60,
+     "y": 150
+    },
+    "s": {
+     "x": 60,
+     "y": 150
+    },
+    "w": {
+     "x": 60,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P01",
+   "symbol": "tube",
+   "x": 140.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P01",
+   "bind": {
+    "kind": "point",
+    "id": "P01"
+   },
+   "ports": {
+    "out": {
+     "x": 140.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P01",
+   "symbol": "valve3",
+   "x": 140.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P01"
+   },
+   "ports": {
+    "a": {
+     "x": 140.75,
+     "y": 122
+    },
+    "b": {
+     "x": 124.75,
+     "y": 106
+    },
+    "c": {
+     "x": 140.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P01",
+   "symbol": "junction",
+   "x": 140.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 140.75,
+     "y": 150
+    },
+    "n": {
+     "x": 140.75,
+     "y": 150
+    },
+    "s": {
+     "x": 140.75,
+     "y": 150
+    },
+    "w": {
+     "x": 140.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P01",
+   "symbol": "junction",
+   "x": 124.75,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 124.75,
+     "y": 190
+    },
+    "n": {
+     "x": 124.75,
+     "y": 190
+    },
+    "s": {
+     "x": 124.75,
+     "y": 190
+    },
+    "w": {
+     "x": 124.75,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P02",
+   "symbol": "tube",
+   "x": 202.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P02",
+   "bind": {
+    "kind": "point",
+    "id": "P02"
+   },
+   "ports": {
+    "out": {
+     "x": 202.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P02",
+   "symbol": "valve3",
+   "x": 202.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P02"
+   },
+   "ports": {
+    "a": {
+     "x": 202.25,
+     "y": 122
+    },
+    "b": {
+     "x": 186.25,
+     "y": 106
+    },
+    "c": {
+     "x": 202.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P02",
+   "symbol": "junction",
+   "x": 202.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 202.25,
+     "y": 150
+    },
+    "n": {
+     "x": 202.25,
+     "y": 150
+    },
+    "s": {
+     "x": 202.25,
+     "y": 150
+    },
+    "w": {
+     "x": 202.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P02",
+   "symbol": "junction",
+   "x": 186.25,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 186.25,
+     "y": 190
+    },
+    "n": {
+     "x": 186.25,
+     "y": 190
+    },
+    "s": {
+     "x": 186.25,
+     "y": 190
+    },
+    "w": {
+     "x": 186.25,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P03",
+   "symbol": "tube",
+   "x": 263.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P03",
+   "bind": {
+    "kind": "point",
+    "id": "P03"
+   },
+   "ports": {
+    "out": {
+     "x": 263.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P03",
+   "symbol": "valve3",
+   "x": 263.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P03"
+   },
+   "ports": {
+    "a": {
+     "x": 263.75,
+     "y": 122
+    },
+    "b": {
+     "x": 247.75,
+     "y": 106
+    },
+    "c": {
+     "x": 263.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P03",
+   "symbol": "junction",
+   "x": 263.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 263.75,
+     "y": 150
+    },
+    "n": {
+     "x": 263.75,
+     "y": 150
+    },
+    "s": {
+     "x": 263.75,
+     "y": 150
+    },
+    "w": {
+     "x": 263.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P03",
+   "symbol": "junction",
+   "x": 247.75,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 247.75,
+     "y": 190
+    },
+    "n": {
+     "x": 247.75,
+     "y": 190
+    },
+    "s": {
+     "x": 247.75,
+     "y": 190
+    },
+    "w": {
+     "x": 247.75,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P04",
+   "symbol": "tube",
+   "x": 325.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P04",
+   "bind": {
+    "kind": "point",
+    "id": "P04"
+   },
+   "ports": {
+    "out": {
+     "x": 325.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P04",
+   "symbol": "valve3",
+   "x": 325.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P04"
+   },
+   "ports": {
+    "a": {
+     "x": 325.25,
+     "y": 122
+    },
+    "b": {
+     "x": 309.25,
+     "y": 106
+    },
+    "c": {
+     "x": 325.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P04",
+   "symbol": "junction",
+   "x": 325.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 325.25,
+     "y": 150
+    },
+    "n": {
+     "x": 325.25,
+     "y": 150
+    },
+    "s": {
+     "x": 325.25,
+     "y": 150
+    },
+    "w": {
+     "x": 325.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P04",
+   "symbol": "junction",
+   "x": 309.25,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 309.25,
+     "y": 190
+    },
+    "n": {
+     "x": 309.25,
+     "y": 190
+    },
+    "s": {
+     "x": 309.25,
+     "y": 190
+    },
+    "w": {
+     "x": 309.25,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P05",
+   "symbol": "tube",
+   "x": 386.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P05",
+   "bind": {
+    "kind": "point",
+    "id": "P05"
+   },
+   "ports": {
+    "out": {
+     "x": 386.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P05",
+   "symbol": "valve3",
+   "x": 386.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P05"
+   },
+   "ports": {
+    "a": {
+     "x": 386.75,
+     "y": 122
+    },
+    "b": {
+     "x": 370.75,
+     "y": 106
+    },
+    "c": {
+     "x": 386.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P05",
+   "symbol": "junction",
+   "x": 386.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 386.75,
+     "y": 150
+    },
+    "n": {
+     "x": 386.75,
+     "y": 150
+    },
+    "s": {
+     "x": 386.75,
+     "y": 150
+    },
+    "w": {
+     "x": 386.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P05",
+   "symbol": "junction",
+   "x": 370.75,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 370.75,
+     "y": 190
+    },
+    "n": {
+     "x": 370.75,
+     "y": 190
+    },
+    "s": {
+     "x": 370.75,
+     "y": 190
+    },
+    "w": {
+     "x": 370.75,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P06",
+   "symbol": "tube",
+   "x": 448.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P06",
+   "bind": {
+    "kind": "point",
+    "id": "P06"
+   },
+   "ports": {
+    "out": {
+     "x": 448.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P06",
+   "symbol": "valve3",
+   "x": 448.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P06"
+   },
+   "ports": {
+    "a": {
+     "x": 448.25,
+     "y": 122
+    },
+    "b": {
+     "x": 432.25,
+     "y": 106
+    },
+    "c": {
+     "x": 448.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P06",
+   "symbol": "junction",
+   "x": 448.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 448.25,
+     "y": 150
+    },
+    "n": {
+     "x": 448.25,
+     "y": 150
+    },
+    "s": {
+     "x": 448.25,
+     "y": 150
+    },
+    "w": {
+     "x": 448.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P06",
+   "symbol": "junction",
+   "x": 432.25,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 432.25,
+     "y": 190
+    },
+    "n": {
+     "x": 432.25,
+     "y": 190
+    },
+    "s": {
+     "x": 432.25,
+     "y": 190
+    },
+    "w": {
+     "x": 432.25,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P07",
+   "symbol": "tube",
+   "x": 509.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P07",
+   "bind": {
+    "kind": "point",
+    "id": "P07"
+   },
+   "ports": {
+    "out": {
+     "x": 509.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P07",
+   "symbol": "valve3",
+   "x": 509.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P07"
+   },
+   "ports": {
+    "a": {
+     "x": 509.75,
+     "y": 122
+    },
+    "b": {
+     "x": 493.75,
+     "y": 106
+    },
+    "c": {
+     "x": 509.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P07",
+   "symbol": "junction",
+   "x": 509.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 509.75,
+     "y": 150
+    },
+    "n": {
+     "x": 509.75,
+     "y": 150
+    },
+    "s": {
+     "x": 509.75,
+     "y": 150
+    },
+    "w": {
+     "x": 509.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P07",
+   "symbol": "junction",
+   "x": 493.75,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 493.75,
+     "y": 190
+    },
+    "n": {
+     "x": 493.75,
+     "y": 190
+    },
+    "s": {
+     "x": 493.75,
+     "y": 190
+    },
+    "w": {
+     "x": 493.75,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P08",
+   "symbol": "tube",
+   "x": 571.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P08",
+   "bind": {
+    "kind": "point",
+    "id": "P08"
+   },
+   "ports": {
+    "out": {
+     "x": 571.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P08",
+   "symbol": "valve3",
+   "x": 571.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P08"
+   },
+   "ports": {
+    "a": {
+     "x": 571.25,
+     "y": 122
+    },
+    "b": {
+     "x": 555.25,
+     "y": 106
+    },
+    "c": {
+     "x": 571.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P08",
+   "symbol": "junction",
+   "x": 571.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 571.25,
+     "y": 150
+    },
+    "n": {
+     "x": 571.25,
+     "y": 150
+    },
+    "s": {
+     "x": 571.25,
+     "y": 150
+    },
+    "w": {
+     "x": 571.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P08",
+   "symbol": "junction",
+   "x": 555.25,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 555.25,
+     "y": 190
+    },
+    "n": {
+     "x": 555.25,
+     "y": 190
+    },
+    "s": {
+     "x": 555.25,
+     "y": 190
+    },
+    "w": {
+     "x": 555.25,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P09",
+   "symbol": "tube",
+   "x": 632.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P09",
+   "bind": {
+    "kind": "point",
+    "id": "P09"
+   },
+   "ports": {
+    "out": {
+     "x": 632.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P09",
+   "symbol": "valve3",
+   "x": 632.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P09"
+   },
+   "ports": {
+    "a": {
+     "x": 632.75,
+     "y": 122
+    },
+    "b": {
+     "x": 616.75,
+     "y": 106
+    },
+    "c": {
+     "x": 632.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P09",
+   "symbol": "junction",
+   "x": 632.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 632.75,
+     "y": 150
+    },
+    "n": {
+     "x": 632.75,
+     "y": 150
+    },
+    "s": {
+     "x": 632.75,
+     "y": 150
+    },
+    "w": {
+     "x": 632.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P09",
+   "symbol": "junction",
+   "x": 616.75,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 616.75,
+     "y": 190
+    },
+    "n": {
+     "x": 616.75,
+     "y": 190
+    },
+    "s": {
+     "x": 616.75,
+     "y": 190
+    },
+    "w": {
+     "x": 616.75,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P10",
+   "symbol": "tube",
+   "x": 694.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P10",
+   "bind": {
+    "kind": "point",
+    "id": "P10"
+   },
+   "ports": {
+    "out": {
+     "x": 694.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P10",
+   "symbol": "valve3",
+   "x": 694.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P10"
+   },
+   "ports": {
+    "a": {
+     "x": 694.25,
+     "y": 122
+    },
+    "b": {
+     "x": 678.25,
+     "y": 106
+    },
+    "c": {
+     "x": 694.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P10",
+   "symbol": "junction",
+   "x": 694.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 694.25,
+     "y": 150
+    },
+    "n": {
+     "x": 694.25,
+     "y": 150
+    },
+    "s": {
+     "x": 694.25,
+     "y": 150
+    },
+    "w": {
+     "x": 694.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P10",
+   "symbol": "junction",
+   "x": 678.25,
+   "y": 190,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 678.25,
+     "y": 190
+    },
+    "n": {
+     "x": 678.25,
+     "y": 190
+    },
+    "s": {
+     "x": 678.25,
+     "y": 190
+    },
+    "w": {
+     "x": 678.25,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P11",
+   "symbol": "tube",
+   "x": 755.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P11",
+   "bind": {
+    "kind": "point",
+    "id": "P11"
+   },
+   "ports": {
+    "out": {
+     "x": 755.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P11",
+   "symbol": "valve3",
+   "x": 755.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P11"
+   },
+   "ports": {
+    "a": {
+     "x": 755.75,
+     "y": 122
+    },
+    "b": {
+     "x": 739.75,
+     "y": 106
+    },
+    "c": {
+     "x": 755.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P11",
+   "symbol": "junction",
+   "x": 755.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 755.75,
+     "y": 150
+    },
+    "n": {
+     "x": 755.75,
+     "y": 150
+    },
+    "s": {
+     "x": 755.75,
+     "y": 150
+    },
+    "w": {
+     "x": 755.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P11",
+   "symbol": "junction",
+   "x": 739.75,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 739.75,
+     "y": 208
+    },
+    "n": {
+     "x": 739.75,
+     "y": 208
+    },
+    "s": {
+     "x": 739.75,
+     "y": 208
+    },
+    "w": {
+     "x": 739.75,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P12",
+   "symbol": "tube",
+   "x": 817.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P12",
+   "bind": {
+    "kind": "point",
+    "id": "P12"
+   },
+   "ports": {
+    "out": {
+     "x": 817.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P12",
+   "symbol": "valve3",
+   "x": 817.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P12"
+   },
+   "ports": {
+    "a": {
+     "x": 817.25,
+     "y": 122
+    },
+    "b": {
+     "x": 801.25,
+     "y": 106
+    },
+    "c": {
+     "x": 817.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P12",
+   "symbol": "junction",
+   "x": 817.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 817.25,
+     "y": 150
+    },
+    "n": {
+     "x": 817.25,
+     "y": 150
+    },
+    "s": {
+     "x": 817.25,
+     "y": 150
+    },
+    "w": {
+     "x": 817.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P12",
+   "symbol": "junction",
+   "x": 801.25,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 801.25,
+     "y": 208
+    },
+    "n": {
+     "x": 801.25,
+     "y": 208
+    },
+    "s": {
+     "x": 801.25,
+     "y": 208
+    },
+    "w": {
+     "x": 801.25,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P13",
+   "symbol": "tube",
+   "x": 878.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P13",
+   "bind": {
+    "kind": "point",
+    "id": "P13"
+   },
+   "ports": {
+    "out": {
+     "x": 878.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P13",
+   "symbol": "valve3",
+   "x": 878.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P13"
+   },
+   "ports": {
+    "a": {
+     "x": 878.75,
+     "y": 122
+    },
+    "b": {
+     "x": 862.75,
+     "y": 106
+    },
+    "c": {
+     "x": 878.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P13",
+   "symbol": "junction",
+   "x": 878.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 878.75,
+     "y": 150
+    },
+    "n": {
+     "x": 878.75,
+     "y": 150
+    },
+    "s": {
+     "x": 878.75,
+     "y": 150
+    },
+    "w": {
+     "x": 878.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P13",
+   "symbol": "junction",
+   "x": 862.75,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 862.75,
+     "y": 208
+    },
+    "n": {
+     "x": 862.75,
+     "y": 208
+    },
+    "s": {
+     "x": 862.75,
+     "y": 208
+    },
+    "w": {
+     "x": 862.75,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P14",
+   "symbol": "tube",
+   "x": 940.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P14",
+   "bind": {
+    "kind": "point",
+    "id": "P14"
+   },
+   "ports": {
+    "out": {
+     "x": 940.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P14",
+   "symbol": "valve3",
+   "x": 940.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P14"
+   },
+   "ports": {
+    "a": {
+     "x": 940.25,
+     "y": 122
+    },
+    "b": {
+     "x": 924.25,
+     "y": 106
+    },
+    "c": {
+     "x": 940.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P14",
+   "symbol": "junction",
+   "x": 940.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 940.25,
+     "y": 150
+    },
+    "n": {
+     "x": 940.25,
+     "y": 150
+    },
+    "s": {
+     "x": 940.25,
+     "y": 150
+    },
+    "w": {
+     "x": 940.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P14",
+   "symbol": "junction",
+   "x": 924.25,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 924.25,
+     "y": 208
+    },
+    "n": {
+     "x": 924.25,
+     "y": 208
+    },
+    "s": {
+     "x": 924.25,
+     "y": 208
+    },
+    "w": {
+     "x": 924.25,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P15",
+   "symbol": "tube",
+   "x": 1001.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P15",
+   "bind": {
+    "kind": "point",
+    "id": "P15"
+   },
+   "ports": {
+    "out": {
+     "x": 1001.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P15",
+   "symbol": "valve3",
+   "x": 1001.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P15"
+   },
+   "ports": {
+    "a": {
+     "x": 1001.75,
+     "y": 122
+    },
+    "b": {
+     "x": 985.75,
+     "y": 106
+    },
+    "c": {
+     "x": 1001.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P15",
+   "symbol": "junction",
+   "x": 1001.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1001.75,
+     "y": 150
+    },
+    "n": {
+     "x": 1001.75,
+     "y": 150
+    },
+    "s": {
+     "x": 1001.75,
+     "y": 150
+    },
+    "w": {
+     "x": 1001.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P15",
+   "symbol": "junction",
+   "x": 985.75,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 985.75,
+     "y": 208
+    },
+    "n": {
+     "x": 985.75,
+     "y": 208
+    },
+    "s": {
+     "x": 985.75,
+     "y": 208
+    },
+    "w": {
+     "x": 985.75,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P16",
+   "symbol": "tube",
+   "x": 1063.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P16",
+   "bind": {
+    "kind": "point",
+    "id": "P16"
+   },
+   "ports": {
+    "out": {
+     "x": 1063.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P16",
+   "symbol": "valve3",
+   "x": 1063.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P16"
+   },
+   "ports": {
+    "a": {
+     "x": 1063.25,
+     "y": 122
+    },
+    "b": {
+     "x": 1047.25,
+     "y": 106
+    },
+    "c": {
+     "x": 1063.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P16",
+   "symbol": "junction",
+   "x": 1063.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1063.25,
+     "y": 150
+    },
+    "n": {
+     "x": 1063.25,
+     "y": 150
+    },
+    "s": {
+     "x": 1063.25,
+     "y": 150
+    },
+    "w": {
+     "x": 1063.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P16",
+   "symbol": "junction",
+   "x": 1047.25,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1047.25,
+     "y": 208
+    },
+    "n": {
+     "x": 1047.25,
+     "y": 208
+    },
+    "s": {
+     "x": 1047.25,
+     "y": 208
+    },
+    "w": {
+     "x": 1047.25,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P17",
+   "symbol": "tube",
+   "x": 1124.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P17",
+   "bind": {
+    "kind": "point",
+    "id": "P17"
+   },
+   "ports": {
+    "out": {
+     "x": 1124.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P17",
+   "symbol": "valve3",
+   "x": 1124.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P17"
+   },
+   "ports": {
+    "a": {
+     "x": 1124.75,
+     "y": 122
+    },
+    "b": {
+     "x": 1108.75,
+     "y": 106
+    },
+    "c": {
+     "x": 1124.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P17",
+   "symbol": "junction",
+   "x": 1124.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1124.75,
+     "y": 150
+    },
+    "n": {
+     "x": 1124.75,
+     "y": 150
+    },
+    "s": {
+     "x": 1124.75,
+     "y": 150
+    },
+    "w": {
+     "x": 1124.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P17",
+   "symbol": "junction",
+   "x": 1108.75,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1108.75,
+     "y": 208
+    },
+    "n": {
+     "x": 1108.75,
+     "y": 208
+    },
+    "s": {
+     "x": 1108.75,
+     "y": 208
+    },
+    "w": {
+     "x": 1108.75,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P18",
+   "symbol": "tube",
+   "x": 1186.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P18",
+   "bind": {
+    "kind": "point",
+    "id": "P18"
+   },
+   "ports": {
+    "out": {
+     "x": 1186.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P18",
+   "symbol": "valve3",
+   "x": 1186.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P18"
+   },
+   "ports": {
+    "a": {
+     "x": 1186.25,
+     "y": 122
+    },
+    "b": {
+     "x": 1170.25,
+     "y": 106
+    },
+    "c": {
+     "x": 1186.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P18",
+   "symbol": "junction",
+   "x": 1186.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1186.25,
+     "y": 150
+    },
+    "n": {
+     "x": 1186.25,
+     "y": 150
+    },
+    "s": {
+     "x": 1186.25,
+     "y": 150
+    },
+    "w": {
+     "x": 1186.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P18",
+   "symbol": "junction",
+   "x": 1170.25,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1170.25,
+     "y": 208
+    },
+    "n": {
+     "x": 1170.25,
+     "y": 208
+    },
+    "s": {
+     "x": 1170.25,
+     "y": 208
+    },
+    "w": {
+     "x": 1170.25,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P19",
+   "symbol": "tube",
+   "x": 1247.75,
+   "y": 60,
+   "rotation": 0,
+   "label": "P19",
+   "bind": {
+    "kind": "point",
+    "id": "P19"
+   },
+   "ports": {
+    "out": {
+     "x": 1247.75,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P19",
+   "symbol": "valve3",
+   "x": 1247.75,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P19"
+   },
+   "ports": {
+    "a": {
+     "x": 1247.75,
+     "y": 122
+    },
+    "b": {
+     "x": 1231.75,
+     "y": 106
+    },
+    "c": {
+     "x": 1247.75,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P19",
+   "symbol": "junction",
+   "x": 1247.75,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1247.75,
+     "y": 150
+    },
+    "n": {
+     "x": 1247.75,
+     "y": 150
+    },
+    "s": {
+     "x": 1247.75,
+     "y": 150
+    },
+    "w": {
+     "x": 1247.75,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P19",
+   "symbol": "junction",
+   "x": 1231.75,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1231.75,
+     "y": 208
+    },
+    "n": {
+     "x": 1231.75,
+     "y": 208
+    },
+    "s": {
+     "x": 1231.75,
+     "y": 208
+    },
+    "w": {
+     "x": 1231.75,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-tube-P20",
+   "symbol": "tube",
+   "x": 1309.25,
+   "y": 60,
+   "rotation": 0,
+   "label": "P20",
+   "bind": {
+    "kind": "point",
+    "id": "P20"
+   },
+   "ports": {
+    "out": {
+     "x": 1309.25,
+     "y": 71
+    }
+   }
+  },
+  {
+   "id": "mf-pv-P20",
+   "symbol": "valve3",
+   "x": 1309.25,
+   "y": 106,
+   "rotation": 90,
+   "bind": {
+    "kind": "device",
+    "id": "PV-P20"
+   },
+   "ports": {
+    "a": {
+     "x": 1309.25,
+     "y": 122
+    },
+    "b": {
+     "x": 1293.25,
+     "y": 106
+    },
+    "c": {
+     "x": 1309.25,
+     "y": 90
+    }
+   }
+  },
+  {
+   "id": "mf-js-P20",
+   "symbol": "junction",
+   "x": 1309.25,
+   "y": 150,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1309.25,
+     "y": 150
+    },
+    "n": {
+     "x": 1309.25,
+     "y": 150
+    },
+    "s": {
+     "x": 1309.25,
+     "y": 150
+    },
+    "w": {
+     "x": 1309.25,
+     "y": 150
+    }
+   }
+  },
+  {
+   "id": "mf-jp-P20",
+   "symbol": "junction",
+   "x": 1293.25,
+   "y": 208,
+   "rotation": 0,
+   "ports": {
+    "e": {
+     "x": 1293.25,
+     "y": 208
+    },
+    "n": {
+     "x": 1293.25,
+     "y": 208
+    },
+    "s": {
+     "x": 1293.25,
+     "y": 208
+    },
+    "w": {
+     "x": 1293.25,
+     "y": 208
+    }
+   }
+  },
+  {
+   "id": "mf-purge-1",
+   "symbol": "purge_pump",
+   "x": 1440,
+   "y": 190,
+   "rotation": 0,
+   "label": "Purge 1",
+   "bind": {
+    "kind": "device",
+    "id": "A-PURGE-1"
+   },
+   "ports": {
+    "in": {
+     "x": 1422,
+     "y": 190
+    },
+    "out": {
+     "x": 1458,
+     "y": 190
+    }
+   }
+  },
+  {
+   "id": "mf-purge-vent-1",
+   "symbol": "vent",
+   "x": 1500,
+   "y": 166,
+   "rotation": 0,
+   "ports": {
+    "in": {
+     "x": 1500,
+     "y": 177
+    }
+   }
+  },
+  {
+   "id": "mf-purge-pt-1",
+   "symbol": "gauge",
+   "x": 1550,
+   "y": 194,
+   "rotation": 0,
+   "bind": {
+    "kind": "instrument",
+    "id": "A-PT-PURGE-1"
+   },
+   "ports": {
+    "tap": {
+     "x": 1550,
+     "y": 209
+    }
+   }
+  },
+  {
+   "id": "mf-purge-2",
+   "symbol": "purge_pump",
+   "x": 1440,
+   "y": 246,
+   "rotation": 0,
+   "label": "Purge 2",
+   "bind": {
+    "kind": "device",
+    "id": "A-PURGE-2"
+   },
+   "ports": {
+    "in": {
+     "x": 1422,
+     "y": 246
+    },
+    "out": {
+     "x": 1458,
+     "y": 246
+    }
+   }
+  },
+  {
+   "id": "mf-purge-vent-2",
+   "symbol": "vent",
+   "x": 1500,
+   "y": 222,
+   "rotation": 0,
+   "ports": {
+    "in": {
+     "x": 1500,
+     "y": 233
+    }
+   }
+  },
+  {
+   "id": "mf-purge-pt-2",
+   "symbol": "gauge",
+   "x": 1550,
+   "y": 250,
+   "rotation": 0,
+   "bind": {
+    "kind": "instrument",
+    "id": "A-PT-PURGE-2"
+   },
+   "ports": {
+    "tap": {
+     "x": 1550,
+     "y": 265
+    }
+   }
+  }
+ ],
+ "pipes": [
+  {
+   "id": "p0",
+   "from": {
+    "node": "mf-sample-out",
+    "port": "s"
+   },
+   "to": {
+    "node": "v-bagin",
+    "port": "b"
+   },
+   "points": [
+    {
+     "x": 60,
+     "y": 150
+    },
+    {
+     "x": 60,
+     "y": 464
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p1",
+   "from": {
+    "node": "v-bagin",
+    "port": "a"
+   },
+   "to": {
+    "node": "bag-in",
+    "port": "out"
+   },
+   "points": [
+    {
+     "x": 44,
+     "y": 480
+    },
+    {
+     "x": 20,
+     "y": 480
+    },
+    {
+     "x": 20,
+     "y": 532
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p2",
+   "from": {
+    "node": "v-bagin",
+    "port": "c"
+   },
+   "to": {
+    "node": "j-air1",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 76,
+     "y": 480
+    },
+    {
+     "x": 130,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p3",
+   "from": {
+    "node": "air-ar",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-air-ar",
+    "port": "b"
+   },
+   "points": [
+    {
+     "x": 113,
+     "y": 585
+    },
+    {
+     "x": 130,
+     "y": 585
+    },
+    {
+     "x": 130,
+     "y": 546
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p4",
+   "from": {
+    "node": "v-air-ar",
+    "port": "a"
+   },
+   "to": {
+    "node": "j-air1",
+    "port": "s"
+   },
+   "points": [
+    {
+     "x": 130,
+     "y": 514
+    },
+    {
+     "x": 130,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p5",
+   "from": {
+    "node": "j-air1",
+    "port": "e"
+   },
+   "to": {
+    "node": "j-air2",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 130,
+     "y": 480
+    },
+    {
+     "x": 190,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p6",
+   "from": {
+    "node": "air-pr",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-air-pr",
+    "port": "b"
+   },
+   "points": [
+    {
+     "x": 173,
+     "y": 615
+    },
+    {
+     "x": 190,
+     "y": 615
+    },
+    {
+     "x": 190,
+     "y": 546
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p7",
+   "from": {
+    "node": "v-air-pr",
+    "port": "a"
+   },
+   "to": {
+    "node": "j-air2",
+    "port": "s"
+   },
+   "points": [
+    {
+     "x": 190,
+     "y": 514
+    },
+    {
+     "x": 190,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p8",
+   "from": {
+    "node": "j-air2",
+    "port": "e"
+   },
+   "to": {
+    "node": "j-pt",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 190,
+     "y": 480
+    },
+    {
+     "x": 250,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p9",
+   "from": {
+    "node": "pt-sample",
+    "port": "tap"
+   },
+   "to": {
+    "node": "j-pt",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 250,
+     "y": 425
+    },
+    {
+     "x": 250,
+     "y": 480
+    }
+   ],
+   "kind": "signal"
+  },
+  {
+   "id": "p10",
+   "from": {
+    "node": "j-pt",
+    "port": "e"
+   },
+   "to": {
+    "node": "j-cross",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 250,
+     "y": 480
+    },
+    {
+     "x": 310,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p13",
+   "from": {
+    "node": "j-cross",
+    "port": "e"
+   },
+   "to": {
+    "node": "pump",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 310,
+     "y": 480
+    },
+    {
+     "x": 362,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p14",
+   "from": {
+    "node": "pump",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-inlet",
+    "port": "a"
+   },
+   "points": [
+    {
+     "x": 398,
+     "y": 480
+    },
+    {
+     "x": 434,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p15",
+   "from": {
+    "node": "v-inlet",
+    "port": "b"
+   },
+   "to": {
+    "node": "j-zero",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 466,
+     "y": 480
+    },
+    {
+     "x": 530,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p16",
+   "from": {
+    "node": "cyl-zero",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-zero",
+    "port": "b"
+   },
+   "points": [
+    {
+     "x": 530,
+     "y": 575
+    },
+    {
+     "x": 530,
+     "y": 556
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p17",
+   "from": {
+    "node": "v-zero",
+    "port": "a"
+   },
+   "to": {
+    "node": "j-zero",
+    "port": "s"
+   },
+   "points": [
+    {
+     "x": 530,
+     "y": 524
+    },
+    {
+     "x": 530,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p18",
+   "from": {
+    "node": "j-zero",
+    "port": "e"
+   },
+   "to": {
+    "node": "j-co",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 530,
+     "y": 480
+    },
+    {
+     "x": 590,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p19",
+   "from": {
+    "node": "cyl-co",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-co",
+    "port": "b"
+   },
+   "points": [
+    {
+     "x": 590,
+     "y": 575
+    },
+    {
+     "x": 590,
+     "y": 556
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p20",
+   "from": {
+    "node": "v-co",
+    "port": "a"
+   },
+   "to": {
+    "node": "j-co",
+    "port": "s"
+   },
+   "points": [
+    {
+     "x": 590,
+     "y": 524
+    },
+    {
+     "x": 590,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p21",
+   "from": {
+    "node": "j-co",
+    "port": "e"
+   },
+   "to": {
+    "node": "j-co2",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 590,
+     "y": 480
+    },
+    {
+     "x": 650,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p22",
+   "from": {
+    "node": "cyl-co2",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-co2",
+    "port": "b"
+   },
+   "points": [
+    {
+     "x": 650,
+     "y": 575
+    },
+    {
+     "x": 650,
+     "y": 556
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p23",
+   "from": {
+    "node": "v-co2",
+    "port": "a"
+   },
+   "to": {
+    "node": "j-co2",
+    "port": "s"
+   },
+   "points": [
+    {
+     "x": 650,
+     "y": 524
+    },
+    {
+     "x": 650,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p24",
+   "from": {
+    "node": "j-co2",
+    "port": "e"
+   },
+   "to": {
+    "node": "j-ch4",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 650,
+     "y": 480
+    },
+    {
+     "x": 710,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p25",
+   "from": {
+    "node": "cyl-ch4",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-ch4",
+    "port": "b"
+   },
+   "points": [
+    {
+     "x": 710,
+     "y": 575
+    },
+    {
+     "x": 710,
+     "y": 556
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p26",
+   "from": {
+    "node": "v-ch4",
+    "port": "a"
+   },
+   "to": {
+    "node": "j-ch4",
+    "port": "s"
+   },
+   "points": [
+    {
+     "x": 710,
+     "y": 524
+    },
+    {
+     "x": 710,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p27",
+   "from": {
+    "node": "j-ch4",
+    "port": "e"
+   },
+   "to": {
+    "node": "v-bagout",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 710,
+     "y": 480
+    },
+    {
+     "x": 790,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p28",
+   "from": {
+    "node": "v-bagout",
+    "port": "a"
+   },
+   "to": {
+    "node": "bag-out",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 790,
+     "y": 448
+    },
+    {
+     "x": 790,
+     "y": 408
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p29",
+   "from": {
+    "node": "v-bagout",
+    "port": "b"
+   },
+   "to": {
+    "node": "cooler",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 806,
+     "y": 464
+    },
+    {
+     "x": 830,
+     "y": 464
+    },
+    {
+     "x": 830,
+     "y": 480
+    },
+    {
+     "x": 852,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p30",
+   "from": {
+    "node": "cooler",
+    "port": "drain"
+   },
+   "to": {
+    "node": "condensate",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 880,
+     "y": 494
+    },
+    {
+     "x": 880,
+     "y": 532
+    }
+   ],
+   "kind": "liquid"
+  },
+  {
+   "id": "p31",
+   "from": {
+    "node": "condensate",
+    "port": "out"
+   },
+   "to": {
+    "node": "drain",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 880,
+     "y": 558
+    },
+    {
+     "x": 880,
+     "y": 591
+    }
+   ],
+   "kind": "liquid"
+  },
+  {
+   "id": "p32",
+   "from": {
+    "node": "cooler",
+    "port": "out"
+   },
+   "to": {
+    "node": "fm-mass",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 908,
+     "y": 480
+    },
+    {
+     "x": 946,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p33",
+   "from": {
+    "node": "ft-mass",
+    "port": "tap"
+   },
+   "to": {
+    "node": "fm-mass",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 960,
+     "y": 425
+    },
+    {
+     "x": 960,
+     "y": 440
+    },
+    {
+     "x": 940,
+     "y": 440
+    },
+    {
+     "x": 946,
+     "y": 440
+    },
+    {
+     "x": 946,
+     "y": 480
+    }
+   ],
+   "kind": "signal"
+  },
+  {
+   "id": "p34",
+   "from": {
+    "node": "fm-mass",
+    "port": "out"
+   },
+   "to": {
+    "node": "rotameter",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 974,
+     "y": 480
+    },
+    {
+     "x": 1020,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p35",
+   "from": {
+    "node": "rotameter",
+    "port": "out"
+   },
+   "to": {
+    "node": "v-gc",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1040,
+     "y": 480
+    },
+    {
+     "x": 1100,
+     "y": 480
+    },
+    {
+     "x": 1100,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p37",
+   "from": {
+    "node": "v-gc",
+    "port": "b"
+   },
+   "to": {
+    "node": "v-bypass",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1116,
+     "y": 464
+    },
+    {
+     "x": 1160,
+     "y": 464
+    },
+    {
+     "x": 1160,
+     "y": 480
+    },
+    {
+     "x": 1200,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p38",
+   "from": {
+    "node": "v-bypass",
+    "port": "a"
+   },
+   "to": {
+    "node": "vent-bypass",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1200,
+     "y": 448
+    },
+    {
+     "x": 1200,
+     "y": 411
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p39",
+   "from": {
+    "node": "v-bypass",
+    "port": "b"
+   },
+   "to": {
+    "node": "rack",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1216,
+     "y": 464
+    },
+    {
+     "x": 1230,
+     "y": 464
+    },
+    {
+     "x": 1230,
+     "y": 480
+    },
+    {
+     "x": 1250,
+     "y": 480
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p40",
+   "from": {
+    "node": "rack",
+    "port": "out"
+   },
+   "to": {
+    "node": "vent-rack",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1450,
+     "y": 480
+    },
+    {
+     "x": 1490,
+     "y": 480
+    },
+    {
+     "x": 1490,
+     "y": 441
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p41",
+   "from": {
+    "node": "mf-tube-P01",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P01",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 140.75,
+     "y": 71
+    },
+    {
+     "x": 140.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p42",
+   "from": {
+    "node": "mf-pv-P01",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P01",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 140.75,
+     "y": 122
+    },
+    {
+     "x": 140.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p43",
+   "from": {
+    "node": "mf-sample-out",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P01",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 60,
+     "y": 150
+    },
+    {
+     "x": 140.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p44",
+   "from": {
+    "node": "mf-pv-P01",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P01",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 124.75,
+     "y": 106
+    },
+    {
+     "x": 124.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p45",
+   "from": {
+    "node": "mf-tube-P02",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P02",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 202.25,
+     "y": 71
+    },
+    {
+     "x": 202.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p46",
+   "from": {
+    "node": "mf-pv-P02",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P02",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 202.25,
+     "y": 122
+    },
+    {
+     "x": 202.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p47",
+   "from": {
+    "node": "mf-js-P01",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P02",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 140.75,
+     "y": 150
+    },
+    {
+     "x": 202.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p48",
+   "from": {
+    "node": "mf-pv-P02",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P02",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 186.25,
+     "y": 106
+    },
+    {
+     "x": 186.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p49",
+   "from": {
+    "node": "mf-jp-P01",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P02",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 124.75,
+     "y": 190
+    },
+    {
+     "x": 186.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p50",
+   "from": {
+    "node": "mf-tube-P03",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P03",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 263.75,
+     "y": 71
+    },
+    {
+     "x": 263.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p51",
+   "from": {
+    "node": "mf-pv-P03",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P03",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 263.75,
+     "y": 122
+    },
+    {
+     "x": 263.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p52",
+   "from": {
+    "node": "mf-js-P02",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P03",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 202.25,
+     "y": 150
+    },
+    {
+     "x": 263.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p53",
+   "from": {
+    "node": "mf-pv-P03",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P03",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 247.75,
+     "y": 106
+    },
+    {
+     "x": 247.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p54",
+   "from": {
+    "node": "mf-jp-P02",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P03",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 186.25,
+     "y": 190
+    },
+    {
+     "x": 247.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p55",
+   "from": {
+    "node": "mf-tube-P04",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P04",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 325.25,
+     "y": 71
+    },
+    {
+     "x": 325.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p56",
+   "from": {
+    "node": "mf-pv-P04",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P04",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 325.25,
+     "y": 122
+    },
+    {
+     "x": 325.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p57",
+   "from": {
+    "node": "mf-js-P03",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P04",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 263.75,
+     "y": 150
+    },
+    {
+     "x": 325.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p58",
+   "from": {
+    "node": "mf-pv-P04",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P04",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 309.25,
+     "y": 106
+    },
+    {
+     "x": 309.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p59",
+   "from": {
+    "node": "mf-jp-P03",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P04",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 247.75,
+     "y": 190
+    },
+    {
+     "x": 309.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p60",
+   "from": {
+    "node": "mf-tube-P05",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P05",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 386.75,
+     "y": 71
+    },
+    {
+     "x": 386.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p61",
+   "from": {
+    "node": "mf-pv-P05",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P05",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 386.75,
+     "y": 122
+    },
+    {
+     "x": 386.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p62",
+   "from": {
+    "node": "mf-js-P04",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P05",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 325.25,
+     "y": 150
+    },
+    {
+     "x": 386.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p63",
+   "from": {
+    "node": "mf-pv-P05",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P05",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 370.75,
+     "y": 106
+    },
+    {
+     "x": 370.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p64",
+   "from": {
+    "node": "mf-jp-P04",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P05",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 309.25,
+     "y": 190
+    },
+    {
+     "x": 370.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p65",
+   "from": {
+    "node": "mf-tube-P06",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P06",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 448.25,
+     "y": 71
+    },
+    {
+     "x": 448.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p66",
+   "from": {
+    "node": "mf-pv-P06",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P06",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 448.25,
+     "y": 122
+    },
+    {
+     "x": 448.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p67",
+   "from": {
+    "node": "mf-js-P05",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P06",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 386.75,
+     "y": 150
+    },
+    {
+     "x": 448.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p68",
+   "from": {
+    "node": "mf-pv-P06",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P06",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 432.25,
+     "y": 106
+    },
+    {
+     "x": 432.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p69",
+   "from": {
+    "node": "mf-jp-P05",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P06",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 370.75,
+     "y": 190
+    },
+    {
+     "x": 432.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p70",
+   "from": {
+    "node": "mf-tube-P07",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P07",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 509.75,
+     "y": 71
+    },
+    {
+     "x": 509.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p71",
+   "from": {
+    "node": "mf-pv-P07",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P07",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 509.75,
+     "y": 122
+    },
+    {
+     "x": 509.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p72",
+   "from": {
+    "node": "mf-js-P06",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P07",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 448.25,
+     "y": 150
+    },
+    {
+     "x": 509.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p73",
+   "from": {
+    "node": "mf-pv-P07",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P07",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 493.75,
+     "y": 106
+    },
+    {
+     "x": 493.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p74",
+   "from": {
+    "node": "mf-jp-P06",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P07",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 432.25,
+     "y": 190
+    },
+    {
+     "x": 493.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p75",
+   "from": {
+    "node": "mf-tube-P08",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P08",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 571.25,
+     "y": 71
+    },
+    {
+     "x": 571.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p76",
+   "from": {
+    "node": "mf-pv-P08",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P08",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 571.25,
+     "y": 122
+    },
+    {
+     "x": 571.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p77",
+   "from": {
+    "node": "mf-js-P07",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P08",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 509.75,
+     "y": 150
+    },
+    {
+     "x": 571.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p78",
+   "from": {
+    "node": "mf-pv-P08",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P08",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 555.25,
+     "y": 106
+    },
+    {
+     "x": 555.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p79",
+   "from": {
+    "node": "mf-jp-P07",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P08",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 493.75,
+     "y": 190
+    },
+    {
+     "x": 555.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p80",
+   "from": {
+    "node": "mf-tube-P09",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P09",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 632.75,
+     "y": 71
+    },
+    {
+     "x": 632.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p81",
+   "from": {
+    "node": "mf-pv-P09",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P09",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 632.75,
+     "y": 122
+    },
+    {
+     "x": 632.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p82",
+   "from": {
+    "node": "mf-js-P08",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P09",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 571.25,
+     "y": 150
+    },
+    {
+     "x": 632.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p83",
+   "from": {
+    "node": "mf-pv-P09",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P09",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 616.75,
+     "y": 106
+    },
+    {
+     "x": 616.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p84",
+   "from": {
+    "node": "mf-jp-P08",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P09",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 555.25,
+     "y": 190
+    },
+    {
+     "x": 616.75,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p85",
+   "from": {
+    "node": "mf-tube-P10",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P10",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 694.25,
+     "y": 71
+    },
+    {
+     "x": 694.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p86",
+   "from": {
+    "node": "mf-pv-P10",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P10",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 694.25,
+     "y": 122
+    },
+    {
+     "x": 694.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p87",
+   "from": {
+    "node": "mf-js-P09",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P10",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 632.75,
+     "y": 150
+    },
+    {
+     "x": 694.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p88",
+   "from": {
+    "node": "mf-pv-P10",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P10",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 678.25,
+     "y": 106
+    },
+    {
+     "x": 678.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p89",
+   "from": {
+    "node": "mf-jp-P09",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P10",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 616.75,
+     "y": 190
+    },
+    {
+     "x": 678.25,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p90",
+   "from": {
+    "node": "mf-tube-P11",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P11",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 755.75,
+     "y": 71
+    },
+    {
+     "x": 755.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p91",
+   "from": {
+    "node": "mf-pv-P11",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P11",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 755.75,
+     "y": 122
+    },
+    {
+     "x": 755.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p92",
+   "from": {
+    "node": "mf-js-P10",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P11",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 694.25,
+     "y": 150
+    },
+    {
+     "x": 755.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p93",
+   "from": {
+    "node": "mf-pv-P11",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P11",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 739.75,
+     "y": 106
+    },
+    {
+     "x": 739.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p94",
+   "from": {
+    "node": "mf-tube-P12",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P12",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 817.25,
+     "y": 71
+    },
+    {
+     "x": 817.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p95",
+   "from": {
+    "node": "mf-pv-P12",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P12",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 817.25,
+     "y": 122
+    },
+    {
+     "x": 817.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p96",
+   "from": {
+    "node": "mf-js-P11",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P12",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 755.75,
+     "y": 150
+    },
+    {
+     "x": 817.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p97",
+   "from": {
+    "node": "mf-pv-P12",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P12",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 801.25,
+     "y": 106
+    },
+    {
+     "x": 801.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p98",
+   "from": {
+    "node": "mf-jp-P11",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P12",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 739.75,
+     "y": 208
+    },
+    {
+     "x": 801.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p99",
+   "from": {
+    "node": "mf-tube-P13",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P13",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 878.75,
+     "y": 71
+    },
+    {
+     "x": 878.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p100",
+   "from": {
+    "node": "mf-pv-P13",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P13",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 878.75,
+     "y": 122
+    },
+    {
+     "x": 878.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p101",
+   "from": {
+    "node": "mf-js-P12",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P13",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 817.25,
+     "y": 150
+    },
+    {
+     "x": 878.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p102",
+   "from": {
+    "node": "mf-pv-P13",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P13",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 862.75,
+     "y": 106
+    },
+    {
+     "x": 862.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p103",
+   "from": {
+    "node": "mf-jp-P12",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P13",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 801.25,
+     "y": 208
+    },
+    {
+     "x": 862.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p104",
+   "from": {
+    "node": "mf-tube-P14",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P14",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 940.25,
+     "y": 71
+    },
+    {
+     "x": 940.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p105",
+   "from": {
+    "node": "mf-pv-P14",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P14",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 940.25,
+     "y": 122
+    },
+    {
+     "x": 940.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p106",
+   "from": {
+    "node": "mf-js-P13",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P14",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 878.75,
+     "y": 150
+    },
+    {
+     "x": 940.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p107",
+   "from": {
+    "node": "mf-pv-P14",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P14",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 924.25,
+     "y": 106
+    },
+    {
+     "x": 924.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p108",
+   "from": {
+    "node": "mf-jp-P13",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P14",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 862.75,
+     "y": 208
+    },
+    {
+     "x": 924.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p109",
+   "from": {
+    "node": "mf-tube-P15",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P15",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1001.75,
+     "y": 71
+    },
+    {
+     "x": 1001.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p110",
+   "from": {
+    "node": "mf-pv-P15",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P15",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1001.75,
+     "y": 122
+    },
+    {
+     "x": 1001.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p111",
+   "from": {
+    "node": "mf-js-P14",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P15",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 940.25,
+     "y": 150
+    },
+    {
+     "x": 1001.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p112",
+   "from": {
+    "node": "mf-pv-P15",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P15",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 985.75,
+     "y": 106
+    },
+    {
+     "x": 985.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p113",
+   "from": {
+    "node": "mf-jp-P14",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P15",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 924.25,
+     "y": 208
+    },
+    {
+     "x": 985.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p114",
+   "from": {
+    "node": "mf-tube-P16",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P16",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1063.25,
+     "y": 71
+    },
+    {
+     "x": 1063.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p115",
+   "from": {
+    "node": "mf-pv-P16",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P16",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1063.25,
+     "y": 122
+    },
+    {
+     "x": 1063.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p116",
+   "from": {
+    "node": "mf-js-P15",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P16",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1001.75,
+     "y": 150
+    },
+    {
+     "x": 1063.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p117",
+   "from": {
+    "node": "mf-pv-P16",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P16",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1047.25,
+     "y": 106
+    },
+    {
+     "x": 1047.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p118",
+   "from": {
+    "node": "mf-jp-P15",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P16",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 985.75,
+     "y": 208
+    },
+    {
+     "x": 1047.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p119",
+   "from": {
+    "node": "mf-tube-P17",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P17",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1124.75,
+     "y": 71
+    },
+    {
+     "x": 1124.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p120",
+   "from": {
+    "node": "mf-pv-P17",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P17",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1124.75,
+     "y": 122
+    },
+    {
+     "x": 1124.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p121",
+   "from": {
+    "node": "mf-js-P16",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P17",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1063.25,
+     "y": 150
+    },
+    {
+     "x": 1124.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p122",
+   "from": {
+    "node": "mf-pv-P17",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P17",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1108.75,
+     "y": 106
+    },
+    {
+     "x": 1108.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p123",
+   "from": {
+    "node": "mf-jp-P16",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P17",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1047.25,
+     "y": 208
+    },
+    {
+     "x": 1108.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p124",
+   "from": {
+    "node": "mf-tube-P18",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P18",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1186.25,
+     "y": 71
+    },
+    {
+     "x": 1186.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p125",
+   "from": {
+    "node": "mf-pv-P18",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P18",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1186.25,
+     "y": 122
+    },
+    {
+     "x": 1186.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p126",
+   "from": {
+    "node": "mf-js-P17",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P18",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1124.75,
+     "y": 150
+    },
+    {
+     "x": 1186.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p127",
+   "from": {
+    "node": "mf-pv-P18",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P18",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1170.25,
+     "y": 106
+    },
+    {
+     "x": 1170.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p128",
+   "from": {
+    "node": "mf-jp-P17",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P18",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1108.75,
+     "y": 208
+    },
+    {
+     "x": 1170.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p129",
+   "from": {
+    "node": "mf-tube-P19",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P19",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1247.75,
+     "y": 71
+    },
+    {
+     "x": 1247.75,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p130",
+   "from": {
+    "node": "mf-pv-P19",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P19",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1247.75,
+     "y": 122
+    },
+    {
+     "x": 1247.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p131",
+   "from": {
+    "node": "mf-js-P18",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P19",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1186.25,
+     "y": 150
+    },
+    {
+     "x": 1247.75,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p132",
+   "from": {
+    "node": "mf-pv-P19",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P19",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1231.75,
+     "y": 106
+    },
+    {
+     "x": 1231.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p133",
+   "from": {
+    "node": "mf-jp-P18",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P19",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1170.25,
+     "y": 208
+    },
+    {
+     "x": 1231.75,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p134",
+   "from": {
+    "node": "mf-tube-P20",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-pv-P20",
+    "port": "c"
+   },
+   "points": [
+    {
+     "x": 1309.25,
+     "y": 71
+    },
+    {
+     "x": 1309.25,
+     "y": 90
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p135",
+   "from": {
+    "node": "mf-pv-P20",
+    "port": "a"
+   },
+   "to": {
+    "node": "mf-js-P20",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1309.25,
+     "y": 122
+    },
+    {
+     "x": 1309.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p136",
+   "from": {
+    "node": "mf-js-P19",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-js-P20",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1247.75,
+     "y": 150
+    },
+    {
+     "x": 1309.25,
+     "y": 150
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p137",
+   "from": {
+    "node": "mf-pv-P20",
+    "port": "b"
+   },
+   "to": {
+    "node": "mf-jp-P20",
+    "port": "n"
+   },
+   "points": [
+    {
+     "x": 1293.25,
+     "y": 106
+    },
+    {
+     "x": 1293.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p138",
+   "from": {
+    "node": "mf-jp-P19",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-jp-P20",
+    "port": "w"
+   },
+   "points": [
+    {
+     "x": 1231.75,
+     "y": 208
+    },
+    {
+     "x": 1293.25,
+     "y": 208
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p139",
+   "from": {
+    "node": "mf-jp-P10",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-purge-1",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 678.25,
+     "y": 190
+    },
+    {
+     "x": 1390,
+     "y": 190
+    },
+    {
+     "x": 1390,
+     "y": 190
+    },
+    {
+     "x": 1422,
+     "y": 190
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p140",
+   "from": {
+    "node": "mf-purge-1",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-purge-vent-1",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1458,
+     "y": 190
+    },
+    {
+     "x": 1500,
+     "y": 190
+    },
+    {
+     "x": 1500,
+     "y": 177
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p141",
+   "from": {
+    "node": "mf-purge-pt-1",
+    "port": "tap"
+   },
+   "to": {
+    "node": "mf-purge-1",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1550,
+     "y": 209
+    },
+    {
+     "x": 1550,
+     "y": 220
+    },
+    {
+     "x": 1410,
+     "y": 220
+    },
+    {
+     "x": 1422,
+     "y": 220
+    },
+    {
+     "x": 1422,
+     "y": 190
+    }
+   ],
+   "kind": "signal"
+  },
+  {
+   "id": "p142",
+   "from": {
+    "node": "mf-jp-P20",
+    "port": "e"
+   },
+   "to": {
+    "node": "mf-purge-2",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1293.25,
+     "y": 208
+    },
+    {
+     "x": 1390,
+     "y": 208
+    },
+    {
+     "x": 1390,
+     "y": 246
+    },
+    {
+     "x": 1422,
+     "y": 246
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p143",
+   "from": {
+    "node": "mf-purge-2",
+    "port": "out"
+   },
+   "to": {
+    "node": "mf-purge-vent-2",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1458,
+     "y": 246
+    },
+    {
+     "x": 1500,
+     "y": 246
+    },
+    {
+     "x": 1500,
+     "y": 233
+    }
+   ],
+   "kind": "gas"
+  },
+  {
+   "id": "p144",
+   "from": {
+    "node": "mf-purge-pt-2",
+    "port": "tap"
+   },
+   "to": {
+    "node": "mf-purge-2",
+    "port": "in"
+   },
+   "points": [
+    {
+     "x": 1550,
+     "y": 265
+    },
+    {
+     "x": 1550,
+     "y": 276
+    },
+    {
+     "x": 1410,
+     "y": 276
+    },
+    {
+     "x": 1422,
+     "y": 276
+    },
+    {
+     "x": 1422,
+     "y": 246
+    }
+   ],
+   "kind": "signal"
+  }
+ ],
+ "symbols": {
+  "air_inlet": {
+   "name": "air_inlet",
+   "size": [
+    26,
+    22
+   ],
+   "ports": {
+    "out": {
+     "x": 13,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": null
+    }
+   ],
+   "source": "air",
+   "binds": [
+    "calgas"
+   ]
+  },
+  "analyser_rack": {
+   "name": "analyser_rack",
+   "size": [
+    200,
+    120
+   ],
+   "ports": {
+    "in": {
+     "x": -100,
+     "y": 0
+    },
+    "out": {
+     "x": 100,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": [
+      [
+       "in",
+       "out"
+      ]
+     ]
+    }
+   ],
+   "sink": "analysers",
+   "binds": [
+    "bank"
+   ]
+  },
+  "bag_in": {
+   "name": "bag_in",
+   "size": [
+    26,
+    26
+   ],
+   "ports": {
+    "out": {
+     "x": 0,
+     "y": -13
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": null
+    }
+   ],
+   "source": "bag"
+  },
+  "bag_out": {
+   "name": "bag_out",
+   "size": [
+    26,
+    26
+   ],
+   "ports": {
+    "in": {
+     "x": 0,
+     "y": 13
+    }
+   },
+   "sink": "bag-out"
+  },
+  "condensate_pump": {
+   "name": "condensate_pump",
+   "size": [
+    26,
+    26
+   ],
+   "ports": {
+    "in": {
+     "x": 0,
+     "y": -13
+    },
+    "out": {
+     "x": 0,
+     "y": 13
+    }
+   },
+   "medium": "liquid",
+   "binds": [
+    "device"
+   ]
+  },
+  "cooler": {
+   "name": "cooler",
+   "size": [
+    56,
+    28
+   ],
+   "ports": {
+    "drain": {
+     "x": 0,
+     "y": 14
+    },
+    "in": {
+     "x": -28,
+     "y": 0
+    },
+    "out": {
+     "x": 28,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": [
+      [
+       "in",
+       "out"
+      ]
+     ]
+    }
+   ],
+   "binds": [
+    "device"
+   ]
+  },
+  "cylinder": {
+   "name": "cylinder",
+   "size": [
+    26,
+    50
+   ],
+   "ports": {
+    "out": {
+     "x": 0,
+     "y": -25
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": null
+    }
+   ],
+   "source": "cal",
+   "binds": [
+    "calgas"
+   ]
+  },
+  "drain": {
+   "name": "drain",
+   "size": [
+    18,
+    18
+   ],
+   "ports": {
+    "in": {
+     "x": 0,
+     "y": -9
+    }
+   },
+   "medium": "liquid"
+  },
+  "flowmeter": {
+   "name": "flowmeter",
+   "size": [
+    28,
+    28
+   ],
+   "ports": {
+    "in": {
+     "x": -14,
+     "y": 0
+    },
+    "out": {
+     "x": 14,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": [
+      [
+       "in",
+       "out"
+      ]
+     ]
+    }
+   ],
+   "binds": [
+    "instrument",
+    ""
+   ]
+  },
+  "gauge": {
+   "name": "gauge",
+   "size": [
+    64,
+    30
+   ],
+   "ports": {
+    "tap": {
+     "x": 0,
+     "y": 15
+    }
+   },
+   "binds": [
+    "instrument"
+   ]
+  },
+  "gc": {
+   "name": "gc",
+   "size": [
+    60,
+    40
+   ],
+   "ports": {
+    "in": {
+     "x": -30,
+     "y": 0
+    }
+   },
+   "sink": "gc"
+  },
+  "junction": {
+   "name": "junction",
+   "size": [
+    6,
+    6
+   ],
+   "ports": {
+    "e": {
+     "x": 0,
+     "y": 0
+    },
+    "n": {
+     "x": 0,
+     "y": 0
+    },
+    "s": {
+     "x": 0,
+     "y": 0
+    },
+    "w": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": null
+    }
+   ]
+  },
+  "label": {
+   "name": "label",
+   "size": [
+    0,
+    0
+   ],
+   "ports": {}
+  },
+  "offsheet": {
+   "name": "offsheet",
+   "size": [
+    70,
+    24
+   ],
+   "ports": {
+    "p": {
+     "x": -35,
+     "y": 0
+    }
+   },
+   "source": "other",
+   "sink": "other",
+   "binds": [
+    "bank",
+    ""
+   ]
+  },
+  "pump": {
+   "name": "pump",
+   "size": [
+    36,
+    36
+   ],
+   "ports": {
+    "in": {
+     "x": -18,
+     "y": 0
+    },
+    "out": {
+     "x": 18,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "on",
+     "connect": [
+      [
+       "in",
+       "out"
+      ]
+     ],
+     "directed": true
+    }
+   ],
+   "binds": [
+    "device"
+   ]
+  },
+  "purge_pump": {
+   "name": "purge_pump",
+   "size": [
+    36,
+    36
+   ],
+   "ports": {
+    "in": {
+     "x": -18,
+     "y": 0
+    },
+    "out": {
+     "x": 18,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "on",
+     "connect": [
+      [
+       "in",
+       "out"
+      ]
+     ],
+     "directed": true
+    }
+   ],
+   "binds": [
+    "device"
+   ]
+  },
+  "rotameter": {
+   "name": "rotameter",
+   "size": [
+    20,
+    34
+   ],
+   "ports": {
+    "in": {
+     "x": -10,
+     "y": 0
+    },
+    "out": {
+     "x": 10,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": [
+      [
+       "in",
+       "out"
+      ]
+     ]
+    }
+   ]
+  },
+  "tube": {
+   "name": "tube",
+   "size": [
+    22,
+    22
+   ],
+   "ports": {
+    "out": {
+     "x": 0,
+     "y": 11
+    }
+   },
+   "rules": [
+    {
+     "when": "always",
+     "connect": null
+    }
+   ],
+   "source": "tube",
+   "binds": [
+    "point"
+   ]
+  },
+  "valve2": {
+   "name": "valve2",
+   "size": [
+    32,
+    22
+   ],
+   "ports": {
+    "a": {
+     "x": -16,
+     "y": 0
+    },
+    "b": {
+     "x": 16,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "on",
+     "connect": [
+      [
+       "a",
+       "b"
+      ]
+     ]
+    }
+   ],
+   "binds": [
+    "device"
+   ]
+  },
+  "valve3": {
+   "name": "valve3",
+   "size": [
+    32,
+    32
+   ],
+   "ports": {
+    "a": {
+     "x": 16,
+     "y": 0
+    },
+    "b": {
+     "x": 0,
+     "y": 16
+    },
+    "c": {
+     "x": -16,
+     "y": 0
+    }
+   },
+   "rules": [
+    {
+     "when": "on",
+     "connect": [
+      [
+       "c",
+       "a"
+      ]
+     ]
+    },
+    {
+     "when": "off",
+     "connect": [
+      [
+       "c",
+       "b"
+      ]
+     ]
+    }
+   ],
+   "binds": [
+    "device"
+   ]
+  },
+  "vent": {
+   "name": "vent",
+   "size": [
+    22,
+    22
+   ],
+   "ports": {
+    "in": {
+     "x": 0,
+     "y": 11
+    }
+   },
+   "sink": "vent"
+  }
+ }
+}

@@ -1,0 +1,130 @@
+# Standard System Maintenance mimic for one bank's analyser-room plant.
+# Applies to any bank: {bank} becomes the bank ID; the manifold is generated
+# from the bank's points and purge groups; the GC and crossover appear only
+# where the bank has them. Coordinates are SVG user units (y down).
+#
+# Valve3 ports: c common, a energised, b de-energised. Canonical (rotation
+# 0): c left, a right, b bottom. Rotation turns clockwise: 90 puts c on top,
+# 180 c right, 270 c bottom.
+
+name: standard
+description: Tube bundle bank plant, left to right from the manifold to the analysers.
+width: 1620
+height: 720
+
+generators:
+  - kind: manifold
+    id: mf
+    x: 110
+    y: 60
+    width: 1230
+    sample_y: 150
+    sample_out: {x: 60, y: 150}
+    purge_y: 190
+    purge_step: 18
+    pump_x: 1440
+    pump_y: 190
+    pump_step: 56
+
+nodes:
+  # Section labels
+  - {id: lbl-manifold, symbol: label, x: 110, y: 22, label: "Sample point manifold · bank {bank}"}
+  - {id: lbl-line, symbol: label, x: 20, y: 440, label: "Sample line"}
+  - {id: lbl-select, symbol: label, x: 500, y: 440, label: "Gas select"}
+  - {id: lbl-cond, symbol: label, x: 830, y: 440, label: "Conditioning"}
+  - {id: lbl-analysers, symbol: label, x: 1250, y: 400, label: "Analysers"}
+  - {id: lbl-env, symbol: label, x: 40, y: 640, label: "Environment"}
+
+  # Sample line: header or bag in, reference air, sample vacuum, crossover, pump
+  - {id: v-bagin, symbol: valve3, x: 60, y: 480, rotation: 180, label: "Bag in", bind: {device: "{bank}-BAG-IN"}}
+  - {id: bag-in, symbol: bag_in, x: 20, y: 545, label: "Bag in"}
+  - {id: j-air1, symbol: junction, x: 130, y: 480}
+  - {id: v-air-ar, symbol: valve2, x: 130, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-AR"}}
+  - {id: air-ar, symbol: air_inlet, x: 100, y: 585, label: "Analyser-room air", bind: {calgas: air_analyser_room}}
+  - {id: j-air2, symbol: junction, x: 190, y: 480}
+  - {id: v-air-pr, symbol: valve2, x: 190, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-PR"}}
+  - {id: air-pr, symbol: air_inlet, x: 160, y: 615, label: "Pump-room air", bind: {calgas: air_pump_room}}
+  - {id: j-pt, symbol: junction, x: 250, y: 480}
+  - {id: pt-sample, symbol: gauge, x: 250, y: 410, label: "Sample vacuum", bind: {instrument: "{bank}-PT-SAMPLE"}}
+  - {id: j-cross, symbol: junction, x: 310, y: 480}
+  - {id: v-cross, symbol: valve2, x: 310, y: 530, rotation: 90, optional: true, label: "Crossover", bind: {device: "{bank}-CROSSOVER"}}
+  - {id: os-cross, symbol: offsheet, x: 345, y: 585, requires: v-cross, label: "Other system"}
+  - {id: pump, symbol: pump, x: 380, y: 480, label: "Sample pump", bind: {device: "{bank}-SAMPLE-PUMP"}}
+
+  # Gas select: sample inlet, zero and span cylinders
+  - {id: v-inlet, symbol: valve2, x: 450, y: 480, label: "Sample inlet", bind: {device: "{bank}-SAMPLE-INLET"}}
+  - {id: j-zero, symbol: junction, x: 530, y: 480}
+  - {id: v-zero, symbol: valve2, x: 530, y: 540, rotation: 90, bind: {device: "{bank}-ZERO"}}
+  - {id: cyl-zero, symbol: cylinder, x: 530, y: 600, label: "Zero", bind: {calgas: zero}}
+  - {id: j-co, symbol: junction, x: 590, y: 480}
+  - {id: v-co, symbol: valve2, x: 590, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CO"}}
+  - {id: cyl-co, symbol: cylinder, x: 590, y: 600, label: "CO span", bind: {calgas: span_co}}
+  - {id: j-co2, symbol: junction, x: 650, y: 480}
+  - {id: v-co2, symbol: valve2, x: 650, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CO2"}}
+  - {id: cyl-co2, symbol: cylinder, x: 650, y: 600, label: "CO2 span", bind: {calgas: span_co2}}
+  - {id: j-ch4, symbol: junction, x: 710, y: 480}
+  - {id: v-ch4, symbol: valve2, x: 710, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CH4"}}
+  - {id: cyl-ch4, symbol: cylinder, x: 710, y: 600, label: "CH4 span", bind: {calgas: span_ch4}}
+
+  # Conditioning: bag out, cooler + condensate, flow, GC select, bypass
+  - {id: v-bagout, symbol: valve3, x: 790, y: 464, rotation: 270, label: "Bag out", bind: {device: "{bank}-BAG-OUT"}}
+  - {id: bag-out, symbol: bag_out, x: 790, y: 395, label: "Bag out"}
+  - {id: cooler, symbol: cooler, x: 880, y: 480, label: "Gas cooler", bind: {device: "{bank}-COOLER"}}
+  - {id: condensate, symbol: condensate_pump, x: 880, y: 545, label: "Condensate", bind: {device: "{bank}-CONDENSATE"}}
+  - {id: drain, symbol: drain, x: 880, y: 600, label: "Drain"}
+  - {id: fm-mass, symbol: flowmeter, x: 960, y: 480, label: "", bind: {instrument: "{bank}-FT-MASS"}}
+  - {id: ft-mass, symbol: gauge, x: 960, y: 410, label: "Mass flow", bind: {instrument: "{bank}-FT-MASS"}}
+  - {id: rotameter, symbol: rotameter, x: 1030, y: 480, label: "Flow"}
+  - {id: v-gc, symbol: valve3, x: 1100, y: 464, rotation: 270, optional: true, passthrough: [c, b], label: "GC", bind: {device: "{bank}-GC"}}
+  - {id: gc, symbol: gc, x: 1160, y: 395, requires: v-gc, label: "GC"}
+  - {id: v-bypass, symbol: valve3, x: 1200, y: 464, rotation: 270, label: "Bypass", bind: {device: "{bank}-BYPASS"}}
+  - {id: vent-bypass, symbol: vent, x: 1200, y: 400}
+  - {id: rack, symbol: analyser_rack, x: 1350, y: 480, bind: {bank: "{bank}"}}
+  - {id: vent-rack, symbol: vent, x: 1490, y: 430}
+
+  # Environment
+  - {id: tt-ar, symbol: gauge, x: 80, y: 680, label: "Analyser room", bind: {instrument: TT-ANALYSER-ROOM}}
+  - {id: tt-er, symbol: gauge, x: 230, y: 680, label: "Electrical room", bind: {instrument: TT-ELECTRICAL-ROOM}}
+
+pipes:
+  - {from: mf-sample-out.s, to: v-bagin.b}
+  - {from: v-bagin.a, to: bag-in.out, via: [{x: 20, y: 480}]}
+  - {from: v-bagin.c, to: j-air1.w}
+  - {from: air-ar.out, to: v-air-ar.b, via: [{x: 130, y: 585}]}
+  - {from: v-air-ar.a, to: j-air1.s}
+  - {from: j-air1.e, to: j-air2.w}
+  - {from: air-pr.out, to: v-air-pr.b, via: [{x: 190, y: 615}]}
+  - {from: v-air-pr.a, to: j-air2.s}
+  - {from: j-air2.e, to: j-pt.w}
+  - {from: pt-sample.tap, to: j-pt.n, kind: signal}
+  - {from: j-pt.e, to: j-cross.w}
+  - {from: v-cross.a, to: j-cross.s}
+  - {from: v-cross.b, to: os-cross.p, via: [{x: 310, y: 585}]}
+  - {from: j-cross.e, to: pump.in}
+  - {from: pump.out, to: v-inlet.a}
+  - {from: v-inlet.b, to: j-zero.w}
+  - {from: cyl-zero.out, to: v-zero.b}
+  - {from: v-zero.a, to: j-zero.s}
+  - {from: j-zero.e, to: j-co.w}
+  - {from: cyl-co.out, to: v-co.b}
+  - {from: v-co.a, to: j-co.s}
+  - {from: j-co.e, to: j-co2.w}
+  - {from: cyl-co2.out, to: v-co2.b}
+  - {from: v-co2.a, to: j-co2.s}
+  - {from: j-co2.e, to: j-ch4.w}
+  - {from: cyl-ch4.out, to: v-ch4.b}
+  - {from: v-ch4.a, to: j-ch4.s}
+  - {from: j-ch4.e, to: v-bagout.c}
+  - {from: v-bagout.a, to: bag-out.in}
+  - {from: v-bagout.b, to: cooler.in, via: [{x: 830, y: 464}, {x: 830, y: 480}]}
+  - {from: cooler.drain, to: condensate.in, kind: liquid}
+  - {from: condensate.out, to: drain.in, kind: liquid}
+  - {from: cooler.out, to: fm-mass.in}
+  - {from: ft-mass.tap, to: fm-mass.in, kind: signal, via: [{x: 960, y: 440}, {x: 940, y: 440}]}
+  - {from: fm-mass.out, to: rotameter.in}
+  - {from: rotameter.out, to: v-gc.c, via: [{x: 1100, y: 480}]}
+  - {from: v-gc.a, to: gc.in, via: [{x: 1100, y: 395}]}
+  - {from: v-gc.b, to: v-bypass.c, via: [{x: 1160, y: 464}, {x: 1160, y: 480}]}
+  - {from: v-bypass.a, to: vent-bypass.in}
+  - {from: v-bypass.b, to: rack.in, via: [{x: 1230, y: 464}, {x: 1230, y: 480}]}
+  - {from: rack.out, to: vent-rack.in, via: [{x: 1490, y: 480}]}

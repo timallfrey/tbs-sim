@@ -51,6 +51,7 @@ func run() error {
 		webDir     = flag.String("web", "web/dist", "built HMI to serve at / (empty = API only; use the Vite dev server instead)")
 		upsShut    = flag.Duration("ups-shutdown", 30*time.Second, "shut down cleanly after the UPS reports a low battery for this long; 0 = never")
 		publicView = flag.Bool("public-view", true, "let anyone view without logging in (operating always needs a login)")
+		layoutDir  = flag.String("layouts", "layouts", "directory of System Maintenance mimic layouts")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -105,7 +106,7 @@ func run() error {
 		return err
 	}
 
-	apiSrv := api.New(svc, hub, log).WithPublicView(*publicView)
+	apiSrv := api.New(svc, hub, log).WithPublicView(*publicView).WithLayouts(*layoutDir)
 	if *webDir != "" {
 		if st, err := os.Stat(filepath.Join(*webDir, "index.html")); err == nil && !st.IsDir() {
 			apiSrv.WithWeb(*webDir)
