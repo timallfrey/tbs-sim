@@ -62,6 +62,8 @@ function state(over: Partial<State> = {}): State {
     banks: [],
     points: [],
     analysers: [],
+    devices: [],
+    instruments: [],
     ...over,
   };
 }

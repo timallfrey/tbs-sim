@@ -41,3 +41,13 @@ func (s *Server) layout(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+// calGases serves a bank's cal gases and their expected compositions.
+func (s *Server) calGases(w http.ResponseWriter, r *http.Request) {
+	gs, err := s.app.CalGases(r.PathValue("bank"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, gs)
+}

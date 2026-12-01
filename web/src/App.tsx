@@ -2,13 +2,16 @@ import { Bell } from "lucide-react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { PointDrawer } from "./components/PointDrawer";
 import { StatusBanner } from "./components/StatusBanner";
+import { UserMenu } from "./components/UserMenu";
 import { usePointParam } from "./components/ui";
 import { fmtDateTime } from "./lib/format";
+import { useAuth } from "./live/AuthContext";
 import { useLive, usePlcNow } from "./live/LiveContext";
 import { alarmSummary } from "./live/store";
 import { Alarms } from "./pages/Alarms";
 import { Explosibility } from "./pages/Explosibility";
 import { MapView } from "./pages/MapView";
+import { Mimic } from "./pages/Mimic";
 import { Overview } from "./pages/Overview";
 import { Points } from "./pages/Points";
 
@@ -44,12 +47,14 @@ function TopBar() {
       <span className="clock num" title="PLC clock (local time)">
         {now != null ? fmtDateTime(now) : "—"}
       </span>
+      <UserMenu />
     </header>
   );
 }
 
 export function App() {
   const live = useLive();
+  const { can } = useAuth();
   const [point, setPoint] = usePointParam();
   const { search } = useLocation();
   // Keep ?point= when switching pages so the drawer stays open.
@@ -66,16 +71,23 @@ export function App() {
         <NavLink to={to("/map")}>Map</NavLink>
         <NavLink to={to("/explosibility")}>Explosibility</NavLink>
         <NavLink to={to("/alarms")}>Alarms</NavLink>
+        <NavLink to={to("/mimic")}>Maintenance</NavLink>
       </nav>
       <main>
+        {!can("view") ? (
+          <div className="empty">Log in to view the system.</div>
+        ) : (
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/points" element={<Points />} />
           <Route path="/map" element={<MapView />} />
           <Route path="/explosibility" element={<Explosibility />} />
           <Route path="/alarms" element={<Alarms />} />
+          <Route path="/mimic" element={<Mimic />} />
+          <Route path="/mimic/:bank" element={<Mimic />} />
           <Route path="*" element={<div className="empty">Not found.</div>} />
         </Routes>
+        )}
       </main>
       {point && <PointDrawer key={point} id={point} onClose={() => setPoint(null)} />}
     </div>

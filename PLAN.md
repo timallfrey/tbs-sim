@@ -252,9 +252,13 @@ TBS_Bank[4]
   SampleFlowLpm      REAL
   SampleVacuumKPa    REAL
   ReadingValid       BOOL    // within read window and stable
-  FaultWord          DINT    // bits: PumpNoFb, SampleFlowLow, ValveNoFb, Analyser, NoAnalyser
+  FaultWord          DINT    // bits: PumpNoFb, SampleFlowLow, ValveNoFb, Analyser, NoAnalyser, Device
   CycleCount         DINT
   ManualRemainingS   DINT    // remaining before auto-return
+  Route              DINT    // 0 None, 1 BagIn, 2 BagOut, 3 GC, 4 Cal (M5)
+  RouteArg           DINT    // BagOut/GC: point; Cal: CalGas
+  MaintUser          DINT    // Cmd.User that took the bank over (M5)
+  MaintSinceUs       LINT    // when; 0 = not taken over
   Result             TBS_Reading
 
 TBS_Reading                  // latched result of the last completed read window
@@ -276,6 +280,7 @@ TBS_Analyser[8]
   StatusWord         DINT    // normalised bits: Fault, Maintenance, OutOfRange
   InCal              BOOL
   Live               TBS_Gases   // scaled live values
+  Inhibited          BOOL    // out of service: excluded from readings (M5)
 
 TBS_Point[40]
   Enabled            BOOL
@@ -287,11 +292,22 @@ TBS_Point[40]
   LastSampledUs      LINT    // PLC time of last valid reading
   Selected           BOOL
 
-TBS_Device[80]               // generic valves and pumps for the P&ID view
-  Kind               DINT    // 0 not fitted, PointValve, BagValve, GCValve, CalZero,
-                             // CalSpan, SamplePump, PurgePump
+TBS_Device[128]              // every valve, pump and item of plant, by role
+  Kind               DINT    // 0 not fitted, 1 PointValve, 2 BagOut, 3 GCValve, 4 CalZero,
+                             // 5 CalSpan, 6 SamplePump, 7 PurgePump, 8 SampleInlet, 9 RefAir,
+                             // 10 BagIn, 11 Crossover, 12 AnalyserBypass, 13 CondensatePump, 14 Cooler
   Bank, Point        DINT
-  Cmd, Fb, HasFb, Fault, ManualOverride   BOOL
+  Gas                DINT    // cal and reference-air valves: CalGas (1 Zero, 2 SpanCO, 3 SpanCO2,
+                             // 4 SpanCH4, 5 AirAnalyserRm, 6 AirPumpRm)
+  Group              DINT    // purge pumps: point group
+  Cmd, Fb, HasFb, Fault, ManualOverride, Inhibited   BOOL
+
+TBS_Analog[32]               // equipment instruments (M5)
+  Kind               DINT    // 0 not fitted, 1 Vacuum, 2 Flow, 3 MassFlow, 4 Temperature
+  Bank, Group        DINT
+  Value              REAL
+  Quality            DINT    // bits: Bad, NotActive (e.g. mass flow with the pump off)
+  AlarmState         DINT    // PLC-evaluated: 0 Normal, Low/High Warning, Low/High Alarm
 ```
 
 `TBS_Reading` exists so the app never has to catch live values at the right moment. When `Seq` changes, it records the latched averages from both analysers, with `TimeUs` as the analysis time.
@@ -330,6 +346,8 @@ Command codes (initial):
 - `StartCalRoute` / `EndCalRoute`: zero/span gas to the analyser(s).
 - `ResetTubeFault`.
 - `WriteParams`: commits a staged parameter block with a new `ConfigVersion`.
+
+Added in M5 (codes 12–15): `SetInhibit` (device, `Arg` 1 = inhibit), `SetAnalyserInhibit` (`Device` = analyser number), `RouteBagIn`, and `EndRoute` (ends any route). `RouteToBagPort` (6) is bag out; `StartCalRoute`'s `Arg` is a `CalGas`. New refusal reasons: 7 InterlockSources, 8 NoRoute, 9 Inhibited, 10 RouteActive, 11 NotFitted.
 
 ### 6.3 Heartbeats
 - PLC → app: `TBS_System.Heartbeat`. If it stalls, the app shows **"PLC comms lost"** prominently, marks all live values stale, and raises an alarm.
@@ -700,7 +718,7 @@ These are interpretations made while building the server. Each is easy to change
   - A client too slow to keep up is disconnected with a "reconnect" close reason, rather than silently missing messages.
 - **API:**
   - `/api/health`, `/api/state`, `/api/config`, `POST /api/config/push`, `/api/readings?point=&from=&to=&limit=`, `/api/events?kind=&from=&to=&limit=`.
-  - There's **no authentication** and no general command endpoint yet. Both arrive with users and roles (M5), so the server is bench/LAN only until then.
+  - There's **no authentication** and no general command endpoint yet. Both arrived with users and roles in M5.
 - **Ports:** `tbs-server` on :8090, the sim tag server on :8091. Airstream's :8080 stays free.
 
 ### Operator HMI as built (M3)
@@ -780,7 +798,36 @@ These are interpretations made in M4. The ones needing review are in §12.
   - **Point drawer:** the point's alarms, fire indicators and trend.
   - **Coward diagram:** projection arrows with ETA.
   - **Overview:** stale points in a non-sampling bank collapse into one line per bank.
-  - Until users exist (M5), actions are recorded against a name the operator types once.
+  - Until users exist (M5), actions are recorded against a name the operator types once. (M5: alarm actions now use the logged-in user and need the operate role.)
+
+### Maintenance HMI as built (M5)
+
+These are interpretations made in M5. The ones needing review are in §12.
+
+- **Plant hardware** comes from the site config (`internal/config/plant.go`). Each bank gets a standard set of devices and instruments by role; `plant.purge_groups` and `plant.crossover` adjust it. Device IDs are our own descriptive scheme (`PV-P05`, `A-SAMPLE-PUMP`, `A-SPAN-CH4`, `A-PT-PURGE-1`), not taken from any existing system. The sim PLC numbers and sequences them by role, never by name.
+  - **Purge pumps** serve point groups (default: groups of 10 points per bank).
+  - **Point-select valves have no feedback**: the mimic shows their command, and says so. Pumps, the sample inlet, cal, air and bag valves, the cooler and condensate pump have feedback.
+  - **Cal gases** default to single-component cylinders in nitrogen (zero, 800 ppm CO, 1.6 % CO2, 4.0 % CH4) plus two reference-air inlets; a bank's `cal_gases` overrides them. **Placeholders** (§12).
+- **Sim PLC:**
+  - **Device fault:** feedback disagrees with the command for 5 s (`DeviceFaultDelay`). Sets the device's `Fault` and the bank's `Device` fault bit.
+  - **Equipment instruments:** the PLC evaluates warning and alarm limits per role, with a 10 s on-delay (`AnalogAlarmDelay`) so pump starts and route changes don't alarm. Mass flow is `NotActive` while the sample pump is off. **Limits are placeholders** (`sim/plc/hardware.go`).
+  - **Interlocks** (refused with a reason code, shown to the operator in plain words): one gas source into the sample line at a time (point valves, cal and air valves, bag in, crossover); no sample pump unless the inlet and a source are open; an inhibited device can't be energised; nothing while a route holds the bank; nothing while tripped.
+  - **Routes** (bag in, bag out, GC, cal) set every device in the bank for the path, run until `EndRoute`, and time out with the manual takeover (`ManualRemainingS`). A trip ends any route.
+  - **Inhibit:** devices can be inhibited only in Manual/Maintenance, and leaving the takeover returns them all to service. Analysers can be inhibited in any mode and stay inhibited until returned; an inhibited analyser is excluded from readings, range selection and fault judgement, and the bank runs on the other one.
+- **Users and roles:**
+  - Local users (bcrypt), sessions in an HttpOnly, SameSite=Strict cookie for 12 h (the token is stored hashed).
+  - Roles: `view`, `operate` (device control, maintenance, routes, alarm actions), `configure` (config push), `admin` (all). Any role includes view.
+  - `-public-view` (default on) lets anyone view without logging in; operating always needs a login.
+  - On first start with no users, the server creates `admin` from `TBS_ADMIN_PASSWORD`, or generates a password and logs it once. `tbs-server useradd` adds users.
+- **Commands:** `POST /api/commands` takes config IDs and the session user, goes through the one command handshake, and waits for the ack. A refusal returns the PLC's reason in plain words; no ack returns 504. **Every outcome is audited** (user, time, target, from → to, reason, result), as are logins, config pushes and calibration records.
+- **Live feed:** a full `state` on connect, then `state_patch` messages with only the changed sections (lists keyed by ID).
+- **Mimic layout:** a per-bank layout file (`layouts/standard.yaml`) of nodes, pipes and a manifold generator, resolved by the server against the bank's config (`GET /api/layouts/{bank}`). Equipment a bank doesn't have is dropped or drawn as a fixed passthrough. The symbol catalogue (ports and how each symbol connects them on and off) drives both the renderer and the flow trace.
+- **Flow trace (HMI):** from the PLC-reported device states, forward from every source and backward from every sink, with dead-end branches pruned. Gas reaching a vent through a purge pump is purge flow. With stale data nothing is shown as flowing.
+- **Mimic page (`/mimic/:bank`):**
+  - Symbols are our own, in an ISA-101 style: grey by default, colour only for flow and abnormal states. Filled legs show a valve's open path; a filled pump triangle means running. Faults get a red badge, inhibited items an amber hatch, held-by-maintenance items an `M`, pending requests a dashed cyan ring.
+  - Device control needs the operate role, the bank in maintenance, and no route. A request stays pending until the PLC acks it **and** reports the requested state; if it doesn't within 15 s it shows as unconfirmed. Refusals and missing acks stay on screen until dismissed. Nothing changes because someone clicked.
+  - Comms loss greys the whole mimic, stops all flow highlighting, and shows a banner. It recovers without a reload. Before anything has been heard from the PLC, states are shown as unknown.
+  - **Calibration check:** live readings per analyser against the cylinder, a steadiness tick (spread over 30 s within 2 % of the reading, or a per-gas floor), accept or abort (recorded with what each analyser read), then the route ends. It records; it doesn't adjust analysers. The steadiness rule is a display aid and a **placeholder** (§12).
 
 ## 10. Calculations (must be verified by the domain team)
 
@@ -869,14 +916,21 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Should the sequencer skip tubes with a latched fault, or keep sampling them as it does now (readings marked invalid)?
 - [x] Purge pump arrangement: **purge pumps serve groups of points** (e.g. 21–30 and 31–40), per the maintenance-screen review. The sim still has one per bank, and M5 fixes that via plant hardware config.
 - [ ] Mimic valve and device naming (V51–V60, V102 on the reviewed screen): do these come from Norditech's own build drawings? If so, use them in the example layout; if not, use our own scheme and leave real names to site config.
-- [ ] Inhibit policy: may an analyser be inhibited while its bank stays in Auto (running degraded on the other analyser), or only in maintenance mode? Same question for pumps.
+- [ ] Inhibit policy (M5 decision, review): analysers may be inhibited in any mode (the bank runs degraded on the other one) and stay inhibited until returned; devices only in Manual/Maintenance, and all are returned to service when the takeover ends. Is that right? Should an inhibited analyser's own faults still alarm?
 - [ ] Restart sequence (§7.3): confirm the "pump on" in §7.1 means the purge pumps, with the sample pump started only for analyser stabilisation.
 - [ ] Behaviour on pump inhibit and return from manual (§7.3): hold and re-flush, and a restart purge only if purge stopped. Is that right?
 - [ ] PLC safe defaults (`sim/plc/defaults.go`) and the app heartbeat timeout (15 s).
 - [ ] Auto-push policy (§9, "App core as built"): push automatically on any mismatch, once per config per connection? Or only when the PLC reports `RunningDefaults`, with other mismatches needing an operator?
 - [ ] Comms-stale threshold: 5 s without a PLC heartbeat change. Command ack timeout: 5 s, with one rewrite of the same Seq.
 - [ ] Historian retention and compression (none set yet), and the tube-sample interval (60 s).
-- [ ] API authentication and roles before anything leaves the bench (planned for M5 with the maintenance HMI).
+- [ ] Users and roles (M5, review): local users, 12 h sessions, roles view/operate/configure/admin, public view on by default, bootstrap `admin`. Is public view acceptable on site networks? Password rules (minimum 8 characters), lockout, and whether sites need AD/LDAP.
+- [ ] Interlocks in the sim PLC (M5): one gas source at a time, no sample pump against a closed route, inhibited devices can't run, nothing during a route or trip. Are there others on real builds (e.g. cal gas only with the pump off)?
+- [ ] Route timeout (M5): routes end with the manual takeover timeout. Should bag and cal routes have their own limits?
+- [ ] Equipment instrument limits and the 10 s on-delay (`sim/plc/hardware.go`): sample vacuum 70/85 kPa, mass flow 60/30 L/h, purge vacuum 85/92 kPa, room temperatures. Device fault delay 5 s.
+- [ ] Which valves have feedback on real builds? The sim assumes none on point-select valves and feedback on everything else.
+- [ ] Cal cylinder compositions (defaults: 800 ppm CO, 1.6 % CO2, 4.0 % CH4, nitrogen zero; reference air 20.95 % O2) and whether the zero gas is nitrogen or zero air.
+- [ ] Calibration steadiness aid (`web/src/lib/mimic.ts`): 30 s window, 2 % of reading, per-gas floors. And should accept/abort feed back into analyser health or drift tracking?
+- [ ] Mimic layout model (M5): one layout per bank, manifold generated from the config, optional equipment dropped or drawn as a fixed passthrough. Does it fit real builds (e.g. GC pods shared between banks, crossovers)?
 - [ ] Is tube blow-back a thing on our systems?
 - [ ] S715 Modbus signal list; RS232 vs RS485 on our units; Ethernet converter fitted?
 - [ ] Balluff bench unit firmware version and REST write support.

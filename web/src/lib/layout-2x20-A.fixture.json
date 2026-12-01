@@ -52,8 +52,8 @@
   {
    "id": "lbl-env",
    "symbol": "label",
-   "x": 40,
-   "y": 640,
+   "x": 1250,
+   "y": 610,
    "rotation": 0,
    "label": "Environment",
    "ports": {}
@@ -147,7 +147,7 @@
   {
    "id": "air-ar",
    "symbol": "air_inlet",
-   "x": 100,
+   "x": 85,
    "y": 585,
    "rotation": 0,
    "label": "Analyser-room air",
@@ -157,7 +157,7 @@
    },
    "ports": {
     "out": {
-     "x": 113,
+     "x": 98,
      "y": 585
     }
    }
@@ -854,8 +854,8 @@
   {
    "id": "tt-ar",
    "symbol": "gauge",
-   "x": 80,
-   "y": 680,
+   "x": 1290,
+   "y": 665,
    "rotation": 0,
    "label": "Analyser room",
    "bind": {
@@ -864,16 +864,16 @@
    },
    "ports": {
     "tap": {
-     "x": 80,
-     "y": 695
+     "x": 1290,
+     "y": 680
     }
    }
   },
   {
    "id": "tt-er",
    "symbol": "gauge",
-   "x": 230,
-   "y": 680,
+   "x": 1420,
+   "y": 665,
    "rotation": 0,
    "label": "Electrical room",
    "bind": {
@@ -882,8 +882,8 @@
    },
    "ports": {
     "tap": {
-     "x": 230,
-     "y": 695
+     "x": 1420,
+     "y": 680
     }
    }
   },
@@ -2960,7 +2960,7 @@
    },
    "points": [
     {
-     "x": 113,
+     "x": 98,
      "y": 585
     },
     {

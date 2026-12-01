@@ -1,4 +1,14 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CowardInfo, PointValue, SiteConfig } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, CowardInfo, Layout, Me, PointValue, SiteConfig } from "./types";
+
+/** An HTTP error with the server's message and status. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
@@ -17,14 +27,35 @@ async function get<T>(path: string): Promise<T> {
 async function post<T>(path: string, body: unknown): Promise<T> {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error ?? `${r.status} ${r.statusText}`);
+  if (!r.ok) throw new ApiError(data.error ?? `${r.status} ${r.statusText}`, r.status);
   return data as T;
 }
 
+/** An operator command, by config IDs (see internal/app/operate.go). */
+export interface OperatorCommand {
+  code: string;
+  bank?: string;
+  point?: string;
+  device?: string;
+  analyser?: string;
+  mode?: "auto" | "manual" | "maintenance" | "stopped";
+  gas?: string;
+  arg?: number;
+  reason?: string;
+}
+
 export const api = {
+  me: () => get<Me>("/api/auth/me"),
+  login: (username: string, password: string) => post<Me>("/api/auth/login", { username, password }),
+  logout: () => post<Me>("/api/auth/logout", {}),
+  command: (c: OperatorCommand) => post<CommandResult>("/api/commands", c),
+  layout: (bank: string) => get<Layout>(`/api/layouts/${encodeURIComponent(bank)}`),
+  calGases: (bank: string) => get<{ name: string; expected: Record<string, number> }[]>(`/api/calgases/${encodeURIComponent(bank)}`),
+  recordCalibration: (c: { bank: string; gas: string; result: "accepted" | "aborted"; note?: string; measured: Record<string, Record<string, number>> }) =>
+    post<unknown>("/api/calibrations", c),
   alarms: () => get<AlarmRecord[]>("/api/alarms"),
   alarmLog: (limit = 200) => get<AlarmLogEntry[]>(`/api/alarms/log?limit=${limit}`),
-  alarmAction: (id: string, action: "ack" | "shelve" | "unshelve", body: { user: string; minutes?: number; reason?: string }) =>
+  alarmAction: (id: string, action: "ack" | "shelve" | "unshelve", body: { minutes?: number; reason?: string }) =>
     post<AlarmRecord>(`/api/alarms/${encodeURIComponent(id)}/${action}`, body),
   config: () => get<SiteConfig>("/api/config"),
   coward: () => get<CowardInfo>("/api/coward"),

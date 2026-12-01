@@ -263,6 +263,32 @@ func (s *Service) RecordCalibration(ctx context.Context, user *historian.User, b
 	return c, nil
 }
 
+// CalGasInfo is one of a bank's cal gases and its expected composition
+// (by reading key: co_ppm, co2_pct, ch4_pct, o2_pct).
+type CalGasInfo struct {
+	Name     string             `json:"name"`
+	Expected map[string]float64 `json:"expected"`
+}
+
+// CalGases lists a bank's cal gases in display order, with the cylinder
+// compositions the calibration check compares against.
+func (s *Service) CalGases(bankID string) ([]CalGasInfo, error) {
+	b := s.cfg.Bank(bankID)
+	if b == nil {
+		return nil, fmt.Errorf("%w: unknown bank %q", ErrBadCommand, bankID)
+	}
+	var out []CalGasInfo
+	for _, name := range config.CalGasNames {
+		comp, _ := s.cfg.CalGas(b, name)
+		exp := map[string]float64{}
+		for _, gk := range gasKeys {
+			exp[gk.key] = comp[gk.gas]
+		}
+		out = append(out, CalGasInfo{Name: name, Expected: exp})
+	}
+	return out, nil
+}
+
 // rememberUser caches a user's display name for maintenance banners.
 func (s *Service) rememberUser(u *historian.User) {
 	s.mu.Lock()

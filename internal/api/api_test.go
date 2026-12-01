@@ -198,6 +198,13 @@ func TestREST(t *testing.T) {
 	if code := get(t, base+"/api/layouts/Z", nil); code != http.StatusNotFound {
 		t.Errorf("layout of an unknown bank: %d", code)
 	}
+	var gases []struct {
+		Name     string             `json:"name"`
+		Expected map[string]float64 `json:"expected"`
+	}
+	if code := get(t, base+"/api/calgases/A", &gases); code != http.StatusOK || len(gases) != 6 || gases[1].Name != "span_co" || gases[1].Expected["co_ppm"] != 800 {
+		t.Errorf("cal gases A: %d %+v", code, gases)
+	}
 	var cw struct {
 		Triangle []struct {
 			CH4 float64 `json:"ch4_pct"`

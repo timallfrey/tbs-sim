@@ -31,6 +31,7 @@ export const initialLive: LiveData = {
 export type FeedMessage =
   | { type: "hello"; data: unknown }
   | { type: "state"; data: State }
+  | { type: "state_patch"; data: Record<string, unknown> }
   | { type: "reading"; data: ReadingMsg }
   | { type: "event"; data: AppEvent }
   | { type: "alarms"; data: AlarmRecord[] };
@@ -64,6 +65,8 @@ export function liveReducer(s: LiveData, a: Action): LiveData {
       switch (m.type) {
         case "state":
           return { ...s, state: m.data, stateAt: a.at };
+        case "state_patch":
+          return s.state ? { ...s, state: applyPatch(s.state, m.data), stateAt: a.at } : s;
         case "reading":
           return { ...s, readings: [m.data, ...s.readings].slice(0, MAX_READINGS) };
         case "event":
@@ -97,4 +100,33 @@ export function alarmSummary(alarms: AlarmRecord[], nowMs = Date.now()) {
     activeWarning: shown.filter((a) => a.active && a.severity === "warning").length,
     total: shown.length,
   };
+}
+
+const LIST_SECTIONS = new Set(["banks", "points", "analysers", "devices", "instruments"]);
+
+/**
+ * Merges a state_patch into a State: top-level sections replace; list
+ * sections carry only changed elements, keyed by id.
+ */
+export function applyPatch(st: State, patch: Record<string, unknown>): State {
+  const out = { ...st } as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(patch)) {
+    if (!LIST_SECTIONS.has(k)) {
+      out[k] = v;
+      continue;
+    }
+    const changed = v as Record<string, { id: string }>;
+    const list = (out[k] as { id: string }[]) ?? [];
+    const seen = new Set<string>();
+    const merged = list.map((el) => {
+      if (changed[el.id]) {
+        seen.add(el.id);
+        return changed[el.id];
+      }
+      return el;
+    });
+    for (const [id, el] of Object.entries(changed)) if (!seen.has(id)) merged.push(el);
+    out[k] = merged;
+  }
+  return out as unknown as State;
 }

@@ -33,14 +33,14 @@ nodes:
   - {id: lbl-select, symbol: label, x: 500, y: 440, label: "Gas select"}
   - {id: lbl-cond, symbol: label, x: 830, y: 440, label: "Conditioning"}
   - {id: lbl-analysers, symbol: label, x: 1250, y: 400, label: "Analysers"}
-  - {id: lbl-env, symbol: label, x: 40, y: 640, label: "Environment"}
+  - {id: lbl-env, symbol: label, x: 1250, y: 610, label: "Environment"}
 
   # Sample line: header or bag in, reference air, sample vacuum, crossover, pump
   - {id: v-bagin, symbol: valve3, x: 60, y: 480, rotation: 180, label: "Bag in", bind: {device: "{bank}-BAG-IN"}}
   - {id: bag-in, symbol: bag_in, x: 20, y: 545, label: "Bag in"}
   - {id: j-air1, symbol: junction, x: 130, y: 480}
   - {id: v-air-ar, symbol: valve2, x: 130, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-AR"}}
-  - {id: air-ar, symbol: air_inlet, x: 100, y: 585, label: "Analyser-room air", bind: {calgas: air_analyser_room}}
+  - {id: air-ar, symbol: air_inlet, x: 85, y: 585, label: "Analyser-room air", bind: {calgas: air_analyser_room}}
   - {id: j-air2, symbol: junction, x: 190, y: 480}
   - {id: v-air-pr, symbol: valve2, x: 190, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-PR"}}
   - {id: air-pr, symbol: air_inlet, x: 160, y: 615, label: "Pump-room air", bind: {calgas: air_pump_room}}
@@ -83,8 +83,8 @@ nodes:
   - {id: vent-rack, symbol: vent, x: 1490, y: 430}
 
   # Environment
-  - {id: tt-ar, symbol: gauge, x: 80, y: 680, label: "Analyser room", bind: {instrument: TT-ANALYSER-ROOM}}
-  - {id: tt-er, symbol: gauge, x: 230, y: 680, label: "Electrical room", bind: {instrument: TT-ELECTRICAL-ROOM}}
+  - {id: tt-ar, symbol: gauge, x: 1290, y: 665, label: "Analyser room", bind: {instrument: TT-ANALYSER-ROOM}}
+  - {id: tt-er, symbol: gauge, x: 1420, y: 665, label: "Electrical room", bind: {instrument: TT-ELECTRICAL-ROOM}}
 
 pipes:
   - {from: mf-sample-out.s, to: v-bagin.b}

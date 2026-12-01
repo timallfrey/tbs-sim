@@ -166,10 +166,11 @@ func Load(path string) (*Scenario, error) {
 	return &s, nil
 }
 
-// ConfigPath returns the scenario's site config path, or "" if none.
+// ConfigPath returns the scenario's site config path (relative paths are
+// from the scenario file's directory), or "" if none.
 func (s *Scenario) ConfigPath() string {
-	if s.Config == "" {
-		return ""
+	if s.Config == "" || filepath.IsAbs(s.Config) {
+		return s.Config
 	}
 	return filepath.Join(s.dir, s.Config)
 }

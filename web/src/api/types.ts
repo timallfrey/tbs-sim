@@ -137,6 +137,8 @@ export interface BankState {
   faults: string[];
   cycle_count: number;
   manual_remaining_s: number;
+  route: { kind: string; point?: string; gas?: string; text: string } | null;
+  maint: { user_id: number; user: string; since: string } | null;
 }
 
 export interface PointState {
@@ -166,6 +168,37 @@ export interface AnalyserState {
   status: string[];
   in_cal: boolean;
   live: Partial<Record<GasKey, number>>;
+  inhibited: boolean;
+}
+
+export interface DeviceState {
+  id: string;
+  number: number;
+  kind: string;
+  bank: string;
+  point?: string;
+  gas?: string;
+  group?: number;
+  label: string;
+  has_fb: boolean;
+  cmd: boolean;
+  fb: boolean;
+  fault: boolean;
+  inhibited: boolean;
+  manual_override: boolean;
+}
+
+export interface InstrumentState {
+  id: string;
+  kind: string;
+  bank?: string;
+  group?: number;
+  role: string;
+  label: string;
+  unit: string;
+  value: number;
+  quality: "good" | "bad" | "inactive";
+  alarm: "Normal" | "LowWarning" | "HighWarning" | "LowAlarm" | "HighAlarm";
 }
 
 export interface State {
@@ -177,6 +210,82 @@ export interface State {
   banks: BankState[];
   points: PointState[];
   analysers: AnalyserState[];
+  devices: DeviceState[];
+  instruments: InstrumentState[];
+}
+
+export interface User {
+  id: number;
+  username: string;
+  display_name: string;
+  roles: string[];
+  disabled: boolean;
+}
+
+export interface Me {
+  user: User | null;
+  public_view: boolean;
+}
+
+export interface CommandResult {
+  seq: number;
+  accepted: boolean;
+  result: string;
+  reason_code: number;
+  message: string;
+}
+
+// Resolved mimic layout (internal/layout).
+export interface LPt {
+  x: number;
+  y: number;
+}
+
+export interface LRule {
+  when: "always" | "on" | "off";
+  connect?: [string, string][];
+  directed?: boolean;
+}
+
+export interface LSymbol {
+  name: string;
+  size: [number, number];
+  ports: Record<string, LPt>;
+  rules?: LRule[];
+  source?: string;
+  sink?: string;
+  medium?: string;
+}
+
+export interface LNode {
+  id: string;
+  symbol: string;
+  x: number;
+  y: number;
+  rotation: number;
+  label?: string;
+  bind?: { kind: "device" | "instrument" | "point" | "bank" | "calgas"; id: string };
+  ports: Record<string, LPt>;
+  plain?: boolean;
+  connect?: [string, string][];
+}
+
+export interface LPipe {
+  id: string;
+  from: { node: string; port: string };
+  to: { node: string; port: string };
+  points: LPt[];
+  kind: "gas" | "signal" | "liquid";
+}
+
+export interface Layout {
+  name: string;
+  bank: string;
+  width: number;
+  height: number;
+  nodes: LNode[];
+  pipes: LPipe[];
+  symbols: Record<string, LSymbol>;
 }
 
 export interface ReadingMsg {

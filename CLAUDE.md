@@ -56,7 +56,13 @@ make test                        # go test ./... (configs load, scenarios play, 
 make test-db                     # same plus the Postgres historian
 make check                       # gofmt check + go vet + tests
 go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -listen, -fake-app, …)
-go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, …)
+go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, -public-view, -layouts, …)
+TBS_NEW_PASSWORD=… go run ./cmd/tbs-server useradd -username U -name "Name" -roles operate
+```
+
+First start with no users creates `admin` from `TBS_ADMIN_PASSWORD` (or logs a generated password once). Roles: `view`, `operate`, `configure`, `admin`.
+
+```
 ```
 
 HMI (`web/`, React + Vite + TypeScript):
@@ -72,7 +78,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 ## Where things are
 
 - `internal/contract`: tag contract v0 (UDT types, enum values, parameter block, limits, checksum). Changing it means changing the PLC side too; keep PLAN.md §6 in step.
-- `internal/config`: site config schema, strict loading, validation, contract numbering, parameter block build.
+- `internal/config`: site config schema, strict loading, validation, contract numbering, parameter block build. `plant.go` derives each bank's devices and instruments (by role) and its cal gases.
 - `internal/calc`: safety-relevant calcs; constants only in `constants.go`.
 - `internal/sim/plc`: the sim PLC program. It sees only `Hardware`, the IO image and its tags, never app-only config.
 - `internal/sim/process`: the simulated plant. Its model constants (`model.go`) shape the sim only and are not domain values.
@@ -86,9 +92,12 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - comms state, heartbeats and the command handshake (`commander`, the only writer of `TBS_Cmd`);
   - config sync;
   - recording to the historian;
-  - the live `State` model.
+  - the live `State` model, sent as `state` then `state_patch` (`patch.go`);
+  - operator commands and the audit (`operate.go`).
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
-- `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api`, the live feed at `/ws/live`.
+- `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api` (role-gated; `auth.go` has login, commands, audit, calibrations), the live feed at `/ws/live`.
+- `internal/auth`: password hashing, session tokens, roles. Users live in the historian (`users.go`).
+- `internal/layout`, `layouts/`: the maintenance mimic's layout-as-data: the symbol catalogue (ports and on/off connections), the layout file format and its resolver for one bank. `layout_test.go` writes `web/src/lib/layout-2x20-A.fixture.json` for the web tests.
 - `internal/alarms`: the alarm engine (pure, deterministic, time passed in). `internal/app/alarms.go` wires it in: per-reading evaluation, condition sync, the suppression policy, outage/gap recording, UPS shutdown.
 - `internal/calc/fire.go` and `trajectory.go`: fire indicators and the Coward trajectory projection.
 - Scenario end-to-end tests: `internal/app/scenario_test.go` (sim → tag server → client → app), about 25 s; skipped with `go test -short`.
@@ -99,6 +108,8 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - `components/` has the charts, map and drawer; `pages/` has one file per tab.
   - The point drawer opens from any page via `?point=ID`.
   - The UI never hard-codes calc constants: Coward geometry comes from `/api/coward`.
+  - `lib/flow.ts` traces live gas paths through a layout; `lib/mimic.ts` has the pending-command logic (pending until acked **and** reported). `components/mimic/` renders the mimic and its panels; `live/useCommands.ts` sends operator commands.
+  - `live/AuthContext.tsx`: the logged-in user and `can(role)`. Hide controls a user can't use; the server enforces roles regardless.
 - `scripts/gen-example-configs.py` regenerates `configs/*.yaml` (including the map). Edit it rather than the YAML.
 - Env: `DATABASE_URL` (server); `TBS_TEST_DATABASE_URL` (enables the Postgres tests).
 

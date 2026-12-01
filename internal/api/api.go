@@ -97,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/calibrations", view(s.calibrations))
 	mux.HandleFunc("POST /api/calibrations", operate(s.recordCalibration))
 	mux.HandleFunc("GET /api/layouts/{bank}", view(s.layout))
+	mux.HandleFunc("GET /api/calgases/{bank}", view(s.calGases))
 	mux.HandleFunc("GET /ws/live", view(s.live))
 	if s.webDir != "" {
 		mux.Handle("GET /", spa(s.webDir))

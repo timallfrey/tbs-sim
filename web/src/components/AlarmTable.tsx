@@ -3,19 +3,8 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { AlarmRecord } from "../api/types";
 import { fmtAge, fmtDateTime } from "../lib/format";
+import { useAuth } from "../live/AuthContext";
 import { usePointParam } from "./ui";
-
-/** Operator name for alarm actions. Users and roles arrive in M5; until then it's typed once and remembered. */
-export function useOperator(): [string, (n: string) => void] {
-  const [name, setName] = useState(() => localStorage.getItem("tbs.operator") ?? "");
-  return [
-    name,
-    (n: string) => {
-      localStorage.setItem("tbs.operator", n);
-      setName(n);
-    },
-  ];
-}
 
 export function alarmState(a: AlarmRecord, nowMs: number): string {
   if (a.suppressed) return "Suppressed";
@@ -30,7 +19,8 @@ export function alarmState(a: AlarmRecord, nowMs: number): string {
  * reason and a time limit.
  */
 export function AlarmTable({ alarms, now, showPoint = true }: { alarms: AlarmRecord[]; now: number; showPoint?: boolean }) {
-  const [operator, setOperator] = useOperator();
+  const { me, can } = useAuth();
+  const canAct = can("operate");
   const [error, setError] = useState<string | null>(null);
   const [shelving, setShelving] = useState<string | null>(null);
   const [minutes, setMinutes] = useState(60);
@@ -38,13 +28,9 @@ export function AlarmTable({ alarms, now, showPoint = true }: { alarms: AlarmRec
   const [, openPoint] = usePointParam();
 
   const act = async (id: string, action: "ack" | "shelve" | "unshelve", extra: { minutes?: number; reason?: string } = {}) => {
-    if (!operator.trim()) {
-      setError("Enter your name first: alarm actions are recorded against it.");
-      return;
-    }
     try {
       setError(null);
-      await api.alarmAction(id, action, { user: operator.trim(), ...extra });
+      await api.alarmAction(id, action, extra);
       setShelving(null);
       setReason("");
     } catch (e) {
@@ -56,10 +42,11 @@ export function AlarmTable({ alarms, now, showPoint = true }: { alarms: AlarmRec
   return (
     <>
       <div className="alarm-toolbar">
-        <label>
-          Acting as{" "}
-          <input value={operator} onChange={(e) => setOperator(e.target.value)} placeholder="your name" className="text-in" />
-        </label>
+        {canAct ? (
+          <span className="muted">Acting as {me?.user?.display_name}</span>
+        ) : (
+          <span className="faint">View only: log in with the operate role to acknowledge or shelve.</span>
+        )}
         {error && <span style={{ color: "var(--bad)" }}>{error}</span>}
       </div>
       <table className="list alarms">
@@ -110,12 +97,12 @@ export function AlarmTable({ alarms, now, showPoint = true }: { alarms: AlarmRec
                 </td>
                 <td className="muted">{st}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
-                  {!a.acked && !a.suppressed && (
+                  {canAct && !a.acked && !a.suppressed && (
                     <button className="btn" onClick={() => act(a.id, "ack")} title="Acknowledge">
                       <Check size={14} /> Ack
                     </button>
                   )}
-                  {st === "Shelved" ? (
+                  {!canAct ? null : st === "Shelved" ? (
                     <button className="btn" onClick={() => act(a.id, "unshelve")}>
                       Unshelve
                     </button>
