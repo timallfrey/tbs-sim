@@ -128,6 +128,23 @@ func TestREST(t *testing.T) {
 		}
 	}
 
+	var vs []historian.PointValue
+	for end := time.Now().Add(5 * time.Second); len(vs) == 0 && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		get(t, base+"/api/values?point=P05", &vs)
+	}
+	if len(vs) == 0 || vs[0].PointID != "P05" || vs[0].Gases[historian.GasCH4].Analyser == "" {
+		t.Errorf("values for P05: %+v", vs)
+	}
+	var cw struct {
+		Triangle []struct {
+			CH4 float64 `json:"ch4_pct"`
+			O2  float64 `json:"o2_pct"`
+		} `json:"triangle"`
+	}
+	if get(t, base+"/api/coward", &cw); len(cw.Triangle) != 3 || cw.Triangle[0].CH4 != 5 {
+		t.Errorf("coward %+v", cw)
+	}
+
 	resp, err := http.Post(base+"/api/config/push", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)

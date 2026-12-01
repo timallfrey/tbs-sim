@@ -239,9 +239,10 @@ func TestSequencerPriorityAndDisabled(t *testing.T) {
 		p.Point[0].Priority = 3 // point 1: also every 3rd slot
 		p.Point[3].Enabled = false
 	})
-	rs := r.readings(0, 10*dwell+time.Second)
-	// Point 1 is due again once 2 other slots have passed; 4 is skipped.
-	want := []int32{1, 2, 3, 1, 5, 6, 1, 2, 3, 1}
+	rs := r.readings(0, 12*dwell+2*time.Second)
+	// Point 1 is due at once, then every 3rd slot, and is not also visited
+	// in the base order (2, 3, 5, 6); disabled point 4 is skipped.
+	want := []int32{1, 2, 3, 1, 5, 6, 1, 2, 3, 1, 5, 6}
 	if !equal(points(rs), want) {
 		t.Errorf("sampled %v, want %v", points(rs), want)
 	}
@@ -249,6 +250,23 @@ func TestSequencerPriorityAndDisabled(t *testing.T) {
 		if res.Point == 4 {
 			t.Error("disabled point 4 was sampled")
 		}
+	}
+}
+
+func TestOnlyPriorityPoints(t *testing.T) {
+	r := newRig(t, 1, 3, true, func(p *contract.Params) {
+		p.Point[0].Priority, p.Point[1].Priority, p.Point[2].Priority = 2, 3, 4
+	})
+	rs := r.readings(0, 9*dwell+time.Second)
+	n := map[int32]int{}
+	for i, res := range rs {
+		n[res.Point]++
+		if i > 0 && rs[i-1].Point == res.Point {
+			t.Errorf("point %d sampled twice in a row: %v", res.Point, points(rs))
+		}
+	}
+	if len(rs) != 9 || n[1] < n[3] {
+		t.Errorf("sampled %v; want 9 slots with point 1 (N=2) most often", points(rs))
 	}
 }
 

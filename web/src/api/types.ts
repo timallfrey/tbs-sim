@@ -1,0 +1,175 @@
+// Types mirroring the tbs-server JSON (internal/app/state.go, internal/historian).
+// Everything is keyed by config IDs; PLC numbers never reach the UI.
+
+export type GasKey = "co_ppm" | "co2_pct" | "ch4_pct" | "o2_pct";
+
+export type CowardZone = "explosive" | "fuel-rich" | "fuel-lean" | "not-explosive" | "unknown";
+
+export interface GasValue {
+  value: number;
+  analyser: string;
+  source: "low" | "high" | "single";
+  degraded?: boolean;
+  over_range?: boolean; // clamped at range top: true value ≥ value
+  cross_check_fail?: boolean;
+}
+
+export interface PointValue {
+  time: string; // PLC clock, analysis time
+  point_id: string;
+  bank_id: string;
+  valid: boolean;
+  gases: Partial<Record<GasKey, GasValue>>;
+  coward_zone: CowardZone;
+  gas_age_s: number | null;
+  result_seq: number;
+}
+
+export interface PLCState {
+  connected: boolean;
+  comms_ok: boolean;
+  heartbeat: number;
+  clock: string;
+  app_heartbeat_ok: boolean;
+  last_update: string;
+  comms_lost_since?: string;
+}
+
+export interface ConfigState {
+  app_version: number;
+  app_checksum: string;
+  plc_version: number;
+  plc_checksum: string;
+  running_defaults: boolean;
+  in_sync: boolean;
+  mismatch?: string;
+  auto_push: boolean;
+  last_push?: string;
+  last_push_result?: string;
+}
+
+export interface RoomState {
+  haz_power_ok: boolean;
+  haz_voltage_present: boolean;
+  sample_pump_permit: boolean;
+  fan_ok: boolean;
+  alarms: string[];
+}
+
+export interface UPSState {
+  on_battery: boolean;
+  low_battery: boolean;
+  bypass: boolean;
+  runtime_min: number;
+}
+
+export interface BankState {
+  id: string;
+  name: string;
+  state: string;
+  mode: string;
+  step: string;
+  current_point?: string;
+  next_points: string[];
+  step_timer_ms: number;
+  sample_pump_run: boolean;
+  sample_pump_fb: boolean;
+  sample_flow_lpm: number;
+  sample_vacuum_kpa: number;
+  reading_valid: boolean;
+  faults: string[];
+  cycle_count: number;
+  manual_remaining_s: number;
+}
+
+export interface PointState {
+  id: string;
+  name: string;
+  bank: string;
+  enabled: boolean;
+  selected: boolean;
+  purge_flow_lpm: number;
+  purge_vacuum_kpa: number;
+  tube_fault: boolean;
+  tube_fault_code?: string;
+  last_sampled: string | null;
+  gas_age_s: number | null;
+  revisit_s: number | null;
+  latest: PointValue | null;
+}
+
+export interface AnalyserState {
+  id: string;
+  bank: string;
+  slot: number;
+  range: string;
+  comms_ok: boolean;
+  status: string[];
+  in_cal: boolean;
+  live: Partial<Record<GasKey, number>>;
+}
+
+export interface State {
+  site: string;
+  plc: PLCState;
+  config: ConfigState;
+  room: RoomState;
+  ups: UPSState;
+  banks: BankState[];
+  points: PointState[];
+  analysers: AnalyserState[];
+}
+
+export interface ReadingMsg {
+  time: string;
+  point: string;
+  bank: string;
+  valid: boolean;
+  missed?: number;
+  gas_age_s: number | null;
+  value: PointValue | null;
+}
+
+export interface AppEvent {
+  time: string;
+  source: "plc" | "app";
+  kind: string;
+  severity: "info" | "warning";
+  bank_id?: string;
+  point_id?: string;
+  message: string;
+}
+
+export interface MapPos {
+  x: number;
+  y: number;
+}
+
+export interface SiteConfig {
+  version: number;
+  site: {
+    name: string;
+    banks: { id: string; name: string; analysers: { id: string; range: string }[] }[];
+    points: { id: string; name: string; bank: string; description?: string; map: MapPos | null; route: MapPos[] | null; tube: { length_m: number; bore_mm: number } }[];
+    map: {
+      width: number;
+      height: number;
+      surface: MapPos | null;
+      roadways: { name: string; line: MapPos[] }[];
+    } | null;
+  };
+}
+
+export interface CowardPt {
+  ch4_pct: number;
+  o2_pct: number;
+}
+
+export interface CowardInfo {
+  triangle: CowardPt[];
+  regions: Partial<Record<CowardZone, CowardPt[]>>;
+  fresh_air: CowardPt;
+  pure_methane: CowardPt;
+  zones: { id: CowardZone; label: string; description?: string }[];
+  note: string;
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/calc"
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/contract"
+	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/watch"
 )
 
@@ -98,6 +99,11 @@ type PointState struct {
 	TubeFaultCode  string     `json:"tube_fault_code,omitempty"`
 	LastSampled    *time.Time `json:"last_sampled"` // PLC clock; nil = no valid reading since PLC start
 	GasAgeS        *float32   `json:"gas_age_s"`    // tube transit at the current purge flow; nil if no flow
+	RevisitS       *float64   `json:"revisit_s"`    // approx. time between samples; nil if unknown
+
+	// Latest is the newest reported value (possibly from before an app
+	// restart; its Time gives its true age). nil = never sampled.
+	Latest *historian.PointValue `json:"latest"`
 }
 
 // AnalyserState is one analyser.
@@ -114,13 +120,14 @@ type AnalyserState struct {
 
 // ReadingMsg is a completed read window as sent on the live feed.
 type ReadingMsg struct {
-	Time      time.Time         `json:"time"`
-	Point     string            `json:"point"`
-	Bank      string            `json:"bank"`
-	Valid     bool              `json:"valid"`
-	Missed    int               `json:"missed,omitempty"` // readings lost before this one
-	GasAgeS   *float32          `json:"gas_age_s"`
-	Analysers []AnalyserReadMsg `json:"analysers"`
+	Time      time.Time             `json:"time"`
+	Point     string                `json:"point"`
+	Bank      string                `json:"bank"`
+	Valid     bool                  `json:"valid"`
+	Missed    int                   `json:"missed,omitempty"` // readings lost before this one
+	GasAgeS   *float32              `json:"gas_age_s"`
+	Analysers []AnalyserReadMsg     `json:"analysers"`
+	Value     *historian.PointValue `json:"value"` // after range selection
 }
 
 // AnalyserReadMsg is one analyser's part of a reading.
@@ -173,7 +180,8 @@ func gasAge(p *config.Point, flowLpm float32) *float32 {
 }
 
 // buildState renders tags into the live view.
-func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags) State {
+func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags,
+	latest map[string]historian.PointValue, revisit map[string]float64) State {
 	st := State{Site: cfg.Site.Name}
 	sys := &t.System
 	st.Room = RoomState{
@@ -230,6 +238,12 @@ func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags) State {
 		}
 		if ls := plcTime(tp.LastSampledUs); !ls.IsZero() {
 			ps.LastSampled = &ls
+		}
+		if v, ok := latest[p.ID]; ok {
+			ps.Latest = &v
+		}
+		if r, ok := revisit[p.ID]; ok {
+			ps.RevisitS = &r
 		}
 		st.Points = append(st.Points, ps)
 	}

@@ -278,6 +278,15 @@ func TestValidation(t *testing.T) {
 			[]string{"site.interface_consumers[0].kind"}},
 		{"gc pod unknown bank", func(c *Config) { c.Site.GCPod = &GCPod{Banks: []string{"Q"}} },
 			[]string{"site.gc_pod.banks[0]"}},
+		{"point off the map", func(c *Config) {
+			c.Site.Map = &SiteMap{Width: 100, Height: 100}
+			c.Site.Points[0].Map = &MapPos{X: 200, Y: 5}
+		}, []string{"site.points[0].map"}},
+		{"one-point route and roadway", func(c *Config) {
+			c.Site.Map = &SiteMap{Width: 100, Height: 100, Roadways: []Roadway{{Name: "r", Line: []MapPos{{1, 1}}}}}
+			c.Site.Points[1].Route = []MapPos{{1, 1}}
+		}, []string{"site.map.roadways[0].line", "site.points[1].route"}},
+		{"map without size", func(c *Config) { c.Site.Map = &SiteMap{} }, []string{"site.map"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

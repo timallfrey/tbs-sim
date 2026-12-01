@@ -1,4 +1,4 @@
-.PHONY: build sim scenario server db-setup test test-db vet fmt check
+.PHONY: build sim scenario server db-setup test test-db vet fmt check web web-install web-build
 
 SPEED  ?= 60
 S      ?= normal
@@ -25,12 +25,27 @@ server:
 db-setup:
 	scripts/db-setup.sh
 
+# Operator HMI: Vite dev server on :5173, proxying /api and /ws to tbs-server :8090.
+web:
+	cd web && npm run dev
+
+web-install:
+	cd web && npm ci
+
+# Build web/dist; tbs-server serves it at / (its -web flag).
+web-build:
+	cd web && npm run build
+
+WEB_TEST = @if [ -d web/node_modules ]; then cd web && npm run --silent typecheck && npm test --silent; else echo "web: skipped (run make web-install)"; fi
+
 test:
 	go test ./...
+	$(WEB_TEST)
 
 # Tests including the Postgres historian (needs make db-setup).
 test-db:
 	TBS_TEST_DATABASE_URL='$(TBS_TEST_DATABASE_URL)' go test ./...
+	$(WEB_TEST)
 
 vet:
 	go vet ./...
@@ -38,9 +53,10 @@ vet:
 fmt:
 	gofmt -w .
 
-# Everything CI should run: formatting, vet, tests (tests load every example
-# config and play every M1 scenario).
+# Everything CI should run: formatting, vet, Go tests (configs load,
+# scenarios play, app end-to-end), web type-check and tests.
 check:
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 	go vet ./...
 	go test ./...
+	$(WEB_TEST)

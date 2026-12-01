@@ -97,10 +97,50 @@ func (c *Config) validate() error {
 		}
 	}
 
+	c.validateMap(v)
+
 	if len(v.issues) > 0 {
 		return &ValidationError{v.issues}
 	}
 	return nil
+}
+
+func (c *Config) validateMap(v *validator) {
+	m := c.Site.Map
+	inside := func(path string, p MapPos) {
+		if m != nil && (p.X < 0 || p.Y < 0 || p.X > m.Width || p.Y > m.Height) {
+			v.add(path, "(%g, %g) is outside the map (%g × %g)", p.X, p.Y, m.Width, m.Height)
+		}
+	}
+	if m != nil {
+		if !(m.Width > 0) || !(m.Height > 0) {
+			v.add("site.map", "width and height must be positive")
+		}
+		if m.Surface != nil {
+			inside("site.map.surface", *m.Surface)
+		}
+		for i, r := range m.Roadways {
+			p := fmt.Sprintf("site.map.roadways[%d]", i)
+			if len(r.Line) < 2 {
+				v.add(p+".line", "needs at least 2 points")
+			}
+			for j, q := range r.Line {
+				inside(fmt.Sprintf("%s.line[%d]", p, j), q)
+			}
+		}
+	}
+	for i, pt := range c.Site.Points {
+		p := fmt.Sprintf("site.points[%d]", i)
+		if pt.Map != nil {
+			inside(p+".map", *pt.Map)
+		}
+		if len(pt.Route) == 1 {
+			v.add(p+".route", "needs at least 2 points")
+		}
+		for j, q := range pt.Route {
+			inside(fmt.Sprintf("%s.route[%d]", p, j), q)
+		}
+	}
 }
 
 func (c *Config) validateBanks(v *validator, cabinets map[string]bool) {

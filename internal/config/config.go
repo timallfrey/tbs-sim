@@ -19,6 +19,7 @@ type Site struct {
 	Points             []Point             `yaml:"points" json:"points"` // ≤ 40 total
 	InterfaceConsumers []InterfaceConsumer `yaml:"interface_consumers" json:"interface_consumers"`
 	GCPod              *GCPod              `yaml:"gc_pod" json:"gc_pod"` // optional module
+	Map                *SiteMap            `yaml:"map" json:"map"`       // optional mine plan for the HMI map
 }
 
 // Cabinet is a control cabinet on the non-hazardous side.
@@ -160,6 +161,7 @@ type Point struct {
 	Tube         Tube                `yaml:"tube" json:"tube"`
 	TubeFaults   *TubeFaultsOverride `yaml:"tube_faults" json:"tube_faults"`
 	Map          *MapPos             `yaml:"map" json:"map"`
+	Route        []MapPos            `yaml:"route" json:"route"`       // tube route on the plan, surface → point; optional
 	Enabled      *bool               `yaml:"enabled" json:"enabled"`   // default true
 	Priority     int                 `yaml:"priority" json:"priority"` // default 1; N ≥ 2 = also sampled every N slots
 
@@ -177,6 +179,21 @@ type Tube struct {
 }
 
 // MapPos is a point's position on the mine plan, in plan coordinates.
+// SiteMap is a simple 2D mine plan in plan coordinates (PoC: polylines;
+// DXF survey import later). y grows downwards, as in SVG.
+type SiteMap struct {
+	Width    float64   `yaml:"width" json:"width"`
+	Height   float64   `yaml:"height" json:"height"`
+	Surface  *MapPos   `yaml:"surface" json:"surface"` // analyser room / tube entry; default tube routes start here
+	Roadways []Roadway `yaml:"roadways" json:"roadways"`
+}
+
+// Roadway is a named polyline on the plan.
+type Roadway struct {
+	Name string   `yaml:"name" json:"name"`
+	Line []MapPos `yaml:"line" json:"line"`
+}
+
 type MapPos struct {
 	X float64 `yaml:"x" json:"x"`
 	Y float64 `yaml:"y" json:"y"`

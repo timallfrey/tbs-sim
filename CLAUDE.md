@@ -59,11 +59,15 @@ go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -listen, -fa
 go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, …)
 ```
 
-Planned:
+HMI (`web/`, React + Vite + TypeScript):
 
 ```
-make web          # vite dev server
+make web-install                 # npm ci (once)
+make web                         # Vite dev server :5173, proxies /api and /ws to tbs-server :8090
+make web-build                   # web/dist; tbs-server serves it at / (-web flag)
 ```
+
+`make test`/`check` include the web type-check and vitest when `web/node_modules` exists.
 
 ## Where things are
 
@@ -85,6 +89,14 @@ make web          # vite dev server
   - the live `State` model.
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
 - `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api`, the live feed at `/ws/live`.
+- `internal/app/values.go`: per-reading reported values (range selection with per-point hysteresis, Coward zone) and revisit estimates.
+- `web/src`:
+  - `api/types.ts` mirrors the server JSON; keep it in step with `internal/app/state.go` and `internal/historian`.
+  - `live/` holds the WebSocket store (a pure reducer) and the `useValues` history/live merge.
+  - `components/` has the charts, map and drawer; `pages/` has one file per tab.
+  - The point drawer opens from any page via `?point=ID`.
+  - The UI never hard-codes calc constants: Coward geometry comes from `/api/coward`.
+- `scripts/gen-example-configs.py` regenerates `configs/*.yaml` (including the map). Edit it rather than the YAML.
 - Env: `DATABASE_URL` (server); `TBS_TEST_DATABASE_URL` (enables the Postgres tests).
 
 ## When unsure

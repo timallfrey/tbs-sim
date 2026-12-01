@@ -80,6 +80,43 @@ type TubeSample struct {
 	Selected       bool      `json:"selected"`
 }
 
+// Gas keys used in PointValue.Gases and the API.
+const (
+	GasCO  = "co_ppm"
+	GasCO2 = "co2_pct"
+	GasCH4 = "ch4_pct"
+	GasO2  = "o2_pct"
+)
+
+// GasValue is one gas's reported value and where it came from.
+type GasValue struct {
+	Value          float32 `json:"value"`
+	Analyser       string  `json:"analyser"`
+	Source         string  `json:"source"` // low, high or single
+	Degraded       bool    `json:"degraded,omitempty"`
+	OverRange      bool    `json:"over_range,omitempty"` // clamped at range top: true value ≥ Value
+	CrossCheckFail bool    `json:"cross_check_fail,omitempty"`
+}
+
+// PointValue is a point's reported values from one read window.
+type PointValue struct {
+	Time       time.Time           `json:"time"`
+	PointID    string              `json:"point_id"`
+	BankID     string              `json:"bank_id"`
+	Valid      bool                `json:"valid"`
+	Gases      map[string]GasValue `json:"gases"` // missing key: no usable value
+	CowardZone string              `json:"coward_zone"`
+	GasAgeS    *float32            `json:"gas_age_s"`
+	ResultSeq  int32               `json:"result_seq"`
+}
+
+// PointValueQuery selects point values, newest first. Zero fields don't filter.
+type PointValueQuery struct {
+	PointID  string
+	From, To time.Time
+	Limit    int // default 1000
+}
+
 // ReadingQuery selects readings, newest first. Zero fields don't filter.
 type ReadingQuery struct {
 	PointID  string
@@ -101,6 +138,9 @@ type Store interface {
 	InsertCommand(ctx context.Context, c *Command) error // sets c.ID
 	UpdateCommand(ctx context.Context, c *Command) error // result, ack, error
 	InsertTubeSamples(ctx context.Context, ts []TubeSample) error
+	InsertPointValues(ctx context.Context, vs []PointValue) error
+	PointValues(ctx context.Context, q PointValueQuery) ([]PointValue, error)
+	LatestPointValues(ctx context.Context) ([]PointValue, error) // newest per point
 	Readings(ctx context.Context, q ReadingQuery) ([]Reading, error)
 	Events(ctx context.Context, q EventQuery) ([]Event, error)
 	Close()
@@ -125,6 +165,7 @@ type Memory struct {
 	events   []Event
 	commands []Command
 	tubes    []TubeSample
+	values   []PointValue
 }
 
 // NewMemory returns an in-memory store.
@@ -213,6 +254,43 @@ func (m *Memory) Events(_ context.Context, q EventQuery) ([]Event, error) {
 		if (q.Kind == "" || e.Kind == q.Kind) && inRange(e.Time, q.From, q.To) {
 			out = append(out, e)
 		}
+	}
+	return out, nil
+}
+
+func (m *Memory) InsertPointValues(_ context.Context, vs []PointValue) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.values = capped(append(m.values, vs...), m.maxRows)
+	return nil
+}
+
+func (m *Memory) PointValues(_ context.Context, q PointValueQuery) ([]PointValue, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []PointValue
+	n := limit(q.Limit, 1000)
+	for i := len(m.values) - 1; i >= 0 && len(out) < n; i-- {
+		v := m.values[i]
+		if (q.PointID == "" || v.PointID == q.PointID) && inRange(v.Time, q.From, q.To) {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (m *Memory) LatestPointValues(_ context.Context) ([]PointValue, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	latest := map[string]PointValue{}
+	for _, v := range m.values {
+		if cur, ok := latest[v.PointID]; !ok || v.Time.After(cur.Time) {
+			latest[v.PointID] = v
+		}
+	}
+	out := make([]PointValue, 0, len(latest))
+	for _, v := range latest {
+		out = append(out, v)
 	}
 	return out, nil
 }

@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import type { AppEvent, PointValue, State } from "../api/types";
+import { cowardScale } from "../components/CowardChart";
+import { conditions } from "../components/StatusBanner";
+import { ticks, timeTicks } from "../components/TrendChart";
+import { initialLive, liveReducer, plcNowMs } from "../live/store";
+import { mergeValues } from "../live/useValues";
+import { buildTrails } from "../pages/Explosibility";
+import { fmtAge, fmtGas, freshness } from "./format";
+
+describe("format", () => {
+  it("formats ages compactly", () => {
+    expect(fmtAge(45)).toBe("45 s");
+    expect(fmtAge(12 * 60)).toBe("12 min");
+    expect(fmtAge(3 * 3600 + 5 * 60)).toBe("3 h 05 min");
+    expect(fmtAge(50 * 3600)).toBe("2 d 2 h");
+    expect(fmtAge(null)).toBe("—");
+  });
+  it("formats gases by unit", () => {
+    expect(fmtGas("co_ppm", 4.26)).toBe("4.3");
+    expect(fmtGas("co_ppm", 812.4)).toBe("812");
+    expect(fmtGas("ch4_pct", 0.354)).toBe("0.35");
+    expect(fmtGas("ch4_pct", 35.01)).toBe("35.0");
+    expect(fmtGas("o2_pct", undefined)).toBe("—");
+    expect(fmtGas("ch4_pct", -0.001)).toBe("0.00");
+    expect(fmtGas("co_ppm", -0.04)).toBe("0.0");
+    expect(fmtGas("co_ppm", -3.8)).toBe("-3.8");
+  });
+  it("judges freshness against the revisit interval", () => {
+    expect(freshness(null, 600)).toBe("never");
+    expect(freshness(600, 600)).toBe("fresh");
+    expect(freshness(900, 600)).toBe("due");
+    expect(freshness(1300, 600)).toBe("stale");
+    expect(freshness(3000, null)).toBe("fresh"); // 1 h default
+  });
+});
+
+const ev = (time: string, message: string): AppEvent => ({ time, source: "app", kind: "comms", severity: "info", message });
+
+describe("live store", () => {
+  it("merges REST history under live events without duplicates", () => {
+    let s = liveReducer(initialLive, { type: "feed", at: 0, msg: { type: "event", data: ev("2026-01-01T00:00:03Z", "c") } });
+    s = liveReducer(s, { type: "history", events: [ev("2026-01-01T00:00:03Z", "c"), ev("2026-01-01T00:00:01Z", "a")] });
+    expect(s.events.map((e) => e.message)).toEqual(["c", "a"]);
+  });
+  it("extrapolates the PLC clock from when state arrived", () => {
+    const state = { plc: { clock: "2026-01-01T00:00:00Z" } } as State;
+    expect(plcNowMs({ state, stateAt: 1000 }, 3500)).toBe(Date.parse("2026-01-01T00:00:02.5Z"));
+    expect(plcNowMs({ state: null, stateAt: 0 })).toBeNull();
+  });
+});
+
+function state(over: Partial<State> = {}): State {
+  return {
+    site: "t",
+    plc: { connected: true, comms_ok: true, heartbeat: 1, clock: "2026-01-01T00:00:00Z", app_heartbeat_ok: true, last_update: "" },
+    config: { app_version: 1, app_checksum: "", plc_version: 1, plc_checksum: "", running_defaults: false, in_sync: true, auto_push: true },
+    room: { haz_power_ok: true, haz_voltage_present: true, sample_pump_permit: true, fan_ok: true, alarms: [] },
+    ups: { on_battery: false, low_battery: false, bypass: false, runtime_min: 60 },
+    banks: [],
+    points: [],
+    analysers: [],
+    ...over,
+  };
+}
+
+describe("status banner", () => {
+  it("is empty when all is well", () => {
+    expect(conditions("open", state())).toEqual([]);
+  });
+  it("shows comms lost alone: nothing else can be trusted", () => {
+    const s = state({ plc: { ...state().plc, comms_ok: false }, ups: { ...state().ups, on_battery: true } });
+    const cs = conditions("open", s);
+    expect(cs).toHaveLength(1);
+    expect(cs[0].text).toMatch(/PLC comms lost/);
+  });
+  it("lists room trip first and UPS after", () => {
+    const s = state({ room: { ...state().room, haz_power_ok: false }, ups: { ...state().ups, on_battery: true } });
+    const cs = conditions("open", s);
+    expect(cs.map((c) => c.level)).toEqual(["bad", "warn"]);
+    expect(cs[0].text).toMatch(/Room trip/);
+  });
+  it("reports pump inhibit only when not tripped", () => {
+    const s = state({ room: { ...state().room, sample_pump_permit: false } });
+    expect(conditions("open", s)[0].text).toMatch(/inhibited/);
+  });
+});
+
+const pv = (point: string, time: string, ch4?: number): PointValue => ({
+  time,
+  point_id: point,
+  bank_id: "A",
+  valid: true,
+  gases: ch4 == null ? {} : { ch4_pct: { value: ch4, analyser: "A-HI", source: "high" }, o2_pct: { value: 5, analyser: "A-LO", source: "low" } },
+  coward_zone: "fuel-rich",
+  gas_age_s: null,
+  result_seq: 1,
+});
+
+describe("values", () => {
+  it("merges fetched and live values, newest first, deduplicated and windowed", () => {
+    const fetched = [pv("P05", "2026-01-01T00:02:00Z"), pv("P05", "2026-01-01T00:00:00Z")];
+    const live = [{ time: "", point: "P05", bank: "A", valid: true, gas_age_s: null, value: pv("P05", "2026-01-01T00:02:00Z") },
+      { time: "", point: "P06", bank: "A", valid: true, gas_age_s: null, value: pv("P06", "2026-01-01T00:03:00Z") },
+      { time: "", point: "P05", bank: "A", valid: true, gas_age_s: null, value: pv("P05", "2026-01-01T00:04:00Z") }];
+    const out = mergeValues(fetched, live, "P05", Date.parse("2026-01-01T00:01:00Z"));
+    expect(out.map((v) => v.time)).toEqual(["2026-01-01T00:04:00Z", "2026-01-01T00:02:00Z"]);
+  });
+  it("builds per-point trails oldest first, skipping values without CH4/O2", () => {
+    const tr = buildTrails([pv("P05", "2026-01-01T00:02:00Z", 35), pv("P05", "2026-01-01T00:01:00Z", 34), pv("P02", "2026-01-01T00:01:00Z")]);
+    expect(tr).toHaveLength(1);
+    expect(tr[0].pts.map((p) => p.ch4)).toEqual([34, 35]);
+  });
+});
+
+describe("charts", () => {
+  it("picks nice ticks", () => {
+    expect(ticks(0, 22, 11)).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22]);
+    expect(ticks(0, 1, 4)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  });
+  it("puts time ticks on round local times", () => {
+    const from = Date.parse("2026-01-01T00:07:00Z");
+    const ts = timeTicks(from, from + 6 * 3600_000);
+    expect(ts.length).toBeGreaterThan(2);
+    expect(ts.length).toBeLessThanOrEqual(6);
+    for (const t of ts) expect(new Date(t).getMinutes() % 30).toBe(0);
+  });
+  it("maps Coward coordinates and clamps off-scale CH4 to the edge", () => {
+    const s = cowardScale(100, 100, 20, 22);
+    expect(s.x(20)).toBe(s.x(60));
+    expect(s.y(0)).toBeGreaterThan(s.y(20));
+  });
+});

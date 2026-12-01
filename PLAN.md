@@ -185,12 +185,19 @@ site:
       tube: {length_m: 4200, bore_mm: 6.35, purge_flow_lpm: 2.0}  # bore = internal
       tube_faults: {purge_vacuum_max_kpa: 90}   # optional per-point override
       map: {x: 1234.5, y: 678.9}
+      route: [{x: 1675, y: 40}, {x: 1675, y: 680}, {x: 1234.5, y: 678.9}]  # optional; default: straight from map.surface
       enabled: true           # default true
-      priority: 1             # default 1 = normal; N ≥ 2 = also sampled every N slots
+      priority: 1             # default 1 = normal (base order); N ≥ 2 = every N slots instead
   interface_consumers:        # site PLCs / SCADA
     - id: SITE1
       kind: stub
   gc_pod: null                # optional module, e.g. {banks: [A]}
+  map:                        # optional mine plan for the HMI (PoC polylines; DXF import later)
+    width: 3500
+    height: 1900
+    surface: {x: 1675, y: 40} # analyser room / tube entry
+    roadways:
+      - {name: Main Drift, line: [{x: 1675, y: 40}, {x: 1675, y: 1720}]}
 ```
 
 Loading is strict: unknown fields are errors, and validation reports every problem with its path (e.g. `site.points[3].bank: unknown bank "C"`). Examples: `configs/1x40.yaml`, `2x20.yaml`, `4x10.yaml`.
@@ -578,14 +585,53 @@ These are interpretations made while building the server. Each is easy to change
   - There's **no authentication** and no general command endpoint yet. Both arrive with users and roles (M5), so the server is bench/LAN only until then.
 - **Ports:** `tbs-server` on :8090, the sim tag server on :8091. Airstream's :8080 stays free.
 
+### Operator HMI as built (M3)
+
+These are interpretations made in M3. The ones needing review are in §12.
+
+- **Range selection** (`calc/rangesel.go`), per gas, for banks with two analysers:
+  - Hysteresis state is kept **per point**, because the bank samples other points in between.
+  - After a restart, the state is re-seeded from the last stored values.
+  - With no history, the gas reports from the low range if its value is below the switch-up point.
+  - **Fixed choice:** `use: low|high` gases always use that analyser.
+  - **Degraded:** if one analyser is unusable, the other is reported and the value flagged "degraded".
+  - **Over range:** a value at its analyser's range top is shown as "≥" (the true value may be higher).
+  - **Cross-check:** when both are usable and the low range isn't clamped, they must agree within a per-gas tolerance. **VERIFY.**
+  - **Single-analyser banks** report the analyser directly.
+- **Reported values** are stored in `point_values` (one row per read window), with per-gas provenance (analyser, range, flags), the Coward zone and the gas age. Raw per-analyser values stay in `readings`.
+- **Sequencer change (sim PLC):** a priority point (N ≥ 2) is now sampled **every N slots instead of** in the base order. Before, it was sampled both ways, so it could come round twice a slot apart. A priority point is due immediately at start. If only priority points are enabled, the most overdue one is taken.
+- **Ages:**
+  - Reading age and gas age are measured against the PLC clock (`state.plc.clock`, extrapolated between updates).
+  - The server estimates each point's revisit interval from the parameters and priorities.
+  - A reading is **due** at 1.25 × that interval + 60 s, and **stale** (faded) at 2 × + 60 s. Without an estimate: 1 h and 2 h.
+- **Status banner:**
+  - One line per first-class state, worst first: no server connection, PLC comms lost, room trip, pump inhibit, room alarm, fan, UPS on battery or bypass, safe defaults or config mismatch, app heartbeat not seen.
+  - While PLC comms are lost, only that line shows, because nothing else is trustworthy.
+- **Map:**
+  - Roadways come from `site.map`.
+  - Each tube route is the point's `route`, or a straight line from `site.map.surface`.
+  - Points are coloured by zone; a tube fault is a red dashed route plus ✕.
+  - Each bank's current point is ringed. Disabled, stale or never-read points are faded.
+- **HMI stack:** React 19 + Vite + TypeScript in `web/`, no UI kit, hand-drawn SVG charts.
+  - `tbs-server -web web/dist` serves the built app at `/`.
+  - `make web` runs the dev server with `/api` and `/ws` proxied.
+- **API additions:** `GET /api/values?point=&from=&to=&limit=` returns reported values. `GET /api/coward` returns the triangle, the region polygons and the zone definitions.
+
 ## 10. Calculations (must be verified by the domain team)
 
 All constants live in **one package** (`calc/constants.go`), each with a source reference and a `// VERIFY` marker until the domain team signs it off. Every calculation needs table-driven tests with reference values supplied by the domain team.
 
-- **Coward triangle (CH4 in air):**
+- **Coward triangle (CH4 in air):** (built in M3: `calc/coward.go`)
   - Air dilution line: O2 ≈ 20.95 × (1 − CH4/100).
   - Approximate vertices: LEL ~5.0 % CH4 and UEL ~15 % CH4 on the air line; nose ~6 % CH4 / ~12 % O2. **VERIFY.**
-  - Zones: Explosive / Fuel-rich (becomes explosive if air is added) / Not explosive (fuel-lean or inert).
+  - Zones are decided by geometry, so they're explainable:
+    - **Explosive:** inside the triangle, boundary included.
+    - **Fuel-rich:** adding air (moving straight toward fresh air) would cross the triangle.
+    - **Fuel-lean:** adding methane (moving toward pure CH4) would cross it. Normal ventilated air is here.
+    - **Not explosive:** neither, because there's too little O2.
+    - **Unknown:** CH4 or O2 missing, or the reading was invalid.
+  - **Input clamp:** CH4 < 0 is taken as 0, and O2 above the air line is taken as on it (just below it, numerically). Analyser noise around fresh air must not flip the zone. **VERIFY.**
+  - The HMI's zone shading comes from `calc.CowardRegions()`, so drawing and classification can't disagree.
 - **Combined combustibles / Ellicott:**
   - Le Chatelier mixing of CH4, CO, H2.
   - Without H2, label the result "CH4 + CO only — H2 not measured".
@@ -640,7 +686,11 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Tube transit: currently plug flow at nominal purge flow, with no correction for gas expansion under vacuum. Is a correction needed, and where is purge flow measured?
 - [ ] Tube bore: internal diameters of the tube bundles we use (examples use 6.35 mm).
 - [ ] PLC parameter write-guard bounds (`contract.Limit…`), e.g. flush 1–3600 s, restart purge ≤ 6 h.
-- [ ] Priority semantics: is "N ≥ 2 = also sampled every N slots" how sites want priority points to work? Several priority points can starve the rest of a bank (e.g. two at N = 2). Should validation guard against that?
+- [ ] Priority semantics: is "N ≥ 2 = sampled every N slots instead of in the base order" (M3) how sites want priority points to work? Several priority points can starve the rest of a bank (e.g. two at N = 2). Should validation guard against that?
+- [ ] Coward input clamp (§10): treat O2 above the air line as on it, and CH4 < 0 as 0. Should readings well above the line be flagged as suspect instead?
+- [ ] Range cross-check tolerances per gas (`calc.CrossCheck…`), and the overlap region to check in.
+- [ ] Staleness thresholds in the HMI (due at 1.25 × revisit + 60 s, stale at 2 × + 60 s), and zone names and colours. Walk them through with operators.
+- [ ] Should the Coward diagram also show CO and H2 contributions, or stay CH4–air with combined combustibles on Ellicott only (M6)?
 - [ ] Should the sequencer skip tubes with a latched fault, or keep sampling them as it does now (readings marked invalid)?
 - [ ] Purge pump arrangement: the sim assumes one purge pump per bank. Is it per bank, shared, or per manifold section?
 - [ ] Restart sequence (§7.3): confirm the "pump on" in §7.1 means the purge pumps, with the sample pump started only for analyser stabilisation.

@@ -45,6 +45,10 @@ func (w *writer) events(es ...historian.Event) {
 	w.enqueue("events", func(ctx context.Context) error { return w.store.InsertEvents(ctx, es) })
 }
 
+func (w *writer) pointValues(vs []historian.PointValue) {
+	w.enqueue("point values", func(ctx context.Context) error { return w.store.InsertPointValues(ctx, vs) })
+}
+
 func (w *writer) tubes(ts []historian.TubeSample) {
 	w.enqueue("tube samples", func(ctx context.Context) error { return w.store.InsertTubeSamples(ctx, ts) })
 }

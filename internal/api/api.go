@@ -11,22 +11,26 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/gorilla/websocket"
 
 	"github.com/timallfrey/tbs-sim/internal/app"
+	"github.com/timallfrey/tbs-sim/internal/calc"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
 )
 
 // Server serves the API for one app service.
 type Server struct {
-	app *app.Service
-	hub *live.Hub
-	log *slog.Logger
-	up  websocket.Upgrader
+	app    *app.Service
+	hub    *live.Hub
+	log    *slog.Logger
+	up     websocket.Upgrader
+	webDir string
 }
 
 // New returns an API server.
@@ -67,8 +71,74 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/config/push", s.pushConfig)
 	mux.HandleFunc("GET /api/readings", s.readings)
 	mux.HandleFunc("GET /api/events", s.events)
+	mux.HandleFunc("GET /api/values", s.values)
+	mux.HandleFunc("GET /api/coward", s.coward)
 	mux.HandleFunc("GET /ws/live", s.live)
+	if s.webDir != "" {
+		mux.Handle("GET /", spa(s.webDir))
+	}
 	return s.logRequests(mux)
+}
+
+// spa serves a built single-page app: real files as-is, anything else
+// (client-side routes) as index.html.
+func spa(dir string) http.Handler {
+	files := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := filepath.Join(dir, filepath.Clean("/"+r.URL.Path))
+		if st, err := os.Stat(p); err != nil || st.IsDir() {
+			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+// WithWeb serves the built HMI from dir at /.
+func (s *Server) WithWeb(dir string) *Server {
+	s.webDir = dir
+	return s
+}
+
+func (s *Server) values(w http.ResponseWriter, r *http.Request) {
+	q, err := parseQuery(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	point := r.URL.Query().Get("point")
+	if point != "" && s.app.Config().Point(point) == nil {
+		writeError(w, http.StatusNotFound, "unknown point "+point)
+		return
+	}
+	vs, err := s.app.Store().PointValues(r.Context(), historian.PointValueQuery{PointID: point, From: q.from, To: q.to, Limit: q.limit})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if vs == nil {
+		vs = []historian.PointValue{}
+	}
+	writeJSON(w, http.StatusOK, vs)
+}
+
+// coward describes the Coward diagram so the HMI draws exactly what calc
+// classifies against.
+func (s *Server) coward(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"triangle":     calc.CowardTriangle(),
+		"regions":      calc.CowardRegions(),
+		"fresh_air":    calc.FreshAir,
+		"pure_methane": calc.PureMethane,
+		"zones": []map[string]string{
+			{"id": string(calc.ZoneExplosive), "label": "Explosive"},
+			{"id": string(calc.ZoneFuelRich), "label": "Fuel-rich", "description": "Not explosive; becomes explosive if air is added"},
+			{"id": string(calc.ZoneFuelLean), "label": "Fuel-lean", "description": "Not explosive; becomes explosive if methane is added"},
+			{"id": string(calc.ZoneInert), "label": "Not explosive", "description": "Cannot become explosive by adding air or methane"},
+			{"id": string(calc.ZoneUnknown), "label": "Unknown", "description": "CH4 or O2 not available, or reading invalid"},
+		},
+		"note": "Methane–air only. CO and H2 are not included; combined combustibles (Ellicott) come with lab/GC results.",
+	})
 }
 
 func (s *Server) logRequests(h http.Handler) http.Handler {

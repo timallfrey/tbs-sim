@@ -138,3 +138,46 @@ func TestEventsCommandsTubes(t *testing.T) {
 		})
 	}
 }
+
+func TestPointValues(t *testing.T) {
+	for name, s := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			age := float32(600)
+			var vs []PointValue
+			for i := range 4 {
+				vs = append(vs, PointValue{
+					Time: t0.Add(time.Duration(i) * time.Minute), PointID: fmt.Sprintf("P0%d", i%2+1), BankID: "A", Valid: true,
+					Gases: map[string]GasValue{
+						GasCH4: {Value: float32(i), Analyser: "A-LO", Source: "low"},
+						GasO2:  {Value: 20, Analyser: "A-HI", Source: "high", Degraded: true},
+					},
+					CowardZone: "fuel-lean", GasAgeS: &age, ResultSeq: int32(i),
+				})
+			}
+			vs = append(vs, PointValue{Time: t0.Add(time.Hour), PointID: "P03", BankID: "A", CowardZone: "unknown"})
+			if err := s.InsertPointValues(ctx, vs); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.PointValues(ctx, PointValueQuery{PointID: "P02"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 2 || got[0].ResultSeq != 3 || got[0].Gases[GasCH4].Value != 3 || !got[0].Gases[GasO2].Degraded ||
+				*got[0].GasAgeS != 600 {
+				t.Errorf("P02 values %+v", got)
+			}
+			latest, err := s.LatestPointValues(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			byID := map[string]PointValue{}
+			for _, v := range latest {
+				byID[v.PointID] = v
+			}
+			if len(latest) != 3 || byID["P01"].ResultSeq != 2 || byID["P02"].ResultSeq != 3 || len(byID["P03"].Gases) != 0 {
+				t.Errorf("latest %+v", latest)
+			}
+		})
+	}
+}

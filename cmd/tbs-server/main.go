@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -38,6 +39,7 @@ func run() error {
 		dsn        = flag.String("db", os.Getenv("DATABASE_URL"), `historian DSN (default $DATABASE_URL); "memory" = in-memory, nothing kept`)
 		autoPush   = flag.Bool("auto-push", true, "push the master config's parameters when the PLC's differ")
 		tubeEvery  = flag.Duration("tube-sample", time.Minute, "PLC time between tube flow/vacuum samples; 0 = off")
+		webDir     = flag.String("web", "web/dist", "built HMI to serve at / (empty = API only; use the Vite dev server instead)")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -84,7 +86,16 @@ func run() error {
 		return err
 	}
 
-	srv := &http.Server{Addr: *listen, Handler: api.New(svc, hub, log).Handler(), ReadHeaderTimeout: 5 * time.Second}
+	apiSrv := api.New(svc, hub, log)
+	if *webDir != "" {
+		if st, err := os.Stat(filepath.Join(*webDir, "index.html")); err == nil && !st.IsDir() {
+			apiSrv.WithWeb(*webDir)
+			log.Info("serving HMI", "dir", *webDir)
+		} else {
+			log.Info("no built HMI; API only (make web-build, or make web for the dev server)", "dir", *webDir)
+		}
+	}
+	srv := &http.Server{Addr: *listen, Handler: apiSrv.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 1)
 	go func() {
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {

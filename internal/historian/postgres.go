@@ -207,6 +207,66 @@ func (p *Postgres) InsertTubeSamples(ctx context.Context, ts []TubeSample) error
 	return nil
 }
 
+func gasCol(vs map[string]GasValue, key string) *float32 {
+	if g, ok := vs[key]; ok {
+		return &g.Value
+	}
+	return nil
+}
+
+func (p *Postgres) InsertPointValues(ctx context.Context, vs []PointValue) error {
+	b := &pgx.Batch{}
+	for _, v := range vs {
+		gases := v.Gases
+		if gases == nil {
+			gases = map[string]GasValue{}
+		}
+		b.Queue(`INSERT INTO point_values (time, point_id, bank_id, valid, co_ppm, co2_pct, ch4_pct, o2_pct,
+			coward_zone, gas_age_s, result_seq, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			ON CONFLICT DO NOTHING`,
+			v.Time, v.PointID, v.BankID, v.Valid, gasCol(gases, GasCO), gasCol(gases, GasCO2), gasCol(gases, GasCH4),
+			gasCol(gases, GasO2), v.CowardZone, v.GasAgeS, v.ResultSeq, gases)
+	}
+	if err := p.sendBatch(ctx, b); err != nil {
+		return fmt.Errorf("insert point values: %w", err)
+	}
+	return nil
+}
+
+const pointValueCols = `time, point_id, bank_id, valid, coward_zone, gas_age_s, result_seq, detail`
+
+func scanPointValue(row pgx.CollectableRow) (PointValue, error) {
+	var v PointValue
+	err := row.Scan(&v.Time, &v.PointID, &v.BankID, &v.Valid, &v.CowardZone, &v.GasAgeS, &v.ResultSeq, &v.Gases)
+	v.Time = v.Time.UTC()
+	return v, err
+}
+
+func (p *Postgres) PointValues(ctx context.Context, q PointValueQuery) ([]PointValue, error) {
+	where, args := "TRUE", []any{}
+	if q.PointID != "" {
+		args = append(args, q.PointID)
+		where += fmt.Sprintf(" AND point_id = $%d", len(args))
+	}
+	where, args = timeFilter(where, args, q.From, q.To)
+	args = append(args, limit(q.Limit, 1000))
+	rows, err := p.pool.Query(ctx, "SELECT "+pointValueCols+" FROM point_values WHERE "+where+
+		fmt.Sprintf(" ORDER BY time DESC LIMIT $%d", len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query point values: %w", err)
+	}
+	return pgx.CollectRows(rows, scanPointValue)
+}
+
+func (p *Postgres) LatestPointValues(ctx context.Context) ([]PointValue, error) {
+	rows, err := p.pool.Query(ctx, "SELECT DISTINCT ON (point_id) "+pointValueCols+
+		" FROM point_values ORDER BY point_id, time DESC")
+	if err != nil {
+		return nil, fmt.Errorf("query latest point values: %w", err)
+	}
+	return pgx.CollectRows(rows, scanPointValue)
+}
+
 // timeFilter adds optional time bounds to a WHERE clause.
 func timeFilter(where string, args []any, from, to time.Time) (string, []any) {
 	if !from.IsZero() {

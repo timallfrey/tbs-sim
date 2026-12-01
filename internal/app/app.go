@@ -68,6 +68,10 @@ type Service struct {
 	cfgState       ConfigState
 	pushing        bool
 	pushedKey      string // params pushed automatically since connect, to avoid loops
+
+	ranges  rangeState                      // range-selection hysteresis per point
+	latest  map[string]historian.PointValue // newest reported values per point
+	revisit map[string]float64              // approx. seconds between samples per point
 }
 
 // New creates the service.
@@ -92,7 +96,9 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{
 		o: o, cfg: o.Config, log: o.Log, store: o.Store, hub: o.Hub, plc: o.PLC, params: params,
-		watch: watch.New(o.Config),
+		watch:  watch.New(o.Config),
+		ranges: rangeState{}, latest: map[string]historian.PointValue{},
+		revisit: revisitEstimates(o.Config, params),
 	}
 	s.cmd = newCommander(o.PLC, o.Store, o.Log, o.CmdTimeout, o.Now)
 	s.writer = newWriter(o.Store, o.Log)
@@ -127,6 +133,7 @@ func (s *Service) Run(ctx context.Context) error {
 	writerDone := make(chan struct{})
 	go func() { defer close(writerDone); s.writer.run(wctx) }()
 
+	s.loadLatest(ctx)
 	s.appEvent(ctx, "app", historian.SeverityInfo, "app started", map[string]any{
 		"config_version": s.params.ConfigVersion, "site": s.cfg.Site.Name,
 	})
@@ -148,6 +155,27 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
+// loadLatest restores each point's newest reported values (and the range
+// hysteresis behind them) so the HMI shows last-known values, with their
+// true age, after a restart.
+func (s *Service) loadLatest(ctx context.Context) {
+	lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	vs, err := s.store.LatestPointValues(lctx)
+	if err != nil {
+		s.log.Error("loading latest point values", "err", err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range vs {
+		if s.cfg.Point(v.PointID) != nil {
+			s.latest[v.PointID] = v
+		}
+	}
+	s.ranges.seed(vs)
+}
+
 // State returns the current live state.
 func (s *Service) State() State {
 	s.mu.Lock()
@@ -156,7 +184,7 @@ func (s *Service) State() State {
 }
 
 func (s *Service) stateLocked() State {
-	st := buildState(s.cfg, s.watch, &s.tags)
+	st := buildState(s.cfg, s.watch, &s.tags, s.latest, s.revisit)
 	sys := &s.tags.System
 	st.PLC = PLCState{
 		Connected: s.connected, CommsOK: s.connected && !s.stale, Heartbeat: sys.Heartbeat,
@@ -318,7 +346,11 @@ func (s *Service) onReading(ctx context.Context, t *contract.Tags, e watch.Event
 		rows = append(rows, row)
 		msg.Analysers = append(msg.Analysers, am)
 	}
+	v := pointValue(bank, pt, r, at, age, s.ranges)
+	s.latest[pt.ID] = v
+	msg.Value = &v
 	s.writer.readings(rows)
+	s.writer.pointValues([]historian.PointValue{v})
 	s.hub.Publish(live.Message{Type: live.TypeReading, Data: msg})
 	if e.Missed > 0 {
 		ev := historian.Event{
