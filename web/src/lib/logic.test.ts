@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppEvent, PointValue, State } from "../api/types";
-import { cowardScale } from "../components/CowardChart";
+import { cowardScale, placeLabels } from "../components/CowardChart";
 import { conditions } from "../components/StatusBanner";
 import { ticks, timeTicks } from "../components/TrendChart";
 import { alarmSummary, annunciated, initialLive, liveReducer, plcNowMs } from "../live/store";
@@ -163,5 +163,41 @@ describe("alarms", () => {
   it("stores the alarm list from the feed", () => {
     const s = liveReducer(initialLive, { type: "feed", at: 0, msg: { type: "alarms", data: [alarm({})] } });
     expect(s.alarms).toHaveLength(1);
+  });
+});
+
+describe("Coward label placement", () => {
+  const area = { x0: 0, y0: 0, x1: 700, y1: 400 };
+  const pt = (id: string, x: number, y: number, zone = "explosive") => ({ id, x, y, zone, text: id });
+
+  it("labels neighbouring points instead of dropping one", () => {
+    // P06 just left of and below P05 (as at 8 %/17 % and 9 %/17.5 %).
+    const m = placeLabels([pt("P05", 400, 100), pt("P06", 361, 111)], null, area);
+    expect(m.size).toBe(2);
+  });
+
+  it("moves a label off a clash rather than dropping it", () => {
+    // Q's usual spot (above right) would sit on P's marker.
+    const m = placeLabels([pt("P", 400, 100), pt("Q", 385, 104)], null, area);
+    expect(m.get("P")?.anchor).toBe("start");
+    expect(m.get("Q")).toBeDefined();
+    expect(m.get("Q")?.anchor).not.toBe("start");
+  });
+
+  it("places the most dangerous zones first", () => {
+    const pts = [pt("AIR1", 100, 100, "fuel-lean"), pt("AIR2", 100, 108, "fuel-lean"), pt("AIR3", 104, 104, "fuel-lean"), pt("EXP", 102, 104)];
+    const m = placeLabels(pts, null, area);
+    expect(m.has("EXP")).toBe(true);
+    expect(m.size).toBeLessThan(4); // too crowded for all four
+  });
+
+  it("keeps labels inside the plot: a point at the right edge labels to the left", () => {
+    const m = placeLabels([{ ...pt("P09", 700, 300), text: "P09 → 60 %" }], null, area);
+    expect(m.get("P09")?.anchor).toBe("end");
+  });
+
+  it("the selected point keeps its label", () => {
+    const pts = [pt("A", 100, 100, "fuel-lean"), pt("B", 100, 108, "fuel-lean"), pt("C", 104, 104, "fuel-lean"), pt("D", 102, 104)];
+    expect(placeLabels(pts, "C", area).has("C")).toBe(true);
   });
 });
