@@ -94,6 +94,32 @@ func ReasonText(res contract.CmdResult, reason int32) string {
 	return res.String()
 }
 
+// sourceKinds are the devices the PLC counts as gas sources into a bank's
+// sample line (one at a time).
+var sourceKinds = map[string]bool{
+	config.DevPointValve: true, config.DevCalZero: true, config.DevCalSpan: true,
+	config.DevRefAir: true, config.DevBagIn: true, config.DevCrossover: true,
+}
+
+// openSourcesText explains a sources interlock, naming the gas sources the
+// PLC reports open in the requested device's bank.
+func (s *Service) openSourcesText(deviceID string) string {
+	d := s.cfg.Device(deviceID)
+	s.mu.Lock()
+	tags := s.tags
+	s.mu.Unlock()
+	var open []string
+	for _, o := range s.cfg.PlantDevices() {
+		if d != nil && o.Bank == d.Bank && o.ID != d.ID && sourceKinds[o.Kind] && tags.Device[o.Number-1].Cmd {
+			open = append(open, o.ID)
+		}
+	}
+	if len(open) == 0 {
+		return ReasonText(contract.ResultRejectedPermissive, contract.ReasonInterlockSources)
+	}
+	return fmt.Sprintf("Interlock: another gas source is already open into the sample line (%s). Close it first.", strings.Join(open, ", "))
+}
+
 func onOffText(on bool) string {
 	if on {
 		return "on"
@@ -210,6 +236,9 @@ func (s *Service) Operate(ctx context.Context, user *historian.User, oc Operator
 	default:
 		res := contract.CmdResult(ack.Result)
 		out = CommandResult{Seq: ack.Seq, Accepted: res == contract.ResultOK, Result: res.String(), ReasonCode: ack.Reason, Message: ReasonText(res, ack.Reason)}
+		if ack.Reason == contract.ReasonInterlockSources && oc.Device != "" {
+			out.Message = s.openSourcesText(oc.Device)
+		}
 		entry.Detail["seq"] = ack.Seq
 		entry.Result = "accepted"
 		if !out.Accepted {
