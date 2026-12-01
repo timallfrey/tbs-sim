@@ -3,6 +3,15 @@
 // team signs it off (CLAUDE.md, PLAN.md §10).
 package calc
 
+// Fresh air composition (dry air at sea level).
+// Source: standard dry air composition; PLAN.md §10 uses 20.95 % O2 for the
+// Coward air line.
+// VERIFY: values (and whether a site-specific ambient CO2 is wanted).
+const (
+	AirO2Pct  = 20.95
+	AirCO2Pct = 0.04
+)
+
 // RestartPurgeMargin multiplies the longest tube transit in a bank to give the
 // restart purge time (PLAN.md §4: "the longest-tube transit plus a margin").
 //

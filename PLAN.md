@@ -266,7 +266,7 @@ TBS_Analyser[8]
   Bank               DINT
   Slot               DINT    // 1 or 2 within the bank; indexes Reading.Avg
   CommsOK            BOOL
-  StatusWord         DINT    // analyser status / maintenance / fault bits
+  StatusWord         DINT    // normalised bits: Fault, Maintenance, OutOfRange
   InCal              BOOL
   Live               TBS_Gases   // scaled live values
 
@@ -307,7 +307,8 @@ TBS_CmdAck
   Seq                DINT    // PLC echoes the Seq it processed
   Result             DINT    // 0 OK, 1 RejectedPermissive, 2 RejectedRange, 3 RejectedMode,
                              // 4 RejectedCode, 5 RejectedTarget, 6 RejectedParams
-  Reason             DINT
+  Reason             DINT    // NotImplemented, HazPowerOff, NoAppHeartbeat, PointDisabled,
+                             // NoPoint; for RejectedParams, the number of validation errors
 ```
 
 The app fills every field, then increments `Seq` last. `Device` is a device number (`TBS_Device[Device-1]`); `SetDevice` takes `Arg` 1 = on/open, 0 = off/closed.
@@ -404,6 +405,24 @@ Stopped ──start──▶ Purging(restart) ──▶ Stabilising ──▶ Sa
 - Sample pump: run command without feedback; flow below threshold while the pump is running.
 - Analyser: comms loss, status-word fault, reading out of range.
 - Valve: commanded but no feedback (if feedback exists).
+
+### 7.3 Behaviour as built in M1 (sim PLC)
+
+These are interpretations made in the sim. Each one is listed in §12 for the domain team to confirm.
+
+- **Restart sequence:** `RestartPurge` runs the purge pumps with no point selected and the sample pump off, for `RestartPurgeS`. `RestartStabilise` selects the next point and runs the sample pump for `RestartStabiliseS`. Normal cycling then starts at that point, beginning with a flush.
+- **Cold vs warm start:** a cold start (PLC power-up) runs the restart sequence. If retained parameters are missing or invalid, the PLC runs on safe defaults with `RunningDefaults` set.
+- **PumpInhibited:** the bank holds its position and keeps commanding the sample pump; no readings are published. When the permit returns, the bank re-flushes the same point. The tubes kept purging, so no restart purge is needed.
+- **Stopped mode** keeps the purge pumps running so tubes stay fresh. Going back to Auto runs the restart sequence (per the §7.1 diagram).
+- **Manual/Maintenance:**
+  - Takeover is bumpless: devices keep their states.
+  - A hazardous-power trip ends the takeover.
+  - Auto-return (timeout, app heartbeat loss, or `SetMode Auto`) puts every device in the bank into its auto safe state.
+  - The full restart purge runs only if the purge pump stopped during the takeover. Otherwise sampling resumes at the next point.
+- **Tube faults** are judged only while the pump pulling that tube is running (the sample pump if selected, otherwise the purge pump). Trips, inhibits and manual pump stops therefore never create tube faults.
+- **Faulted tubes are still sampled.** Their readings are marked invalid when sample flow is low, and `SampleFlowLow` is suppressed for a tube that already has a latched fault.
+- **Readings:** `Result.Valid` means sample flow was good for the whole read window and at least one analyser was usable throughout. `AnalyserOK[slot]` covers that analyser's comms, fault and maintenance status over the whole window.
+- **Analyser status:** the PLC normalises device status into contract bits (`Fault`, `Maintenance`, `OutOfRange`). `OutOfRange` is informational: a low-range unit clamps whenever a high point comes round.
 
 ---
 
@@ -579,7 +598,12 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Tube transit: currently plug flow at nominal purge flow, with no correction for gas expansion under vacuum. Is a correction needed, and where is purge flow measured?
 - [ ] Tube bore: internal diameters of the tube bundles we use (examples use 6.35 mm).
 - [ ] PLC parameter write-guard bounds (`contract.Limit…`), e.g. flush 1–3600 s, restart purge ≤ 6 h.
-- [ ] Priority semantics: is "N ≥ 2 = also sampled every N slots" how sites want priority points to work?
+- [ ] Priority semantics: is "N ≥ 2 = also sampled every N slots" how sites want priority points to work? Several priority points can starve the rest of a bank (e.g. two at N = 2). Should validation guard against that?
+- [ ] Should the sequencer skip tubes with a latched fault, or keep sampling them as it does now (readings marked invalid)?
+- [ ] Purge pump arrangement: the sim assumes one purge pump per bank. Is it per bank, shared, or per manifold section?
+- [ ] Restart sequence (§7.3): confirm the "pump on" in §7.1 means the purge pumps, with the sample pump started only for analyser stabilisation.
+- [ ] Behaviour on pump inhibit and return from manual (§7.3): hold and re-flush, and a restart purge only if purge stopped. Is that right?
+- [ ] PLC safe defaults (`sim/plc/defaults.go`) and the app heartbeat timeout (15 s).
 - [ ] Is tube blow-back a thing on our systems?
 - [ ] S715 Modbus signal list; RS232 vs RS485 on our units; Ethernet converter fitted?
 - [ ] Balluff bench unit firmware version and REST write support.

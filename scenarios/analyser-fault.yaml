@@ -1,0 +1,25 @@
+# Scenario 6 (PLAN.md §8): analyser fault on the low-range unit.
+#
+# Bank A's low-range analyser (A-LO) loses comms 20 minutes in. Bank A keeps
+# sampling on A-HI alone: readings stay valid but carry only the high-range
+# values, and the bank reports an Analyser fault. Comms return at 60 minutes.
+# Bank B is unaffected throughout.
+
+name: analyser-fault
+description: A-LO loses comms from 20 to 60 minutes.
+config: ../configs/2x20.yaml
+duration: 1h30m
+seed: 6
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}
+  P05: {co_ppm: 15, co2_pct: 2.5,  ch4_pct: 35,   o2_pct: 5.0}
+  P23: {co_ppm: 10, co2_pct: 1.8,  ch4_pct: 20,   o2_pct: 8.0}
+
+events:
+  - at: 20m
+    note: A-LO comms lost
+    analyser: {analyser: A-LO, condition: comms_loss}
+  - at: 60m
+    note: A-LO comms restored
+    analyser: {analyser: A-LO, condition: normal}

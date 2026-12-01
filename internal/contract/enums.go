@@ -66,6 +66,14 @@ const (
 	RoomAlarmO2Deficiency int32 = 1 << 3
 )
 
+// Analyser status bits in Analyser.StatusWord. The PLC's analyser comms layer
+// normalises each device's own status bits to these.
+const (
+	AnalyserStatusFault       int32 = 1 << 0 // device reports a fault; values not usable
+	AnalyserStatusMaintenance int32 = 1 << 1 // device in maintenance/cal mode
+	AnalyserStatusOutOfRange  int32 = 1 << 2 // at least one value clamped at range limit
+)
+
 // BankFault bits in Bank.FaultWord.
 const (
 	BankFaultPumpNoFb      int32 = 1 << 0 // sample pump commanded, no feedback
@@ -161,6 +169,27 @@ var cmdResultNames = [...]string{
 }
 
 func (r CmdResult) String() string { return enumName(cmdResultNames[:], int32(r), "CmdResult") }
+
+// CmdAck.Reason values. For ResultRejectedParams, Reason is instead the
+// number of validation errors.
+const (
+	ReasonNone           int32 = 0
+	ReasonNotImplemented int32 = 1 // valid code the PLC does not support yet
+	ReasonHazPowerOff    int32 = 2 // bank is tripped
+	ReasonNoAppHeartbeat int32 = 3 // manual takeover needs a live app
+	ReasonPointDisabled  int32 = 4
+	ReasonNoPoint        int32 = 5 // bank has no current point
+)
+
+// ParseCmdCode returns the code with the given name, as printed by String.
+func ParseCmdCode(name string) (CmdCode, bool) {
+	for i, n := range cmdCodeNames {
+		if n == name {
+			return CmdCode(i), true
+		}
+	}
+	return 0, false
+}
 
 func enumName(names []string, v int32, typ string) string {
 	if v >= 0 && int(v) < len(names) {

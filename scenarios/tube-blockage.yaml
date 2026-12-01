@@ -1,0 +1,23 @@
+# Scenario 4 (PLAN.md §8): tube blockage.
+#
+# Normal operation, then the tube from P07 (MG 102 Return, bank A) blocks
+# mid-cycle. Purge flow collapses and vacuum rises; the PLC latches a
+# Blocked tube fault on P07 only. When P07 comes round in the sequence its
+# reading is invalid (no sample flow); other points carry on normally.
+
+name: tube-blockage
+description: P07's tube blocks 25 minutes in.
+config: ../configs/2x20.yaml
+duration: 1h30m
+seed: 4
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}
+  P05: {co_ppm: 15, co2_pct: 2.5,  ch4_pct: 35,   o2_pct: 5.0}
+  P07: {co_ppm: 5,  co2_pct: 0.20, ch4_pct: 0.45, o2_pct: 20.6}   # MG 102 Return
+  P23: {co_ppm: 10, co2_pct: 1.8,  ch4_pct: 20,   o2_pct: 8.0}
+
+events:
+  - at: 25m
+    note: P07 tube blocked
+    tube: {point: P07, condition: blocked}

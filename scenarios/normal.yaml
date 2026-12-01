@@ -1,0 +1,28 @@
+# Scenario 1 (PLAN.md §8): normal operation.
+#
+# Most points are fresh air. Returns carry a little CO, CO2 and CH4. Two
+# goaf seals sit in the fuel-rich, low-O2 region, and one sealed area is
+# inert. Point IDs P01–P40 exist in every example config, so this runs
+# against any of them.
+#
+# Gas values are illustrative demo data, not reference values.
+
+name: normal
+description: Normal operation; fresh air, returns and goaf seals.
+config: ../configs/2x20.yaml
+duration: 2h
+seed: 1
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}   # Main Return
+  P03: {co_ppm: 4,  co2_pct: 0.15, ch4_pct: 0.40, o2_pct: 20.7}   # MG 101 Return
+  P05: {co_ppm: 15, co2_pct: 2.5,  ch4_pct: 35,   o2_pct: 5.0}    # 101 Goaf Seal 1
+  P06: {co_ppm: 8,  co2_pct: 1.2,  ch4_pct: 12,   o2_pct: 11.0}   # 101 Goaf Seal 2
+  P09: {co_ppm: 2,  co2_pct: 3.5,  ch4_pct: 60,   o2_pct: 1.0}    # 102 Goaf Seal (inert)
+  P19: {co_ppm: 5,  co2_pct: 0.20, ch4_pct: 0.30, o2_pct: 20.7}   # North Mains Return
+  P20: {co_ppm: 3,  co2_pct: 0.12, ch4_pct: 0.25, o2_pct: 20.8}   # South Mains Return
+  P23: {co_ppm: 10, co2_pct: 1.8,  ch4_pct: 20,   o2_pct: 8.0}    # Seal 4A
+  P30: {co_ppm: 9,  co2_pct: 0.30, ch4_pct: 0.80, o2_pct: 20.4}   # Longwall Face Return
+  P31: {co_ppm: 12, co2_pct: 0.45, ch4_pct: 1.20, o2_pct: 20.1}   # Longwall TG Corner
+
+events: []

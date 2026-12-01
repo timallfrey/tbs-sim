@@ -1,0 +1,218 @@
+// Package sim runs the bench simulator: the sim PLC scanning against the
+// process sim, driven by a scenario, on a simulated clock that can run at
+// real time, accelerated, or flat out.
+package sim
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/sim/plc"
+	"github.com/timallfrey/tbs-sim/internal/sim/process"
+	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
+	"github.com/timallfrey/tbs-sim/internal/sim/simio"
+)
+
+// Options configure a run.
+type Options struct {
+	Config   *config.Config
+	Scenario *scenario.Scenario // nil = fresh air everywhere, no events
+	Start    time.Time          // sim clock at t = 0; zero = now
+	Seed     uint64             // used when there is no scenario
+
+	// Cold starts the PLC with the restart sequence instead of sampling.
+	// A scenario's own start setting applies when this is false.
+	Cold bool
+	// Defaults starts the PLC on safe defaults instead of the config's
+	// parameters, as after a PLC swap.
+	Defaults bool
+	// FakeApp keeps the app heartbeat alive, standing in for the app until
+	// one connects (M2). Without it, manual mode is refused, as it should be.
+	FakeApp bool
+
+	// OnEvent receives every change the watcher sees.
+	OnEvent func(Event)
+}
+
+// Sim is one simulator run.
+type Sim struct {
+	cfg   *config.Config
+	scen  *scenario.Scenario
+	plc   *plc.PLC
+	plant *process.Plant
+	img   simio.Image
+	srcs  []simio.Source
+
+	start, now time.Time
+	next       int // next scenario event
+	cmdSeq     int32
+	appHB      int32
+	appHBAcc   time.Duration
+	fakeApp    bool
+
+	watch   *watcher
+	onEvent func(Event)
+}
+
+// New builds a run.
+func New(o Options) (*Sim, error) {
+	if o.Start.IsZero() {
+		o.Start = time.Now().UTC().Truncate(time.Second)
+	}
+	seed, warm := o.Seed, !o.Cold
+	if o.Scenario != nil {
+		if err := o.Scenario.Validate(o.Config); err != nil {
+			return nil, fmt.Errorf("scenario %s does not fit site %q: %w", o.Scenario.Name, o.Config.Site.Name, err)
+		}
+		seed = o.Scenario.Seed
+		warm = warm && o.Scenario.Warm()
+	}
+
+	// The PLC's retained memory holds the config's parameter block, unless
+	// the run starts as if after a PLC swap.
+	params, err := o.Config.Params()
+	if err != nil {
+		return nil, err
+	}
+	if o.Defaults {
+		params = nil
+	}
+
+	s := &Sim{
+		cfg:     o.Config,
+		scen:    o.Scenario,
+		plc:     plc.New(plc.HardwareFromConfig(o.Config), params, warm),
+		plant:   process.New(o.Config, seed, o.Start),
+		start:   o.Start,
+		now:     o.Start,
+		fakeApp: o.FakeApp,
+		onEvent: o.OnEvent,
+	}
+	s.srcs = []simio.Source{s.plant} // drivers will follow the plant (M7)
+	if s.scen != nil {
+		if err := s.scen.Install(s.plant, s.start); err != nil {
+			return nil, err
+		}
+	}
+	s.watch = newWatcher(o.Config)
+	return s, nil
+}
+
+// PLC returns the sim PLC, e.g. for a tag server.
+func (s *Sim) PLC() *plc.PLC { return s.plc }
+
+// Now returns the sim clock.
+func (s *Sim) Now() time.Time { return s.now }
+
+// Elapsed returns sim time since the start.
+func (s *Sim) Elapsed() time.Duration { return s.now.Sub(s.start) }
+
+// Step runs one PLC scan period.
+func (s *Sim) Step() error {
+	dt := plc.ScanPeriod
+	if err := s.fireEvents(); err != nil {
+		return err
+	}
+	for _, src := range s.srcs {
+		src.Update(s.now, dt, &s.img.Out, &s.img.In)
+	}
+	if s.fakeApp {
+		s.appHBAcc += dt
+		if s.appHBAcc >= time.Second {
+			s.appHBAcc = 0
+			s.appHB++
+			s.plc.WriteAppHeartbeat(s.appHB)
+		}
+	}
+	s.plc.Scan(s.now, dt, &s.img.In, &s.img.Out)
+	s.now = s.now.Add(dt)
+	s.emit(s.watch.diff(s.now, s.Elapsed(), s.plc.Snapshot()))
+	return nil
+}
+
+func (s *Sim) fireEvents() error {
+	if s.scen == nil {
+		return nil
+	}
+	for s.next < len(s.scen.Events) && !s.start.Add(s.scen.Events[s.next].At.D()).After(s.now) {
+		e := &s.scen.Events[s.next]
+		s.next++
+		if err := e.ApplyPlant(s.plant, s.now); err != nil {
+			return fmt.Errorf("scenario event at %v: %w", e.At.D(), err)
+		}
+		if e.Cmd != nil {
+			cmd, err := e.Cmd.Resolve(s.cfg)
+			if err != nil {
+				return err
+			}
+			s.cmdSeq++
+			cmd.Seq = s.cmdSeq
+			s.plc.WriteCmd(cmd)
+		}
+		if e.Gas == nil || e.Note != "" {
+			s.emit([]Event{{Time: s.now, Elapsed: s.Elapsed(), Kind: KindScenario, Msg: e.Describe()}})
+		}
+	}
+	return nil
+}
+
+func (s *Sim) emit(evs []Event) {
+	if s.onEvent == nil {
+		return
+	}
+	for _, e := range evs {
+		s.onEvent(e)
+	}
+}
+
+// RunFor runs d of sim time as fast as possible.
+func (s *Sim) RunFor(d time.Duration) error {
+	for end := s.now.Add(d); s.now.Before(end); {
+		if err := s.Step(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Run runs until ctx ends or d of sim time has passed (d ≤ 0 = forever),
+// paced at speed × real time. speed ≤ 0 runs flat out.
+func (s *Sim) Run(ctx context.Context, speed float64, d time.Duration) error {
+	end := time.Time{}
+	if d > 0 {
+		end = s.now.Add(d)
+	}
+	done := func() bool { return !end.IsZero() && !s.now.Before(end) }
+	if speed <= 0 {
+		for !done() {
+			if err := ctx.Err(); err != nil {
+				return nil
+			}
+			if err := s.Step(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	const tick = 20 * time.Millisecond
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	realStart, simStart := time.Now(), s.now
+	for !done() {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+		target := simStart.Add(time.Duration(float64(time.Since(realStart)) * speed))
+		for s.now.Before(target) && !done() {
+			if err := s.Step(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

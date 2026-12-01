@@ -48,17 +48,18 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 ## Commands (fill in as they exist)
 
 ```
-make test         # go test ./... (loads every example config)
-make check        # gofmt check + go vet + tests
+make sim                         # tbs-sim on configs/2x20.yaml (CONFIG=…, SPEED=…)
+make scenario S=tube-blockage SPEED=600   # SPEED=0 = flat out
+make test                        # go test ./... (configs load, scenarios play)
+make check                       # gofmt check + go vet + tests
+go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -v, -status, …)
 ```
 
 Planned:
 
 ```
-make sim          # run tbs-sim with configs/2x20.yaml
 make server       # run tbs-server
 make web          # vite dev server
-make scenario S=slow-heating SPEED=120
 ```
 
 ## Where things are
@@ -66,6 +67,11 @@ make scenario S=slow-heating SPEED=120
 - `internal/contract`: tag contract v0 (UDT types, enum values, parameter block, limits, checksum). Changing it means changing the PLC side too; keep PLAN.md §6 in step.
 - `internal/config`: site config schema, strict loading, validation, contract numbering, parameter block build.
 - `internal/calc`: safety-relevant calcs; constants only in `constants.go`.
+- `internal/sim/plc`: the sim PLC program. It sees only `Hardware`, the IO image and its tags, never app-only config.
+- `internal/sim/process`: the simulated plant. Its model constants (`model.go`) shape the sim only and are not domain values.
+- `internal/sim/simio`: the IO image between PLC and plant. Real-device drivers will be `simio.Source`s that run after the plant.
+- `internal/sim/scenario`, `scenarios/`: YAML scenarios. Event times are plant time from the start.
+- `internal/sim`: the runner (clock, pacing, scenario events), plus the watcher that turns tag changes into log events. Scenario tests live here.
 
 ## When unsure
 
