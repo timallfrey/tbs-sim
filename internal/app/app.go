@@ -119,9 +119,13 @@ func (s *Service) Run(ctx context.Context) error {
 		go func() { defer wg.Done(); f(ctx) }()
 	}
 	start(func(ctx context.Context) { s.plc.Run(ctx) })
-	start(s.writer.run)
 	start(s.heartbeatLoop)
 	start(s.publishLoop)
+
+	// The writer stops last, so the final events reach the historian.
+	wctx, stopWriter := context.WithCancel(context.WithoutCancel(ctx))
+	writerDone := make(chan struct{})
+	go func() { defer close(writerDone); s.writer.run(wctx) }()
 
 	s.appEvent(ctx, "app", historian.SeverityInfo, "app started", map[string]any{
 		"config_version": s.params.ConfigVersion, "site": s.cfg.Site.Name,
@@ -131,8 +135,10 @@ func (s *Service) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			s.appEvent(context.WithoutCancel(ctx), "app", historian.SeverityInfo, "app stopped", nil)
 			wg.Wait()
+			s.appEvent(context.WithoutCancel(ctx), "app", historian.SeverityInfo, "app stopped", nil)
+			stopWriter()
+			<-writerDone
 			return nil
 		case u := <-s.plc.Updates():
 			s.onUpdate(ctx, u)

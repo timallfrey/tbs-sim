@@ -115,7 +115,13 @@ func TestAutoPushAndRecording(t *testing.T) {
 	b := newBench(t, true, true) // PLC starts on safe defaults
 	sub := b.hub.Subscribe(4096)
 
-	b.waitFor("config in sync", 5*time.Second, func() bool { return b.app.State().Config.InSync })
+	// In sync is confirmed by the PLC's next update, which can land just
+	// before the push records its own result: wait for both.
+	b.waitFor("config pushed and in sync", 5*time.Second, func() bool {
+		cs := b.app.State().Config
+		cmds := b.store.Commands()
+		return cs.InSync && cs.LastPushResult != "" && len(cmds) == 1 && (cmds[0].Result != "" || cmds[0].Error != "")
+	})
 	st := b.app.State()
 	if st.Config.PLCVersion != 1 || st.Config.RunningDefaults || st.Config.LastPushResult != "OK" {
 		t.Errorf("config state %+v", st.Config)
@@ -188,6 +194,28 @@ func TestCommsLossAndHeartbeatStall(t *testing.T) {
 	b.waitFor("reconnected", 5*time.Second, func() bool { return b.app.State().PLC.CommsOK })
 	if !b.hasEvent("comms", "connection to PLC lost") {
 		t.Error("no connection lost event")
+	}
+}
+
+func TestStopRecordsFinalEvent(t *testing.T) {
+	cfg, err := config.Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := historian.NewMemory()
+	a, err := New(Options{Config: cfg, PLC: plcclient.NewSim("ws://127.0.0.1:1/none", quiet), Store: store, Hub: live.NewHub(), Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { done <- a.Run(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	es, _ := store.Events(context.Background(), historian.EventQuery{Kind: "app"})
+	if len(es) != 2 || es[0].Message != "app stopped" {
+		t.Errorf("app events %+v, want started then stopped", es)
 	}
 }
 
