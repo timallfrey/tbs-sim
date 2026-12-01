@@ -505,7 +505,13 @@ Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quick
   - knock-on alarms suppressed while those states are active.
 
 ### Maintenance HMI
-- **P&ID-style view** per bank: valves, pumps, flows, vacuum, analysers, cal gas solenoids, bag port, all live.
+- **System Maintenance mimic:** a live SCADA-style process schematic of each bank's analyser-room plant. Technicians use it to:
+  - see the path the gas is currently taking;
+  - find faults;
+  - operate valves and pumps in maintenance mode;
+  - run bag in/out and manual calibration.
+
+  Full spec below.
 - **Manual mode:** take over a bank, operate devices through the command handshake, auto-return countdown visible, reason required, all logged.
 - **Guided procedures** (built on the Airstream calibration state machine):
   - analyser zero/span (per analyser);
@@ -516,6 +522,118 @@ Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quick
   - tube blow-back (if applicable; TBD).
 - **Tube health:** purge flow and vacuum history per tube, fault counts.
 - **Audit log:** who did what, when, why, with old and new values.
+
+#### System Maintenance mimic (spec)
+
+**Clean-room:** a screenshot of the incumbent product's maintenance screen was reviewed **for process content only**. Do not reuse its artwork, layout geometry or wording. Our design should be original and clearly more modern and readable; that is a selling point.
+
+**Plant to represent (per bank; all of it is data, nothing is hard-coded):**
+1. **Sample point manifold:**
+   - numbered tube points (configurable, up to ~80 per site);
+   - each point has a 3-way solenoid that routes its tube to the **sample header** or a **purge header**;
+   - **purge pumps serve groups of points** (e.g. 21–30 and 31–40), each with a vacuum reading.
+2. **Sample line:**
+   - a header/bag-in select valve (**Gas Bag In** port);
+   - a vacuum sensor;
+   - a **crossover valve** to the other system/bank;
+   - the bank's **sample pump**.
+3. **Gas select:**
+   - a sample inlet valve;
+   - **zero gas**;
+   - **span gases** (CO, CO2, CH4), each on its own solenoid;
+   - **reference/span air** (analyser-room air and pump-room air) for O2.
+4. **Conditioning:**
+   - a controller bypass line;
+   - a bag-out select valve (**Gas Bag Out** port);
+   - a **gas cooler** with **condensate pumps** and **drains**;
+   - a **mass flow meter**, a **rotameter** and the **analyser bypass valve**.
+5. **GC select valve:** to the GC, or on to the analysers.
+6. **Analyser rack** with live CO/CO2/CH4/O2.
+7. **Environment:** analyser-room and electrical-room temperatures.
+8. **Page actions:** readings graph, export readings, cal gas cylinder concentrations.
+
+**Symbols and visual language:**
+- Original SVG symbols, loosely ISA-5.1:
+  - 2-way and 3-way solenoids (a 3-way shows which port pair is connected);
+  - pumps;
+  - pressure, vacuum, flow and temperature readouts;
+  - cylinder, cooler, condensate pump, drain, bag port, GC, analyser rack;
+  - pipes, junctions and off-sheet connectors.
+- **ISA-101 high-performance style:**
+  - a neutral background and muted equipment, with colour reserved for abnormal and attention states;
+  - energised versus de-energised differs by shape or fill, not only colour.
+- **Live flow-path highlighting (the key fault-finding aid):**
+  - It runs from the PLC-reported valve and pump states over the layout graph. Each symbol defines its port connectivity per state: a 2-way valve connects when open; a 3-way connects common↔A when energised and common↔B otherwise; a pump passes flow one way while running according to feedback.
+  - It traces from active sources (tube, zero, span cylinder, bag in, room air) to sinks (analysers, GC, bag out, purge, vent) and highlights the result, coloured by source kind.
+  - With stale data nothing is highlighted.
+  - It's a pure function, unit-tested.
+- **Every element shows:**
+  - the PLC-reported actual state;
+  - the requested state while it differs (pending or mismatch);
+  - fault;
+  - **inhibited** (component maintenance);
+  - **stale or bad quality** on comms loss or bad tag quality. A stale value must never look live.
+- **Readouts are coloured by the alarm owner:** the PLC's alarm state for equipment instruments; the app alarm engine (M4) for gas values. The UI never evaluates thresholds itself.
+- **Usability:** pan and zoom; readable on a control-room monitor and usable on a laptop.
+
+**Maintenance mode and control:**
+- **Entering:** the mimic is view-only until a user with the **operate** permission requests maintenance mode. The PLC confirms it and holds sequencing.
+- **Banner:** a persistent banner shows who, since when, and the PLC auto-return countdown.
+- **Operating devices:** click a valve or pump to get a popover (open/close, port A/B, start/stop).
+  - Each action is a PLC request through `TBS_Cmd`.
+  - It shows *pending* until the PLC acks **and** the reported state matches.
+  - An ack timeout is an error; a refusal (e.g. an interlock) shows the PLC's reason.
+  - **No optimistic UI.**
+- **Guided workflows:**
+  - **Bag In / Bag Out:** route, purge, read or fill, driven by PLC requests and PLC status.
+  - **Manual calibration:** pick zero, CO span, CO2 span, CH4 span or O2 span/air. The PLC routes it. Show the stabilising readings against the cylinder's expected concentration, then accept or abort.
+  - **Component maintenance:** inhibit an analyser or pump, with a distinct inhibited style.
+- **Leaving** maintenance mode needs confirmation and returns the bank to Auto.
+- **Audit:** every request is recorded: user, time, element, from → to, and the PLC result (accepted, refused with reason, or timed out).
+- **Permissions:** view, operate (maintenance) and configure-layout are separate. This brings minimal local users and roles forward into M5.
+
+**Live data:** one subscription per page, sending only changes. The live feed moves from full state snapshots to changed sections, to suit slow site links. Comms loss is shown page-wide at once and on every element.
+
+**Layout as data (two layers):**
+- **Plant hardware, in the site config (PLC side):** each device and instrument has an ID, kind, bank, purge-pump point group, and **role**:
+  - valves: point select, sample inlet, zero, span (with gas), reference air, bag in, bag out, GC select, crossover, analyser bypass;
+  - pumps and equipment: sample, purge and condensate pumps, the cooler;
+  - instruments: vacuum, flow, temperature.
+
+  The sim PLC builds its device table from this and sequences by **role**, never by name.
+- **Mimic layout, a separate HMI-only versioned file per bank:**
+  - nodes: `{id, symbol, x, y, rotation, label, bind}`, where `bind` is a config ID; the server resolves it to state, request, fault, inhibit and value tags;
+  - pipes: `{from: node.port, to: node.port, via}`;
+  - **generators:** the manifold expands from `{points, purge_groups, spacing}` rather than being drawn by hand.
+
+  Ship a layout of the reference plant that runs against the sim.
+- **Phase 2 (design the model for it now, build later):** a visual editor with palette, drag, snap to grid, port connection, and binding from a picker over config IDs. It writes the same file.
+
+**Tag contract additions (draft):**
+- **`TBS_Device`:** gains `Inhibited` and a role; new kinds are appended.
+- **New `TBS_Analog[32]`:** kind, value, quality word, and alarm state (PLC-evaluated, equipment instruments only).
+- **Bank:** gains `MaintUser` and `MaintSinceUs`, taken from `Cmd.User`.
+- **Commands:**
+  - `SetInhibit` and `RouteBagIn` are new;
+  - `RouteToBagPort` becomes bag out;
+  - `RouteToGC` is implemented;
+  - `StartCalRoute`/`EndCalRoute` are implemented, with the argument covering zero, CO, CO2 and CH4 span, and O2 span/air.
+- **Sim interlocks with reason codes:**
+  - one cal gas at a time;
+  - no cal gas while a tube is selected;
+  - no sample pump without an open route;
+  - nothing while the bank is tripped.
+
+**Sim plant additions:** route cylinders, bag in/out, the GC, reference air and condensate, so every highlighted route changes what the analysers actually read.
+
+**Verification (against the sim, in a real browser):**
+- Every source routes and highlights correctly: each tube, zero, each span, bag in, room air, and the GC route.
+- Requests go pending → confirmed; a refusal shows its reason; a timeout shows an error; no symbol changes before the PLC reports it.
+- Stopping comms makes the whole page and every value visibly stale, and it recovers without a reload.
+- Pump fault, analyser fault and inhibited states each render distinctly.
+- An audit entry exists for every outcome.
+- A view-only user can't open control popovers.
+- Screenshots of each state, with each behaviour checked before and after the change.
 
 ### Bag sampling and lab results
 1. Operator picks a point and a bank and requests a bag sample.
@@ -692,7 +810,9 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Staleness thresholds in the HMI (due at 1.25 × revisit + 60 s, stale at 2 × + 60 s), and zone names and colours. Walk them through with operators.
 - [ ] Should the Coward diagram also show CO and H2 contributions, or stay CH4–air with combined combustibles on Ellicott only (M6)?
 - [ ] Should the sequencer skip tubes with a latched fault, or keep sampling them as it does now (readings marked invalid)?
-- [ ] Purge pump arrangement: the sim assumes one purge pump per bank. Is it per bank, shared, or per manifold section?
+- [x] Purge pump arrangement: **purge pumps serve groups of points** (e.g. 21–30 and 31–40), per the maintenance-screen review. The sim still has one per bank, and M5 fixes that via plant hardware config.
+- [ ] Mimic valve and device naming (V51–V60, V102 on the reviewed screen): do these come from Norditech's own build drawings? If so, use them in the example layout; if not, use our own scheme and leave real names to site config.
+- [ ] Inhibit policy: may an analyser be inhibited while its bank stays in Auto (running degraded on the other analyser), or only in maintenance mode? Same question for pumps.
 - [ ] Restart sequence (§7.3): confirm the "pump on" in §7.1 means the purge pumps, with the sample pump started only for analyser stabilisation.
 - [ ] Behaviour on pump inhibit and return from manual (§7.3): hold and re-flush, and a restart purge only if purge stopped. Is that right?
 - [ ] PLC safe defaults (`sim/plc/defaults.go`) and the app heartbeat timeout (15 s).
@@ -724,7 +844,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 | M2 | tbs-server core | `plcclient.Sim` connects; readings in TimescaleDB; WebSocket live feed; config push + version check |
 | M3 | Operator HMI v1 | Overview, point list and drawers, map (SVG), Coward triangle with trails, reading/gas age |
 | M4 | Alarms + state handling | Alarm engine; room trip, pump inhibit, UPS and comms-lost states with suppression; scenarios 7–11 |
-| M5 | Maintenance HMI | P&ID view, manual mode via the command handshake, auto-return, audit log, cal route helper |
+| M5 | Maintenance HMI | System Maintenance mimic (layout-as-data, flow-path highlighting, stale/pending/inhibited states); maintenance mode with pending→confirmed device control, bag in/out and manual cal workflows; users and roles (view/operate/configure); audit log; sim plant and contract additions |
 | M6 | Bag sampling + lab results | Bag workflow with QR label, result import, Ellicott with H2, analyser cross-check |
 | M7 | Real devices | S715 over Modbus and Balluff over REST bound to tags on the bench |
 | M8 | Feedback round | Put it in front of ex-Simtars staff and techs; build the QoL backlog |
