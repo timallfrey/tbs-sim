@@ -1,0 +1,351 @@
+# Example site config: two banks of 20 points.
+#
+# Bench/demo data. Analyser ranges, range switch points, timings and fault
+# thresholds are placeholders, not recommended values.
+# VERIFY: real values from the domain team (PLAN.md §12).
+
+version: 1
+site:
+  name: "Bench Mine (2x20)"
+  cabinets:
+    - id: CAB1
+      name: "Control Cabinet 1"
+    - id: CAB2
+      name: "Control Cabinet 2"
+  banks:
+    - id: A
+      name: "Bank A"
+      cabinet: CAB1
+      manifold_ports: 20
+      analysers:
+        - id: A-LO
+          model: S715
+          range: low
+          gases:
+            CO:  {min: 0, max: 1000, unit: ppm}
+            CO2: {min: 0, max: 2,    unit: "%"}
+            CH4: {min: 0, max: 5,    unit: "%"}
+            O2:  {min: 0, max: 25,   unit: "%"}
+        - id: A-HI
+          model: S715
+          range: high
+          gases:
+            CO:  {min: 0, max: 10000, unit: ppm}
+            CO2: {min: 0, max: 20,    unit: "%"}
+            CH4: {min: 0, max: 100,   unit: "%"}
+            O2:  {min: 0, max: 25,    unit: "%"}
+      range_switch:
+        CO:  {to_high: 900, to_low: 800}
+        CO2: {to_high: 1.8, to_low: 1.6}
+        CH4: {to_high: 4.5, to_low: 4.0}
+        O2:  {use: low}               # identical ranges; no switching
+      timing:
+        flush_s: 60
+        stabilise_s: 20
+        read_window_s: 10
+        restart_stabilise_s: 300
+        manual_timeout_s: 1800        # PLAN.md §7.1 default: 30 min
+      faults:
+        sample_flow_min_lpm: 1.0
+        sample_flow_delay_s: 15
+        tube:
+          purge_flow_min_lpm: 0.5
+          purge_flow_max_lpm: 5.0
+          purge_vacuum_min_kpa: 5
+          purge_vacuum_max_kpa: 80
+          delay_s: 120
+    - id: B
+      name: "Bank B"
+      cabinet: CAB2
+      manifold_ports: 20
+      analysers:
+        - id: B-LO
+          model: S715
+          range: low
+          gases:
+            CO:  {min: 0, max: 1000, unit: ppm}
+            CO2: {min: 0, max: 2,    unit: "%"}
+            CH4: {min: 0, max: 5,    unit: "%"}
+            O2:  {min: 0, max: 25,   unit: "%"}
+        - id: B-HI
+          model: S715
+          range: high
+          gases:
+            CO:  {min: 0, max: 10000, unit: ppm}
+            CO2: {min: 0, max: 20,    unit: "%"}
+            CH4: {min: 0, max: 100,   unit: "%"}
+            O2:  {min: 0, max: 25,    unit: "%"}
+      range_switch:
+        CO:  {to_high: 900, to_low: 800}
+        CO2: {to_high: 1.8, to_low: 1.6}
+        CH4: {to_high: 4.5, to_low: 4.0}
+        O2:  {use: low}               # identical ranges; no switching
+      sequence: [P21, P23, P25, P27, P29, P31, P33, P35, P37, P39, P22, P24, P26, P28, P30, P32, P34, P36, P38, P40]
+      timing:
+        flush_s: 60
+        stabilise_s: 20
+        read_window_s: 10
+        restart_stabilise_s: 300
+        manual_timeout_s: 1800        # PLAN.md §7.1 default: 30 min
+      faults:
+        sample_flow_min_lpm: 1.0
+        sample_flow_delay_s: 15
+        tube:
+          purge_flow_min_lpm: 0.5
+          purge_flow_max_lpm: 5.0
+          purge_vacuum_min_kpa: 5
+          purge_vacuum_max_kpa: 80
+          delay_s: 120
+  points:
+    - id: P01
+      name: "Main Intake"
+      bank: A
+      manifold_port: 1
+      tube: {length_m: 300, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 100, y: 200}
+    - id: P02
+      name: "Main Return"
+      bank: A
+      manifold_port: 2
+      tube: {length_m: 697, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 550, y: 200}
+    - id: P03
+      name: "MG 101 Return"
+      bank: A
+      manifold_port: 3
+      tube: {length_m: 1094, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1000, y: 200}
+    - id: P04
+      name: "TG 101 Intake"
+      bank: A
+      manifold_port: 4
+      tube: {length_m: 1491, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1450, y: 200}
+    - id: P05
+      name: "101 Goaf Seal 1"
+      bank: A
+      manifold_port: 5
+      tube: {length_m: 1888, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1900, y: 200}
+      priority: 4
+    - id: P06
+      name: "101 Goaf Seal 2"
+      bank: A
+      manifold_port: 6
+      tube: {length_m: 2285, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2350, y: 200}
+    - id: P07
+      name: "MG 102 Return"
+      bank: A
+      manifold_port: 7
+      tube: {length_m: 2682, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2800, y: 200}
+    - id: P08
+      name: "TG 102 Intake"
+      bank: A
+      manifold_port: 8
+      tube: {length_m: 3079, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 3250, y: 200}
+    - id: P09
+      name: "102 Goaf Seal"
+      bank: A
+      manifold_port: 9
+      tube: {length_m: 3476, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 100, y: 580}
+    - id: P10
+      name: "Panel 1 Bleeder"
+      bank: A
+      manifold_port: 10
+      tube: {length_m: 3873, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 550, y: 580}
+    - id: P11
+      name: "Belt Road Drive"
+      bank: A
+      manifold_port: 11
+      tube: {length_m: 4270, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1000, y: 580}
+    - id: P12
+      name: "Belt Road Tail"
+      bank: A
+      manifold_port: 12
+      tube: {length_m: 4667, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1450, y: 580}
+    - id: P13
+      name: "Workshop"
+      bank: A
+      manifold_port: 13
+      tube: {length_m: 5064, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1900, y: 580}
+    - id: P14
+      name: "Fuel Bay"
+      bank: A
+      manifold_port: 14
+      tube: {length_m: 5461, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2350, y: 580}
+    - id: P15
+      name: "Crib Room"
+      bank: A
+      manifold_port: 15
+      tube: {length_m: 358, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2800, y: 580}
+    - id: P16
+      name: "Upcast Shaft"
+      bank: A
+      manifold_port: 16
+      tube: {length_m: 755, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 3250, y: 580}
+    - id: P17
+      name: "Downcast Shaft"
+      bank: A
+      manifold_port: 17
+      tube: {length_m: 1152, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 100, y: 960}
+    - id: P18
+      name: "Fan Drift"
+      bank: A
+      manifold_port: 18
+      tube: {length_m: 1549, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 550, y: 960}
+    - id: P19
+      name: "North Mains Return"
+      bank: A
+      manifold_port: 19
+      tube: {length_m: 1946, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1000, y: 960}
+    - id: P20
+      name: "South Mains Return"
+      bank: A
+      manifold_port: 20
+      tube: {length_m: 2343, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1450, y: 960}
+    - id: P21
+      name: "West Mains Intake"
+      bank: B
+      manifold_port: 1
+      tube: {length_m: 2740, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1900, y: 960}
+    - id: P22
+      name: "East Mains Intake"
+      bank: B
+      manifold_port: 2
+      tube: {length_m: 3137, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2350, y: 960}
+    - id: P23
+      name: "Seal 4A"
+      bank: B
+      manifold_port: 3
+      tube: {length_m: 3534, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2800, y: 960}
+    - id: P24
+      name: "Seal 4B"
+      bank: B
+      manifold_port: 4
+      tube: {length_m: 3931, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 3250, y: 960}
+    - id: P25
+      name: "Seal 5"
+      bank: B
+      manifold_port: 5
+      tube: {length_m: 4328, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 100, y: 1340}
+    - id: P26
+      name: "Old Workings Seal"
+      bank: B
+      manifold_port: 6
+      tube: {length_m: 4725, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 550, y: 1340}
+      tube_faults: {purge_vacuum_max_kpa: 90}
+    - id: P27
+      name: "Dev Heading 1"
+      bank: B
+      manifold_port: 7
+      tube: {length_m: 5122, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1000, y: 1340}
+    - id: P28
+      name: "Dev Heading 2"
+      bank: B
+      manifold_port: 8
+      tube: {length_m: 5519, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1450, y: 1340}
+    - id: P29
+      name: "Dev Heading 3"
+      bank: B
+      manifold_port: 9
+      tube: {length_m: 416, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1900, y: 1340}
+    - id: P30
+      name: "Longwall Face Return"
+      bank: B
+      manifold_port: 10
+      tube: {length_m: 813, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2350, y: 1340}
+    - id: P31
+      name: "Longwall TG Corner"
+      bank: B
+      manifold_port: 11
+      tube: {length_m: 1210, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2800, y: 1340}
+      priority: 4
+    - id: P32
+      name: "Longwall MG Corner"
+      bank: B
+      manifold_port: 12
+      tube: {length_m: 1607, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 3250, y: 1340}
+    - id: P33
+      name: "Pump Station"
+      bank: B
+      manifold_port: 13
+      tube: {length_m: 2004, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 100, y: 1720}
+    - id: P34
+      name: "Substation 3"
+      bank: B
+      manifold_port: 14
+      tube: {length_m: 2401, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 550, y: 1720}
+    - id: P35
+      name: "Substation 4"
+      bank: B
+      manifold_port: 15
+      tube: {length_m: 2798, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1000, y: 1720}
+    - id: P36
+      name: "Drift Bottom"
+      bank: B
+      manifold_port: 16
+      tube: {length_m: 3195, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1450, y: 1720}
+    - id: P37
+      name: "Panel 2 Bleeder"
+      bank: B
+      manifold_port: 17
+      tube: {length_m: 3592, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 1900, y: 1720}
+    - id: P38
+      name: "Panel 3 Return"
+      bank: B
+      manifold_port: 18
+      tube: {length_m: 3989, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2350, y: 1720}
+    - id: P39
+      name: "Sump Area"
+      bank: B
+      manifold_port: 19
+      tube: {length_m: 4386, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 2800, y: 1720}
+    - id: P40
+      name: "Spare Seal Monitor"
+      bank: B
+      manifold_port: 20
+      tube: {length_m: 4783, bore_mm: 6.35, purge_flow_lpm: 2.0}
+      map: {x: 3250, y: 1720}
+      enabled: false
+  interface_consumers:
+    - id: SITE1
+      name: "Site PLC 1"
+      kind: stub
+    - id: SITE2
+      name: "Site PLC 2"
+      kind: stub
+  gc_pod: null

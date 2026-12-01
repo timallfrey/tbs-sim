@@ -134,6 +134,7 @@ Rules for parameters:
 Everything topological is configuration. Nothing is hard-coded to 2×20.
 
 ```yaml
+version: 1                    # master config version, pushed to the PLC as ConfigVersion
 site:
   name: "Bench Mine"
   cabinets:
@@ -142,7 +143,8 @@ site:
   banks:                      # 1..4
     - id: A
       cabinet: CAB1
-      analysers:              # 1..2
+      manifold_ports: 20      # physical ports; total across banks ≤ 40
+      analysers:              # 1..2; one → range: single, two → low + high
         - id: A-LO
           model: S715
           range: low
@@ -155,27 +157,47 @@ site:
           model: S715
           range: high
           gases: { ... }
-      range_switch:           # per gas, only when a bank has 2 analysers
+      range_switch:           # required for every gas both analysers measure
         CO:  {to_high: 900, to_low: 800}
         CH4: {to_high: 4.5, to_low: 4.0}
+        O2:  {use: low}       # fixed choice where switching is meaningless
+      sequence: [P01, P03, P02]   # optional; default is manifold port order
+      timing:                 # → PLC parameters
+        flush_s: 60
+        stabilise_s: 20
+        read_window_s: 10
+        restart_stabilise_s: 300
+        manual_timeout_s: 1800
+      faults:                 # → PLC parameters
+        sample_flow_min_lpm: 1.0
+        sample_flow_delay_s: 15
+        tube:                 # defaults for every tube in the bank
+          purge_flow_min_lpm: 0.5
+          purge_flow_max_lpm: 5.0
+          purge_vacuum_min_kpa: 5
+          purge_vacuum_max_kpa: 80
+          delay_s: 120
   points:                     # max 40 total
     - id: P01
       name: "MG 101 Return"
       bank: A
       manifold_port: 1
-      tube: {length_m: 4200, bore_mm: 6.35}
+      tube: {length_m: 4200, bore_mm: 6.35, purge_flow_lpm: 2.0}  # bore = internal
+      tube_faults: {purge_vacuum_max_kpa: 90}   # optional per-point override
       map: {x: 1234.5, y: 678.9}
-      enabled: true
-      priority: 1             # 1 = normal; N = sampled every N slots
+      enabled: true           # default true
+      priority: 1             # default 1 = normal; N ≥ 2 = also sampled every N slots
   interface_consumers:        # site PLCs / SCADA
     - id: SITE1
       kind: stub
-  gc_pod: null                # optional module
+  gc_pod: null                # optional module, e.g. {banks: [A]}
 ```
 
-Arrays in the tag contract are sized to the max (e.g. `Bank[4]`, `Analyser[8]`, `Point[40]`) with `Enabled` and assignment fields, as Logix prefers.
+Loading is strict: unknown fields are errors, and validation reports every problem with its path (e.g. `site.points[3].bank: unknown bank "C"`). Examples: `configs/1x40.yaml`, `2x20.yaml`, `4x10.yaml`.
 
-The analyser ranges and switch points above are placeholders. Get the real values from the domain team.
+**Numbering.** Arrays in the tag contract are sized to the max (`Bank[4]`, `Analyser[8]`, `Point[40]`) with `Enabled` and assignment fields, as Logix prefers. Banks and analysers are numbered in config order. Point numbers are by bank then manifold port, each bank taking a block the size of its manifold: in a 2×20 site, bank B port 1 is point 21.
+
+All ranges, switch points, timings and thresholds above are placeholders. Get the real values from the domain team.
 
 ---
 
@@ -183,66 +205,89 @@ The analyser ranges and switch points above are placeholders. Get the real value
 
 This is the central artefact. It's written as Logix-style UDTs so it ports directly. Names are ours (clean-room).
 
+**The Go source of truth is `internal/contract`**: types, enum values, bit assignments, parameter limits and the checksum. The listing below is a summary. Conventions:
+- Units are in member names (`Lpm`, `KPa`, `Ppm`, `Pct`, `S`, `Ms`, `Us`). Vacuum is kPa below atmospheric, as a positive number.
+- Bank, point, analyser and device *numbers* in DINT members are 1-based; 0 = none. Arrays are 0-based (point n is `TBS_Point[n-1]`).
+- `…Us` times are PLC wall-clock µs since the Unix epoch (UTC), as LINT.
+- Enum values are fixed once published: append, never renumber.
+
 ### 6.1 Status (PLC → app)
 
 ```
 TBS_System
   Heartbeat          DINT    // increments every scan cycle (~1 s)
-  ConfigVersion      DINT
-  ConfigChecksum     DINT
+  ClockUs            LINT    // PLC wall clock, for skew checks
+  ConfigVersion      DINT    // of the active parameter block
+  ConfigChecksum     DINT    // checksum of the active parameter block (§6.5)
   RunningDefaults    BOOL
   AppHeartbeatOK     BOOL    // PLC's view of the app heartbeat
   RoomHazPowerOK     BOOL    // from room-system status (or voltage monitor)
   RoomSamplePumpPermit BOOL  // RLY3.3 state
   RoomFanOK          BOOL    // RLY3.2 / fan status
-  RoomAlarm          DINT    // bitfield: VentFail, Flammable, Toxic, O2Deficiency
+  RoomAlarm          DINT    // bits: VentFail, Flammable, Toxic, O2Deficiency
   HazVoltagePresent  BOOL    // independent voltage monitor downstream of K2
-  UPS_OnBattery      BOOL
-  UPS_LowBattery     BOOL
-  UPS_Bypass         BOOL
-  UPS_RuntimeMin     REAL
+  UPSOnBattery       BOOL
+  UPSLowBattery      BOOL
+  UPSBypass          BOOL
+  UPSRuntimeMin      REAL
   LocalAlarm         DINT    // last-resort PLC alarms (if adopted)
 
 TBS_Bank[4]
-  Enabled            BOOL
-  State              DINT    // see §7.1
+  Enabled            BOOL    // fitted
+  State              DINT    // BankState, see §7.1
   Mode               DINT    // 0 Auto, 1 Manual, 2 Maintenance, 3 Stopped
+  Step               DINT    // per-point cycle: 0 None, 1 Select, 2 Flush, 3 Stabilise, 4 Read
   CurrentPoint       DINT    // 0 = none
   NextPoints         DINT[3]
   StepTimerMs        DINT
   SamplePumpRun      BOOL
   SamplePumpFb       BOOL
-  SampleFlow         REAL    // L/min
-  SampleVacuum       REAL    // kPa
+  SampleFlowLpm      REAL
+  SampleVacuumKPa    REAL
   ReadingValid       BOOL    // within read window and stable
-  FaultWord          DINT
+  FaultWord          DINT    // bits: PumpNoFb, SampleFlowLow, ValveNoFb, Analyser, NoAnalyser
   CycleCount         DINT
-  ManualTimeoutS     DINT    // remaining before auto-return
+  ManualRemainingS   DINT    // remaining before auto-return
+  Result             TBS_Reading
+
+TBS_Reading                  // latched result of the last completed read window
+  Seq                DINT    // increments per read window; the app records on change
+  Point              DINT
+  TimeUs             LINT    // end of read window = analysis time
+  Valid              BOOL    // false if invalidated (trip, inhibit, flow fault)
+  Avg                TBS_Gases[2]  // per bank analyser slot
+  AnalyserOK         BOOL[2]
+
+TBS_Gases
+  COPpm, CO2Pct, CH4Pct, O2Pct   REAL
 
 TBS_Analyser[8]
   Enabled            BOOL
   Bank               DINT
+  Slot               DINT    // 1 or 2 within the bank; indexes Reading.Avg
   CommsOK            BOOL
   StatusWord         DINT    // analyser status / maintenance / fault bits
   InCal              BOOL
-  CO                 REAL    // ppm
-  CO2                REAL    // %
-  CH4                REAL    // %
-  O2                 REAL    // %
+  Live               TBS_Gases   // scaled live values
 
 TBS_Point[40]
   Enabled            BOOL
   Bank               DINT
-  PurgeFlow          REAL
-  PurgeVacuum        REAL
+  PurgeFlowLpm       REAL
+  PurgeVacuumKPa     REAL
   TubeFault          BOOL    // latched
-  TubeFaultCode      DINT    // blocked / leak / low flow
-  LastSampledTs      LINT    // PLC timestamp of last valid reading
+  TubeFaultCode      DINT    // 0 None, 1 Blocked, 2 Leak, 3 LowFlow
+  LastSampledUs      LINT    // PLC time of last valid reading
   Selected           BOOL
 
-TBS_Valve[n] / TBS_Pump[n]      // generic devices for the P&ID view
-  Cmd, Fb, Fault, ManualOverride
+TBS_Device[80]               // generic valves and pumps for the P&ID view
+  Kind               DINT    // 0 not fitted, PointValve, BagValve, GCValve, CalZero,
+                             // CalSpan, SamplePump, PurgePump
+  Bank, Point        DINT
+  Cmd, Fb, HasFb, Fault, ManualOverride   BOOL
 ```
+
+`TBS_Reading` exists so the app never has to catch live values at the right moment. When `Seq` changes, it records the latched averages from both analysers, with `TimeUs` as the analysis time.
 
 ### 6.2 Commands (app → PLC)
 
@@ -260,9 +305,12 @@ TBS_Cmd
 
 TBS_CmdAck
   Seq                DINT    // PLC echoes the Seq it processed
-  Result             DINT    // 0 OK, 1 Rejected-permissive, 2 Rejected-range, 3 Rejected-mode, ...
+  Result             DINT    // 0 OK, 1 RejectedPermissive, 2 RejectedRange, 3 RejectedMode,
+                             // 4 RejectedCode, 5 RejectedTarget, 6 RejectedParams
   Reason             DINT
 ```
+
+The app fills every field, then increments `Seq` last. `Device` is a device number (`TBS_Device[Device-1]`); `SetDevice` takes `Arg` 1 = on/open, 0 = off/closed.
 
 Command codes (initial):
 - `SetMode`: Auto / Manual / Maintenance, per bank.
@@ -284,9 +332,34 @@ In the PoC, `tbs-sim` exposes the tag contract over a **simple JSON-over-WebSock
 
 `tbs-server` talks to it through a `plcclient.Client` interface:
 - **PoC:** the `sim` implementation.
-- **Later:** `opcua` (preferred for production, if the target Logix controller and firmware has an OPC UA server), or `logix` (CIP tag access via libplctag or gologix). The latter has an ODVA licensing question; see §10.
+- **Later:** `opcua` (preferred for production, if the target Logix controller and firmware has an OPC UA server), or `logix` (CIP tag access via libplctag or gologix). The latter has an ODVA licensing question; see §11.
 
 Nothing above `plcclient` may know which implementation is in use.
+
+### 6.5 Parameter block
+
+```
+TBS_Params                    // TBS_ParamStage (app → PLC), TBS_ParamActive (PLC → app)
+  ConfigVersion      DINT
+  Bank               TBS_BankParams[4]
+  Point              TBS_PointParams[40]
+
+TBS_BankParams
+  FlushS, StabiliseS, ReadWindowS, RestartPurgeS, RestartStabiliseS, ManualTimeoutS   DINT
+  SampleFlowMinLpm   REAL
+  SampleFlowDelayS   DINT
+
+TBS_PointParams
+  Enabled            BOOL
+  SeqOrder           DINT    // 1..n within the bank; every fitted point has one
+  Priority           DINT    // 1 = normal; N ≥ 2 = also sampled every N slots
+  PurgeFlowMinLpm, PurgeFlowMaxLpm, PurgeVacMinKPa, PurgeVacMaxKPa   REAL
+  TubeFaultDelayS    DINT
+```
+
+- **Write path:** the app writes `TBS_ParamStage`, which is inert, then sends `WriteParams`. The PLC validates the whole block. If it passes, the PLC copies it to `TBS_ParamActive` and it takes effect at the next point change. If not, the result is `RejectedParams`.
+- **Validation** (`contract.Params.Validate`, run by both sides): each value against its write-guard limit, min ≤ max for the flow and vacuum bands, each fitted bank's `SeqOrder` a permutation of 1..n, and no unfitted point enabled.
+- **Checksum:** CRC-32 (IEEE, as in zlib) over the block encoded as 32-bit little-endian words. BOOL → 0/1, DINT → its bits, REAL → its IEEE 754 bits. Order: `Bank[0..3]` then `Point[0..39]`, members in declaration order. `ConfigVersion` is excluded, so the checksum describes content only. The Logix implementation must reproduce this exactly; golden values are pinned in `internal/contract` tests.
 
 ---
 
@@ -501,7 +574,12 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 
 **Process and devices**
 - [ ] Real analyser ranges and switch-over points per gas.
-- [ ] Dwell / flush / stabilisation timings in use today.
+- [ ] Dwell / flush / stabilisation timings in use today. Also restart stabilisation time, sample flow and tube purge flow/vacuum fault bands, fault delays. (Example configs use placeholders.)
+- [ ] Restart purge margin: currently 1.25 × the longest enabled tube's transit (`calc.RestartPurgeMargin`). Factor, fixed time, or both?
+- [ ] Tube transit: currently plug flow at nominal purge flow, with no correction for gas expansion under vacuum. Is a correction needed, and where is purge flow measured?
+- [ ] Tube bore: internal diameters of the tube bundles we use (examples use 6.35 mm).
+- [ ] PLC parameter write-guard bounds (`contract.Limit…`), e.g. flush 1–3600 s, restart purge ≤ 6 h.
+- [ ] Priority semantics: is "N ≥ 2 = also sampled every N slots" how sites want priority points to work?
 - [ ] Is tube blow-back a thing on our systems?
 - [ ] S715 Modbus signal list; RS232 vs RS485 on our units; Ethernet converter fitted?
 - [ ] Balluff bench unit firmware version and REST write support.

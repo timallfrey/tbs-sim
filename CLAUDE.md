@@ -48,12 +48,24 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 ## Commands (fill in as they exist)
 
 ```
+make test         # go test ./... (loads every example config)
+make check        # gofmt check + go vet + tests
+```
+
+Planned:
+
+```
 make sim          # run tbs-sim with configs/2x20.yaml
 make server       # run tbs-server
 make web          # vite dev server
-make test         # go test ./... + web tests
 make scenario S=slow-heating SPEED=120
 ```
+
+## Where things are
+
+- `internal/contract`: tag contract v0 (UDT types, enum values, parameter block, limits, checksum). Changing it means changing the PLC side too; keep PLAN.md §6 in step.
+- `internal/config`: site config schema, strict loading, validation, contract numbering, parameter block build.
+- `internal/calc`: safety-relevant calcs; constants only in `constants.go`.
 
 ## When unsure
 
