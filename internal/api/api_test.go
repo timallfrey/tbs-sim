@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/timallfrey/tbs-sim/internal/app"
+	"github.com/timallfrey/tbs-sim/internal/auth"
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
@@ -25,8 +27,21 @@ import (
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// setup runs sim → tag server → app → API and returns the API's base URL.
+// bench is sim → tag server → app → API.
+type bench struct {
+	base  string
+	app   *app.Service
+	sim   *sim.Sim
+	store *historian.Memory
+}
+
+// setup runs a bench (public view on) and returns the API's base URL.
 func setup(t *testing.T) (string, *app.Service) {
+	b := newBench(t, true)
+	return b.base, b.app
+}
+
+func newBench(t *testing.T, publicView bool) *bench {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -46,15 +61,21 @@ func setup(t *testing.T) (string, *app.Service) {
 	go s.Run(ctx, 600, 0)
 
 	hub := live.NewHub()
+	store := historian.NewMemory()
+	for _, u := range []struct{ name, roles string }{{"admin", "admin"}, {"op", "operate"}, {"viewer", "view"}} {
+		h, _ := auth.HashPassword("password-" + u.name)
+		rs, _ := auth.ParseRoles(u.roles)
+		store.CreateUser(context.Background(), &historian.User{Username: u.name, DisplayName: strings.ToUpper(u.name[:1]) + u.name[1:], PasswordHash: h, Roles: rs})
+	}
 	a, err := app.New(app.Options{
 		Config: cfg, PLC: plcclient.NewSim("ws"+strings.TrimPrefix(tsrv.URL, "http"), quiet),
-		Store: historian.NewMemory(), Hub: hub, Log: quiet, AutoPush: true, StatePeriod: 50 * time.Millisecond,
+		Store: store, Hub: hub, Log: quiet, AutoPush: true, StatePeriod: 50 * time.Millisecond, CmdTimeout: 500 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	go a.Run(ctx)
-	api := httptest.NewServer(New(a, hub, quiet).Handler())
+	api := httptest.NewServer(New(a, hub, quiet).WithPublicView(publicView).Handler())
 	t.Cleanup(api.Close)
 
 	for end := time.Now().Add(5 * time.Second); !a.State().PLC.CommsOK; time.Sleep(20 * time.Millisecond) {
@@ -62,7 +83,37 @@ func setup(t *testing.T) (string, *app.Service) {
 			t.Fatal("app never got comms")
 		}
 	}
-	return api.URL, a
+	return &bench{base: api.URL, app: a, sim: s, store: store}
+}
+
+// client logs in as user (password "password-<user>") and returns a client
+// carrying the session cookie.
+func client(t *testing.T, base, user string) *http.Client {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	resp, err := c.Post(base+"/api/auth/login", "application/json", strings.NewReader(`{"username":"`+user+`","password":"password-`+user+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login %s: %d", user, resp.StatusCode)
+	}
+	return c
+}
+
+func post(t *testing.T, c *http.Client, url, body string, out any) int {
+	t.Helper()
+	resp, err := c.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		json.NewDecoder(resp.Body).Decode(out)
+	}
+	return resp.StatusCode
 }
 
 func get(t *testing.T, url string, v any) int {
@@ -145,13 +196,14 @@ func TestREST(t *testing.T) {
 		t.Errorf("coward %+v", cw)
 	}
 
-	resp, err := http.Post(base+"/api/config/push", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
+	if code := post(t, http.DefaultClient, base+"/api/config/push", "", nil); code != http.StatusUnauthorized {
+		t.Errorf("anonymous config push: %d, want 401", code)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("config push status %d", resp.StatusCode)
+	if code := post(t, client(t, base, "op"), base+"/api/config/push", "", nil); code != http.StatusForbidden {
+		t.Errorf("operator config push: %d, want 403", code)
+	}
+	if code := post(t, client(t, base, "admin"), base+"/api/config/push", "", nil); code != http.StatusOK {
+		t.Errorf("admin config push: %d", code)
 	}
 }
 
@@ -207,5 +259,98 @@ func TestHubCutsOffSlowSubscribers(t *testing.T) {
 	}
 	if n != 2 || h.Subscribers() != 0 {
 		t.Errorf("slow subscriber got %d then stayed subscribed: %d", n, h.Subscribers())
+	}
+}
+
+func TestAuthAndRoles(t *testing.T) {
+	b := newBench(t, false) // no public view
+	if code := get(t, b.base+"/api/state", nil); code != http.StatusUnauthorized {
+		t.Errorf("anonymous state without public view: %d", code)
+	}
+	var me struct {
+		User *historian.User `json:"user"`
+	}
+	c := client(t, b.base, "viewer")
+	resp, _ := c.Get(b.base + "/api/auth/me")
+	json.NewDecoder(resp.Body).Decode(&me)
+	resp.Body.Close()
+	if me.User == nil || me.User.Username != "viewer" || me.User.PasswordHash != "" {
+		t.Errorf("me: %+v", me.User)
+	}
+	if resp, _ := c.Get(b.base + "/api/state"); resp.StatusCode != http.StatusOK {
+		t.Errorf("viewer state: %d", resp.StatusCode)
+	}
+	if code := post(t, c, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, nil); code != http.StatusForbidden {
+		t.Errorf("viewer command: %d, want 403", code)
+	}
+	if code := post(t, http.DefaultClient, b.base+"/api/auth/login", `{"username":"op","password":"nope-nope"}`, nil); code != http.StatusUnauthorized {
+		t.Errorf("bad password: %d", code)
+	}
+	post(t, c, b.base+"/api/auth/logout", "", nil)
+	if resp, _ := c.Get(b.base + "/api/state"); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("after logout: %d", resp.StatusCode)
+	}
+}
+
+func TestOperatorCommandsAndAudit(t *testing.T) {
+	b := newBench(t, true)
+	op := client(t, b.base, "op")
+	var res app.CommandResult
+	cmd := func(body string) int {
+		res = app.CommandResult{}
+		return post(t, op, b.base+"/api/commands", body, &res)
+	}
+
+	if code := cmd(`{"code":"SetMode","bank":"A","mode":"maintenance"}`); code != http.StatusBadRequest {
+		t.Errorf("takeover without a reason: %d", code)
+	}
+	if code := cmd(`{"code":"WriteParams","bank":"A"}`); code != http.StatusBadRequest {
+		t.Errorf("WriteParams via commands: %d", code)
+	}
+	for end := time.Now().Add(5 * time.Second); !b.app.State().PLC.AppHeartbeatOK; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("PLC never saw the app heartbeat")
+		}
+	}
+	if code := cmd(`{"code":"SetMode","bank":"A","mode":"maintenance","reason":"zero check"}`); code != http.StatusOK || !res.Accepted {
+		t.Fatalf("takeover: %d %+v", code, res)
+	}
+	var st app.State
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if st = b.app.State(); st.Banks[0].Maint != nil && st.Banks[0].Maint.User == "Op" {
+			break
+		}
+	}
+	if m := st.Banks[0].Maint; m == nil || m.User != "Op" || st.Banks[0].Mode != "Maintenance" {
+		t.Errorf("maintenance banner data %+v mode %s", m, st.Banks[0].Mode)
+	}
+	// The bank was sampling a point (its valve still open): opening zero gas is refused.
+	if code := cmd(`{"code":"SetDevice","device":"A-ZERO","arg":1}`); code != http.StatusOK || res.Accepted || !strings.Contains(res.Message, "another gas source") {
+		t.Errorf("interlocked request: %d %+v", code, res)
+	}
+	if code := cmd(`{"code":"StartCalRoute","bank":"A","gas":"span_ch4"}`); code != http.StatusOK || !res.Accepted {
+		t.Errorf("cal route: %d %+v", code, res)
+	}
+	// A halted PLC never acknowledges: the request times out (504), audited.
+	b.sim.Halt(true)
+	if code := cmd(`{"code":"EndRoute","bank":"A"}`); code != http.StatusGatewayTimeout {
+		t.Errorf("halted PLC: %d, want 504", code)
+	}
+	b.sim.Halt(false)
+
+	var audit []historian.AuditEntry
+	for end := time.Now().Add(3 * time.Second); len(audit) < 4 && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		audit, _ = b.store.Audit(context.Background(), 50)
+	}
+	results := map[string]string{}
+	for _, e := range audit {
+		results[e.Action] = e.Result
+		if e.Action == "SetMode" && (e.Reason != "zero check" || e.Username != "op" || e.ToState != "Maintenance") {
+			t.Errorf("takeover audit %+v", e)
+		}
+	}
+	if results["SetMode"] != "accepted" || !strings.HasPrefix(results["SetDevice"], "refused: Interlock") ||
+		results["StartCalRoute"] != "accepted" || !strings.HasPrefix(results["EndRoute"], "timed out") {
+		t.Errorf("audit results %v", results)
 	}
 }

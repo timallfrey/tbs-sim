@@ -6,6 +6,7 @@ package sim
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/config"
@@ -49,8 +50,8 @@ type Sim struct {
 	srcs  []simio.Source
 
 	start, now time.Time
-	next       int // next scenario event
-	halted     bool
+	next       int         // next scenario event
+	halted     atomic.Bool // set from other goroutines (Halt) and scenario events
 	cmdSeq     int32
 	appHB      int32
 	appHBAcc   time.Duration
@@ -107,7 +108,8 @@ func New(o Options) (*Sim, error) {
 }
 
 // Halt stops (or resumes) PLC scanning, like a controller in program mode.
-func (s *Sim) Halt(h bool) { s.halted = h }
+// It is safe to call while the sim runs.
+func (s *Sim) Halt(h bool) { s.halted.Store(h) }
 
 // Plant returns the simulated plant, for bench tools and tests.
 func (s *Sim) Plant() *process.Plant { return s.plant }
@@ -147,7 +149,7 @@ func (s *Sim) Step() error {
 			s.plc.WriteAppHeartbeat(s.appHB)
 		}
 	}
-	if !s.halted { // a halted PLC keeps its outputs and tags but doesn't scan
+	if !s.halted.Load() { // a halted PLC keeps its outputs and tags but doesn't scan
 		s.plc.Scan(s.now, dt, &s.img.In, &s.img.Out)
 	}
 	s.now = s.now.Add(dt)
@@ -168,7 +170,7 @@ func (s *Sim) fireEvents() error {
 			return fmt.Errorf("scenario event at %v: %w", e.At.D(), err)
 		}
 		if e.PLC != nil {
-			s.halted = e.PLC.Halt
+			s.halted.Store(e.PLC.Halt)
 		}
 		if e.Comms != nil && s.onComms != nil {
 			s.onComms(!e.Comms.Down)

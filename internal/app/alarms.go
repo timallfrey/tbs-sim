@@ -43,7 +43,10 @@ var statesExplaining = map[contract.BankState]string{
 	contract.StateHolding:          "holding on one point",
 }
 
-const heartbeatGrace = 5 * time.Second
+const (
+	heartbeatGrace   = 5 * time.Second  // after comms come up
+	heartbeatPersist = 10 * time.Second // the PLC must miss the heartbeat this long
+)
 
 // clock is the app's alarm/event time base: the PLC clock, extrapolated
 // at wall rate since the last update (the server clock before any).
@@ -149,7 +152,12 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 	if !s.cfgState.InSync && s.cfgState.Mismatch != "" {
 		add("sys:config", alarms.KindConfig, alarms.Warning, "", "", "PLC configuration: "+s.cfgState.Mismatch)
 	}
-	if !sys.AppHeartbeatOK && wall.Sub(s.commsUpAt) > heartbeatGrace {
+	if sys.AppHeartbeatOK {
+		s.appHBBadSince = time.Time{}
+	} else if s.appHBBadSince.IsZero() {
+		s.appHBBadSince = wall
+	}
+	if !sys.AppHeartbeatOK && wall.Sub(s.commsUpAt) > heartbeatGrace && wall.Sub(s.appHBBadSince) > heartbeatPersist {
 		add("sys:app-heartbeat", alarms.KindHeartbeat, alarms.Warning, "", "", "The PLC is not receiving the app heartbeat")
 	}
 	if n := s.writer.dropped.Load(); n > 0 {

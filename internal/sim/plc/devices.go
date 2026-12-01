@@ -11,6 +11,11 @@ import (
 // command before the PLC flags it faulted (valves stroke, pumps spin up).
 const DeviceFaultDelay = 5 * time.Second
 
+// AnalogAlarmDelay is how long an instrument must stay beyond a limit
+// before the PLC raises its alarm (flows take a few seconds to establish
+// after a pump starts). VERIFY: on-delay (PLAN.md §12).
+const AnalogAlarmDelay = 10 * time.Second
+
 // bankDevs gives the TBS_Device index of each of a bank's devices; -1 = none.
 type bankDevs struct {
 	samplePump, sampleInlet, bagIn, bagOut, gc, crossover, bypass, condensate, cooler int
@@ -24,6 +29,8 @@ type deviceMap struct {
 	purgeFor   [contract.MaxPoints]int // purge pump serving each point; -1 = none
 	bank       [contract.MaxBanks]bankDevs
 	faultT     [contract.MaxDevices]time.Duration
+	analogPend [contract.MaxAnalogs]contract.AnalogAlarm // limit state waiting out the on-delay
+	analogT    [contract.MaxAnalogs]time.Duration
 }
 
 func (p *PLC) buildDevices() {
@@ -233,7 +240,7 @@ func (p *PLC) analogs() {
 		}
 		a := &p.tags.Analog[i]
 		in := p.in.Analog[i]
-		a.Value, a.Quality, a.AlarmState = in.Value, 0, int32(contract.AnalogNormal)
+		a.Value, a.Quality = in.Value, 0
 		if in.Bad {
 			a.Quality |= contract.AnalogQualityBad
 		}
@@ -253,19 +260,31 @@ func (p *PLC) analogs() {
 		if !active {
 			a.Quality |= contract.AnalogQualityNotActive
 		}
-		if a.Quality != 0 {
-			continue
-		}
+		raw := contract.AnalogNormal
 		v, l := in.Value, h.Limits
 		switch {
+		case a.Quality != 0:
 		case l.HighAlarm != nil && v >= *l.HighAlarm:
-			a.AlarmState = int32(contract.AnalogHighAlarm)
+			raw = contract.AnalogHighAlarm
 		case l.LowAlarm != nil && v <= *l.LowAlarm:
-			a.AlarmState = int32(contract.AnalogLowAlarm)
+			raw = contract.AnalogLowAlarm
 		case l.HighWarn != nil && v >= *l.HighWarn:
-			a.AlarmState = int32(contract.AnalogHighWarning)
+			raw = contract.AnalogHighWarning
 		case l.LowWarn != nil && v <= *l.LowWarn:
-			a.AlarmState = int32(contract.AnalogLowWarning)
+			raw = contract.AnalogLowWarning
+		}
+		// On-delay: a limit state must persist before it's raised; back to
+		// normal clears at once.
+		if raw != p.dev.analogPend[i] {
+			p.dev.analogPend[i], p.dev.analogT[i] = raw, 0
+		} else {
+			p.dev.analogT[i] += p.dt
+		}
+		switch {
+		case raw == contract.AnalogNormal:
+			a.AlarmState = int32(contract.AnalogNormal)
+		case p.dev.analogT[i] >= AnalogAlarmDelay:
+			a.AlarmState = int32(raw)
 		}
 	}
 }

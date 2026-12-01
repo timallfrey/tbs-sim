@@ -163,7 +163,7 @@ func TestAutoPushAndRecording(t *testing.T) {
 			done = true
 		}
 	}
-	if seen[live.TypeState] == 0 || seen[live.TypeReading] < 4 || seen[live.TypeEvent] == 0 {
+	if seen[live.TypeStatePatch] == 0 || seen[live.TypeReading] < 4 || seen[live.TypeEvent] == 0 {
 		t.Errorf("live feed message counts %v", seen)
 	}
 	if !st.PLC.CommsOK || len(st.Banks) != 2 || len(st.Points) != 40 || len(st.Analysers) != 4 {

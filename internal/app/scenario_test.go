@@ -40,6 +40,9 @@ func playScenario(t *testing.T, name string, speed float64, staleAfter time.Dura
 	if testing.Short() {
 		t.Skip("scenario run skipped in -short mode")
 	}
+	if raceEnabled {
+		t.Skip("end-to-end scenario timing is wall-clock based; skipped under -race (unit and integration tests cover races)")
+	}
 	sc, err := scenario.Load(filepath.Join("..", "..", "scenarios", name+".yaml"))
 	if err != nil {
 		t.Fatal(err)

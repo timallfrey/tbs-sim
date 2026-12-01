@@ -14,14 +14,63 @@ import (
 // State is the live view the HMI renders. Everything is keyed by config
 // IDs and names; PLC numbers never reach the UI.
 type State struct {
-	Site      string          `json:"site"`
-	PLC       PLCState        `json:"plc"`
-	Config    ConfigState     `json:"config"`
-	Room      RoomState       `json:"room"`
-	UPS       UPSState        `json:"ups"`
-	Banks     []BankState     `json:"banks"`
-	Points    []PointState    `json:"points"`
-	Analysers []AnalyserState `json:"analysers"`
+	Site        string            `json:"site"`
+	PLC         PLCState          `json:"plc"`
+	Config      ConfigState       `json:"config"`
+	Room        RoomState         `json:"room"`
+	UPS         UPSState          `json:"ups"`
+	Banks       []BankState       `json:"banks"`
+	Points      []PointState      `json:"points"`
+	Analysers   []AnalyserState   `json:"analysers"`
+	Devices     []DeviceState     `json:"devices"`
+	Instruments []InstrumentState `json:"instruments"`
+}
+
+// DeviceState is one plant device as the PLC reports it.
+type DeviceState struct {
+	ID             string `json:"id"`
+	Number         int    `json:"number"`
+	Kind           string `json:"kind"` // config device kind
+	Bank           string `json:"bank"`
+	Point          string `json:"point,omitempty"`
+	Gas            string `json:"gas,omitempty"`
+	Group          int    `json:"group,omitempty"`
+	Label          string `json:"label"`
+	HasFb          bool   `json:"has_fb"`
+	Cmd            bool   `json:"cmd"`
+	Fb             bool   `json:"fb"`
+	Fault          bool   `json:"fault"`
+	Inhibited      bool   `json:"inhibited"`
+	ManualOverride bool   `json:"manual_override"`
+}
+
+// InstrumentState is one equipment instrument as the PLC reports it.
+type InstrumentState struct {
+	ID      string  `json:"id"`
+	Kind    string  `json:"kind"`
+	Bank    string  `json:"bank,omitempty"`
+	Group   int     `json:"group,omitempty"`
+	Role    string  `json:"role"`
+	Label   string  `json:"label"`
+	Unit    string  `json:"unit"`
+	Value   float32 `json:"value"`
+	Quality string  `json:"quality"` // good, bad, inactive
+	Alarm   string  `json:"alarm"`   // PLC-evaluated: Normal, LowWarning, HighWarning, LowAlarm, HighAlarm
+}
+
+// RouteState is a bank's active route.
+type RouteState struct {
+	Kind  string `json:"kind"` // BagIn, BagOut, GC, Cal
+	Point string `json:"point,omitempty"`
+	Gas   string `json:"gas,omitempty"` // config cal gas name
+	Text  string `json:"text"`
+}
+
+// MaintState is who has taken a bank into Manual/Maintenance.
+type MaintState struct {
+	UserID int32     `json:"user_id"`
+	User   string    `json:"user"`
+	Since  time.Time `json:"since"`
 }
 
 // PLCState is the app's view of its PLC connection.
@@ -68,22 +117,24 @@ type UPSState struct {
 
 // BankState is one bank.
 type BankState struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	State            string   `json:"state"`
-	Mode             string   `json:"mode"`
-	Step             string   `json:"step"`
-	CurrentPoint     string   `json:"current_point,omitempty"`
-	NextPoints       []string `json:"next_points"`
-	StepTimerMs      int32    `json:"step_timer_ms"`
-	SamplePumpRun    bool     `json:"sample_pump_run"`
-	SamplePumpFb     bool     `json:"sample_pump_fb"`
-	SampleFlowLpm    float32  `json:"sample_flow_lpm"`
-	SampleVacuumKPa  float32  `json:"sample_vacuum_kpa"`
-	ReadingValid     bool     `json:"reading_valid"`
-	Faults           []string `json:"faults"`
-	CycleCount       int32    `json:"cycle_count"`
-	ManualRemainingS int32    `json:"manual_remaining_s"`
+	ID               string      `json:"id"`
+	Name             string      `json:"name"`
+	State            string      `json:"state"`
+	Mode             string      `json:"mode"`
+	Step             string      `json:"step"`
+	CurrentPoint     string      `json:"current_point,omitempty"`
+	NextPoints       []string    `json:"next_points"`
+	StepTimerMs      int32       `json:"step_timer_ms"`
+	SamplePumpRun    bool        `json:"sample_pump_run"`
+	SamplePumpFb     bool        `json:"sample_pump_fb"`
+	SampleFlowLpm    float32     `json:"sample_flow_lpm"`
+	SampleVacuumKPa  float32     `json:"sample_vacuum_kpa"`
+	ReadingValid     bool        `json:"reading_valid"`
+	Faults           []string    `json:"faults"`
+	CycleCount       int32       `json:"cycle_count"`
+	ManualRemainingS int32       `json:"manual_remaining_s"`
+	Route            *RouteState `json:"route"`
+	Maint            *MaintState `json:"maint"`
 }
 
 // PointState is one sample point and its tube.
@@ -111,14 +162,15 @@ type PointState struct {
 
 // AnalyserState is one analyser.
 type AnalyserState struct {
-	ID      string             `json:"id"`
-	Bank    string             `json:"bank"`
-	Slot    int                `json:"slot"`
-	Range   string             `json:"range"`
-	CommsOK bool               `json:"comms_ok"`
-	Status  []string           `json:"status"`
-	InCal   bool               `json:"in_cal"`
-	Live    map[string]float32 `json:"live"` // measured gases only; empty without comms
+	ID        string             `json:"id"`
+	Bank      string             `json:"bank"`
+	Slot      int                `json:"slot"`
+	Range     string             `json:"range"`
+	CommsOK   bool               `json:"comms_ok"`
+	Status    []string           `json:"status"`
+	InCal     bool               `json:"in_cal"`
+	Live      map[string]float32 `json:"live"` // measured gases only; empty without comms
+	Inhibited bool               `json:"inhibited"`
 }
 
 // ReadingMsg is a completed read window as sent on the live feed.
@@ -213,19 +265,54 @@ func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags,
 		if tb.CurrentPoint != 0 {
 			bs.CurrentPoint = w.PointID(tb.CurrentPoint)
 		}
+		if tb.Route != 0 {
+			r := &RouteState{Kind: contract.RouteKind(tb.Route).String(), Text: w.RouteText(tb.Route, tb.RouteArg)}
+			switch contract.RouteKind(tb.Route) {
+			case contract.RouteBagOut, contract.RouteGC:
+				r.Point = w.PointID(tb.RouteArg)
+			case contract.RouteCal:
+				r.Gas = calGasName(contract.CalGas(tb.RouteArg))
+			}
+			bs.Route = r
+		}
+		if tb.MaintSinceUs != 0 {
+			bs.Maint = &MaintState{UserID: tb.MaintUser, Since: plcTime(tb.MaintSinceUs)}
+		}
 		st.Banks = append(st.Banks, bs)
 
 		for _, a := range b.Analysers {
 			ta := &t.Analyser[a.Number-1]
 			as := AnalyserState{
 				ID: a.ID, Bank: b.ID, Slot: a.Slot, Range: string(a.Range), CommsOK: ta.CommsOK,
-				Status: watch.AnalyserStatus(ta.StatusWord), InCal: ta.InCal, Live: map[string]float32{},
+				Status: watch.AnalyserStatus(ta.StatusWord), InCal: ta.InCal, Live: map[string]float32{}, Inhibited: ta.Inhibited,
 			}
 			if ta.CommsOK {
 				as.Live = gasValues(&a, ta.Live)
 			}
 			st.Analysers = append(st.Analysers, as)
 		}
+	}
+
+	for _, d := range cfg.PlantDevices() {
+		td := &t.Device[d.Number-1]
+		st.Devices = append(st.Devices, DeviceState{
+			ID: d.ID, Number: d.Number, Kind: d.Kind, Bank: d.Bank, Point: d.Point, Gas: d.Gas, Group: d.Group, Label: d.Label,
+			HasFb: d.HasFb, Cmd: td.Cmd, Fb: td.Fb, Fault: td.Fault, Inhibited: td.Inhibited, ManualOverride: td.ManualOverride,
+		})
+	}
+	for _, in := range cfg.PlantInstruments() {
+		ta := &t.Analog[in.Number-1]
+		q := "good"
+		switch {
+		case ta.Quality&contract.AnalogQualityBad != 0:
+			q = "bad"
+		case ta.Quality&contract.AnalogQualityNotActive != 0:
+			q = "inactive"
+		}
+		st.Instruments = append(st.Instruments, InstrumentState{
+			ID: in.ID, Kind: in.Kind, Bank: in.Bank, Group: in.Group, Role: in.Role, Label: in.Label, Unit: in.Unit,
+			Value: ta.Value, Quality: q, Alarm: contract.AnalogAlarm(ta.AlarmState).String(),
+		})
 	}
 
 	for i := range cfg.Site.Points {
@@ -251,4 +338,21 @@ func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags,
 		st.Points = append(st.Points, ps)
 	}
 	return st
+}
+
+// calGasName maps a contract cal gas to its config name.
+func calGasName(g contract.CalGas) string {
+	for name, code := range calGasCodes {
+		if code == g {
+			return name
+		}
+	}
+	return ""
+}
+
+// calGasCodes mirrors the PLC's cal gas numbering.
+var calGasCodes = map[string]contract.CalGas{
+	config.CalZero: contract.CalGasZero, config.CalSpanCO: contract.CalGasSpanCO,
+	config.CalSpanCO2: contract.CalGasSpanCO2, config.CalSpanCH4: contract.CalGasSpanCH4,
+	config.CalAirAR: contract.CalGasAirAnalyserRm, config.CalAirPR: contract.CalGasAirPumpRm,
 }

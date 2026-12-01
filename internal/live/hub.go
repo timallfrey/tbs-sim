@@ -19,11 +19,12 @@ type Message struct {
 
 // Message types.
 const (
-	TypeHello   = "hello"   // first message: server and site identity
-	TypeState   = "state"   // full live state (throttled)
-	TypeReading = "reading" // a completed read window
-	TypeEvent   = "event"   // something happened
-	TypeAlarms  = "alarms"  // the full current alarm list, on any change
+	TypeHello      = "hello"       // first message: server and site identity
+	TypeState      = "state"       // full live state (on connect)
+	TypeStatePatch = "state_patch" // changed sections; list sections keyed by id (throttled)
+	TypeReading    = "reading"     // a completed read window
+	TypeEvent      = "event"       // something happened
+	TypeAlarms     = "alarms"      // the full current alarm list, on any change
 )
 
 // Hub fans messages out to subscribers.

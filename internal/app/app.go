@@ -91,6 +91,8 @@ type Service struct {
 	shutdownRequested bool
 	shutdownReason    string
 	lastTouch         time.Time
+	userNames         map[int32]string
+	appHBBadSince     time.Time
 }
 
 // New creates the service.
@@ -120,6 +122,7 @@ func New(o Options) (*Service, error) {
 		revisit: revisitEstimates(o.Config, params),
 		alarms:  alarms.New(), trend: map[string][]calc.TrendSample{}, traj: map[string]calc.TrajectoryResult{},
 		samplingSince: map[string]time.Time{}, bankSampling: map[string]bool{},
+		userNames: map[int32]string{},
 	}
 	s.cmd = newCommander(o.PLC, o.Store, o.Log, o.CmdTimeout, o.Now)
 	s.writer = newWriter(o.Store, o.Log)
@@ -226,6 +229,11 @@ func (s *Service) stateLocked() State {
 		}
 		if sev[a.Point] == "" || a.Severity == alarms.Alarm {
 			sev[a.Point] = string(a.Severity)
+		}
+	}
+	for i := range st.Banks {
+		if m := st.Banks[i].Maint; m != nil {
+			m.User = s.userName(m.UserID)
 		}
 	}
 	for i := range st.Points {
@@ -490,6 +498,7 @@ func (s *Service) publishLoop(ctx context.Context) {
 	t := time.NewTicker(s.o.StatePeriod)
 	defer t.Stop()
 	var sent uint64
+	pt := newPatcher()
 	for {
 		select {
 		case <-ctx.Done():
@@ -504,7 +513,10 @@ func (s *Service) publishLoop(ctx context.Context) {
 		}
 		s.mu.Unlock()
 		if ver != sent {
-			s.hub.Publish(live.Message{Type: live.TypeState, Data: st})
+			// Clients get a full State on connect; after that, only changes.
+			if patch := pt.diff(st); patch != nil {
+				s.hub.Publish(live.Message{Type: live.TypeStatePatch, Data: patch})
+			}
 			sent = ver
 		}
 	}

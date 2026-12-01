@@ -812,3 +812,37 @@ func TestDeviceFaultAndAnalyserInhibit(t *testing.T) {
 		}
 	}
 }
+
+func TestInstrumentAlarmOnDelay(t *testing.T) {
+	r := newRig(t, 1, 3, true, nil)
+	r.hw.Analogs[0] = AnalogHW{Kind: contract.AnalogMassFlow, Bank: 1, Role: "mass_flow", Limits: defaultLimits["mass_flow"]}
+	r.p.tags.Analog[0] = contract.Analog{Kind: int32(contract.AnalogMassFlow), Bank: 1}
+	state := func() contract.AnalogAlarm { return contract.AnalogAlarm(r.tags().Analog[0].AlarmState) }
+
+	r.in.Analog[0].Value = 120
+	r.run(dwell) // sampling: pump and inlet on, flow fine
+	if state() != contract.AnalogNormal || r.tags().Analog[0].Quality != 0 {
+		t.Fatalf("normal flow: %v quality %d", state(), r.tags().Analog[0].Quality)
+	}
+	r.in.Analog[0].Value = 10 // below the low alarm (30)
+	r.run(5 * time.Second)
+	if state() != contract.AnalogNormal {
+		t.Errorf("alarmed before the on-delay: %v", state())
+	}
+	r.run(6 * time.Second)
+	if state() != contract.AnalogLowAlarm {
+		t.Errorf("after the on-delay: %v, want LowAlarm", state())
+	}
+	r.in.Analog[0].Value = 120
+	r.run(ScanPeriod)
+	if state() != contract.AnalogNormal {
+		t.Errorf("recovered flow: %v", state())
+	}
+	// With the plant stopped the reading isn't meaningful: never alarmed.
+	r.in.Analog[0].Value = 0
+	r.room.HazPowerOK, r.room.HazVoltagePresent = false, false
+	r.run(20 * time.Second)
+	if a := r.tags().Analog[0]; contract.AnalogAlarm(a.AlarmState) != contract.AnalogNormal || a.Quality&contract.AnalogQualityNotActive == 0 {
+		t.Errorf("tripped: %+v", a)
+	}
+}

@@ -1,6 +1,7 @@
 // Package api is the HMI's HTTP API: REST under /api, the live feed at
-// /ws/live. No authentication yet (users and roles arrive with the
-// maintenance HMI, M5), so it is bench/LAN only.
+// /ws/live. Users log in for a session cookie; roles gate what they may do
+// (view, operate, configure). With PublicView, anyone may view without
+// logging in (control-room wall displays); operating always needs a login.
 package api
 
 import (
@@ -21,6 +22,7 @@ import (
 
 	"github.com/timallfrey/tbs-sim/internal/alarms"
 	"github.com/timallfrey/tbs-sim/internal/app"
+	"github.com/timallfrey/tbs-sim/internal/auth"
 	"github.com/timallfrey/tbs-sim/internal/calc"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
@@ -28,11 +30,19 @@ import (
 
 // Server serves the API for one app service.
 type Server struct {
-	app    *app.Service
-	hub    *live.Hub
-	log    *slog.Logger
-	up     websocket.Upgrader
-	webDir string
+	app        *app.Service
+	hub        *live.Hub
+	log        *slog.Logger
+	up         websocket.Upgrader
+	webDir     string
+	publicView bool
+	layoutDir  string
+}
+
+// WithPublicView lets anyone view without logging in.
+func (s *Server) WithPublicView(on bool) *Server {
+	s.publicView = on
+	return s
 }
 
 // New returns an API server.
@@ -67,18 +77,27 @@ func checkOrigin(r *http.Request) bool {
 // Handler returns the routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	view, operate, configure := s.need(auth.RoleView), s.need(auth.RoleOperate), s.need(auth.RoleConfigure)
 	mux.HandleFunc("GET /api/health", s.health)
-	mux.HandleFunc("GET /api/state", s.state)
-	mux.HandleFunc("GET /api/config", s.config)
-	mux.HandleFunc("POST /api/config/push", s.pushConfig)
-	mux.HandleFunc("GET /api/readings", s.readings)
-	mux.HandleFunc("GET /api/events", s.events)
-	mux.HandleFunc("GET /api/values", s.values)
-	mux.HandleFunc("GET /api/coward", s.coward)
-	mux.HandleFunc("GET /api/alarms", s.alarmList)
-	mux.HandleFunc("GET /api/alarms/log", s.alarmLog)
-	mux.HandleFunc("POST /api/alarms/{id}/{action}", s.alarmAction)
-	mux.HandleFunc("GET /ws/live", s.live)
+	mux.HandleFunc("POST /api/auth/login", s.login)
+	mux.HandleFunc("POST /api/auth/logout", s.logout)
+	mux.HandleFunc("GET /api/auth/me", s.me)
+	mux.HandleFunc("GET /api/state", view(s.state))
+	mux.HandleFunc("GET /api/config", view(s.config))
+	mux.HandleFunc("POST /api/config/push", configure(s.pushConfig))
+	mux.HandleFunc("GET /api/readings", view(s.readings))
+	mux.HandleFunc("GET /api/events", view(s.events))
+	mux.HandleFunc("GET /api/values", view(s.values))
+	mux.HandleFunc("GET /api/coward", view(s.coward))
+	mux.HandleFunc("GET /api/alarms", view(s.alarmList))
+	mux.HandleFunc("GET /api/alarms/log", view(s.alarmLog))
+	mux.HandleFunc("POST /api/alarms/{id}/{action}", operate(s.alarmAction))
+	mux.HandleFunc("POST /api/commands", operate(s.command))
+	mux.HandleFunc("GET /api/audit", operate(s.auditLog))
+	mux.HandleFunc("GET /api/calibrations", view(s.calibrations))
+	mux.HandleFunc("POST /api/calibrations", operate(s.recordCalibration))
+	mux.HandleFunc("GET /api/layouts/{bank}", view(s.layout))
+	mux.HandleFunc("GET /ws/live", view(s.live))
 	if s.webDir != "" {
 		mux.Handle("GET /", spa(s.webDir))
 	}
@@ -149,11 +168,9 @@ func (s *Server) alarmLog(w http.ResponseWriter, r *http.Request) {
 }
 
 // alarmAction: POST /api/alarms/{id}/ack|shelve|unshelve with an optional
-// JSON body {"user": ..., "minutes": ..., "reason": ...}. Until users and
-// roles exist (M5) the user is whatever the client says, default "operator".
+// JSON body {"minutes": ..., "reason": ...}, as the logged-in user.
 func (s *Server) alarmAction(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		User    string  `json:"user"`
 		Minutes float64 `json:"minutes"`
 		Reason  string  `json:"reason"`
 	}
@@ -163,15 +180,13 @@ func (s *Server) alarmAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if body.User == "" {
-		body.User = "operator"
-	}
+	user := userOf(r).Username
 	action := r.PathValue("action")
 	if action == "shelve" && strings.TrimSpace(body.Reason) == "" {
 		writeError(w, http.StatusBadRequest, "shelving needs a reason")
 		return
 	}
-	err := s.app.AlarmAction(r.PathValue("id"), action, body.User, time.Duration(body.Minutes*float64(time.Minute)), body.Reason)
+	err := s.app.AlarmAction(r.PathValue("id"), action, user, time.Duration(body.Minutes*float64(time.Minute)), body.Reason)
 	switch {
 	case errors.Is(err, alarms.ErrUnknown):
 		writeError(w, http.StatusNotFound, err.Error())
@@ -247,13 +262,16 @@ func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) pushConfig(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	ack, err := s.app.PushConfig(ctx, "operator request")
+	u := userOf(r)
+	ack, err := s.app.PushConfig(ctx, "requested by "+u.Username)
 	switch {
 	case errors.Is(err, app.ErrPushInProgress):
 		writeError(w, http.StatusConflict, err.Error())
 	case err != nil:
+		s.app.AuditAction(u, "config-push", "PLC", "failed: "+err.Error(), "")
 		writeError(w, http.StatusBadGateway, err.Error())
 	default:
+		s.app.AuditAction(u, "config-push", "PLC", "accepted", "")
 		writeJSON(w, http.StatusOK, map[string]any{"result": "OK", "seq": ack.Seq})
 	}
 }

@@ -183,6 +183,8 @@ type Store interface {
 	DeleteAlarm(ctx context.Context, id string) error
 	LoadAlarms(ctx context.Context) ([]json.RawMessage, error)
 
+	Users
+
 	TouchStatus(ctx context.Context, now time.Time) error
 	SetShutdown(ctx context.Context, reason string, at time.Time) error // reason "" clears it
 	LoadStatus(ctx context.Context) (AppStatus, error)
@@ -210,6 +212,7 @@ type Memory struct {
 	tubes    []TubeSample
 	values   []PointValue
 	alog     []AlarmLogEntry
+	u        *memUsers
 	current  map[string]json.RawMessage
 	status   AppStatus
 }

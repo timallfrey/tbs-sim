@@ -13,11 +13,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/api"
 	"github.com/timallfrey/tbs-sim/internal/app"
+	"github.com/timallfrey/tbs-sim/internal/auth"
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
@@ -25,6 +27,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "useradd" {
+		if err := userAdd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "tbs-server useradd:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "tbs-server:", err)
 		os.Exit(1)
@@ -41,6 +50,7 @@ func run() error {
 		tubeEvery  = flag.Duration("tube-sample", time.Minute, "PLC time between tube flow/vacuum samples; 0 = off")
 		webDir     = flag.String("web", "web/dist", "built HMI to serve at / (empty = API only; use the Vite dev server instead)")
 		upsShut    = flag.Duration("ups-shutdown", 30*time.Second, "shut down cleanly after the UPS reports a low battery for this long; 0 = never")
+		publicView = flag.Bool("public-view", true, "let anyone view without logging in (operating always needs a login)")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -73,6 +83,9 @@ func run() error {
 		store = pg
 	}
 	defer store.Close()
+	if err := bootstrapAdmin(ctx, store, log); err != nil {
+		return err
+	}
 
 	tube := *tubeEvery
 	if tube == 0 {
@@ -92,7 +105,7 @@ func run() error {
 		return err
 	}
 
-	apiSrv := api.New(svc, hub, log)
+	apiSrv := api.New(svc, hub, log).WithPublicView(*publicView)
 	if *webDir != "" {
 		if st, err := os.Stat(filepath.Join(*webDir, "index.html")); err == nil && !st.IsDir() {
 			apiSrv.WithWeb(*webDir)
@@ -123,4 +136,73 @@ func run() error {
 	defer cancel()
 	srv.Shutdown(shut)
 	return <-done
+}
+
+// bootstrapAdmin creates an "admin" user if there are no users at all: the
+// password comes from $TBS_ADMIN_PASSWORD, or is generated and logged once.
+func bootstrapAdmin(ctx context.Context, store historian.Store, log *slog.Logger) error {
+	n, err := store.CountUsers(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	pw, generated := os.Getenv("TBS_ADMIN_PASSWORD"), false
+	if pw == "" {
+		pw, generated = auth.RandomPassword(), true
+	}
+	h, err := auth.HashPassword(pw)
+	if err != nil {
+		return fmt.Errorf("TBS_ADMIN_PASSWORD: %w", err)
+	}
+	if err := store.CreateUser(ctx, &historian.User{Username: "admin", DisplayName: "Administrator", PasswordHash: h, Roles: []string{auth.RoleAdmin}}); err != nil {
+		return err
+	}
+	if generated {
+		log.Warn("no users: created user \"admin\" with a generated password (change it, or set TBS_ADMIN_PASSWORD next time)", "password", pw)
+	} else {
+		log.Info("no users: created user \"admin\" from TBS_ADMIN_PASSWORD")
+	}
+	return nil
+}
+
+// userAdd: tbs-server useradd -username tim -name "Tim" -roles operate [-db DSN]
+// The password comes from $TBS_NEW_PASSWORD (kept out of shell history).
+func userAdd(args []string) error {
+	fs := flag.NewFlagSet("useradd", flag.ContinueOnError)
+	dsn := fs.String("db", os.Getenv("DATABASE_URL"), "historian DSN (default $DATABASE_URL)")
+	username := fs.String("username", "", "login name")
+	name := fs.String("name", "", "display name (default: the username)")
+	roles := fs.String("roles", auth.RoleView, "comma-separated: "+strings.Join(auth.AllRoles, ", "))
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *username == "" || *dsn == "" {
+		return errors.New("need -username and -db (or $DATABASE_URL)")
+	}
+	rs, err := auth.ParseRoles(*roles)
+	if err != nil {
+		return err
+	}
+	pw := os.Getenv("TBS_NEW_PASSWORD")
+	if pw == "" {
+		return errors.New("set the password in $TBS_NEW_PASSWORD")
+	}
+	h, err := auth.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	if *name == "" {
+		*name = *username
+	}
+	ctx := context.Background()
+	pg, err := historian.OpenPostgres(ctx, *dsn, "")
+	if err != nil {
+		return err
+	}
+	defer pg.Close()
+	u := &historian.User{Username: *username, DisplayName: *name, PasswordHash: h, Roles: rs}
+	if err := pg.CreateUser(ctx, u); err != nil {
+		return err
+	}
+	fmt.Printf("created user %s (id %d) with roles %v\n", u.Username, u.ID, rs)
+	return nil
 }

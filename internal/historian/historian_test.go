@@ -3,6 +3,7 @@ package historian
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -222,6 +223,66 @@ func TestAlarmStorageAndStatus(t *testing.T) {
 			s.SetShutdown(ctx, "", time.Time{})
 			if st, _ = s.LoadStatus(ctx); st.ShutdownReason != "" || !st.ShutdownAt.IsZero() {
 				t.Errorf("cleared status %+v", st)
+			}
+		})
+	}
+}
+
+func TestUsersSessionsAudit(t *testing.T) {
+	for name, s := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			if n, _ := s.CountUsers(ctx); n != 0 {
+				t.Fatalf("%d users at start", n)
+			}
+			u := &User{Username: "tim", DisplayName: "Tim", PasswordHash: "x", Roles: []string{"view", "operate"}}
+			if err := s.CreateUser(ctx, u); err != nil || u.ID == 0 {
+				t.Fatalf("create: %v id %d", err, u.ID)
+			}
+			if err := s.CreateUser(ctx, &User{Username: "tim", DisplayName: "dup", PasswordHash: "y"}); !errors.Is(err, ErrUserExists) {
+				t.Errorf("duplicate: %v", err)
+			}
+			got, err := s.UserByName(ctx, "tim")
+			if err != nil || got.ID != u.ID || len(got.Roles) != 2 || got.Roles[1] != "operate" {
+				t.Fatalf("by name %+v %v", got, err)
+			}
+			if _, err := s.UserByName(ctx, "nobody"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("missing user: %v", err)
+			}
+
+			s.CreateSession(ctx, "h1", u.ID, t0.Add(time.Hour))
+			if su, err := s.SessionUser(ctx, "h1", t0); err != nil || su.Username != "tim" {
+				t.Errorf("session %+v %v", su, err)
+			}
+			if _, err := s.SessionUser(ctx, "h1", t0.Add(2*time.Hour)); !errors.Is(err, ErrNotFound) {
+				t.Errorf("expired session: %v", err)
+			}
+			s.DeleteSession(ctx, "h1")
+			if _, err := s.SessionUser(ctx, "h1", t0); !errors.Is(err, ErrNotFound) {
+				t.Errorf("deleted session: %v", err)
+			}
+
+			e := &AuditEntry{Time: t0, UserID: u.ID, Username: "tim", Action: "SetDevice", Target: "A-ZERO", FromState: "closed", ToState: "open",
+				Result: "refused: interlock", Reason: "zero check", Detail: map[string]any{"seq": 4.0}}
+			if err := s.InsertAudit(ctx, e); err != nil || e.ID == 0 {
+				t.Fatal(err)
+			}
+			as, err := s.Audit(ctx, 10)
+			if err != nil || len(as) != 1 || as[0].Target != "A-ZERO" || as[0].Detail["seq"] != 4.0 || as[0].Reason != "zero check" {
+				t.Errorf("audit %+v %v", as, err)
+			}
+
+			c := &Calibration{Time: t0, BankID: "A", Gas: "span_ch4", Expected: map[string]float64{"ch4_pct": 4},
+				Measured: map[string]map[string]float64{"A-HI": {"ch4_pct": 3.97}}, Result: "accepted", UserName: "tim"}
+			if err := s.InsertCalibration(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			cs, err := s.Calibrations(ctx, "A", 10)
+			if err != nil || len(cs) != 1 || cs[0].Measured["A-HI"]["ch4_pct"] != 3.97 {
+				t.Errorf("calibrations %+v %v", cs, err)
+			}
+			if cs, _ := s.Calibrations(ctx, "B", 10); len(cs) != 0 {
+				t.Error("bank filter")
 			}
 		})
 	}
