@@ -64,6 +64,13 @@ var readTags = func() []string {
 	return names
 }()
 
+// WithInterval sets how often the tag server checks for changes (default
+// 50 ms). Accelerated sims need it shorter than a read window.
+func (s *Sim) WithInterval(d time.Duration) *Sim {
+	s.interval = d
+	return s
+}
+
 func (s *Sim) Updates() <-chan Update { return s.updates }
 
 // Run implements Client.

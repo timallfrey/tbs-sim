@@ -89,6 +89,7 @@ site:
       map: {x: 1900, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 1900, y: 200}]
       priority: 4
+      alarm_profile: seal
     - id: P06
       name: "101 Goaf Seal 2"
       bank: A
@@ -96,6 +97,7 @@ site:
       tube: {length_m: 2285, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2350, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 2350, y: 200}]
+      alarm_profile: seal
     - id: P07
       name: "MG 102 Return"
       bank: A
@@ -117,6 +119,7 @@ site:
       tube: {length_m: 3476, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 100, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 100, y: 580}]
+      alarm_profile: seal
     - id: P10
       name: "Panel 1 Bleeder"
       bank: A
@@ -215,6 +218,7 @@ site:
       tube: {length_m: 3534, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2800, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 2800, y: 960}]
+      alarm_profile: seal
     - id: P24
       name: "Seal 4B"
       bank: A
@@ -222,6 +226,7 @@ site:
       tube: {length_m: 3931, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 3250, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 3250, y: 960}]
+      alarm_profile: seal
     - id: P25
       name: "Seal 5"
       bank: A
@@ -229,6 +234,7 @@ site:
       tube: {length_m: 4328, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 100, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 100, y: 1340}]
+      alarm_profile: seal
     - id: P26
       name: "Old Workings Seal"
       bank: A
@@ -236,6 +242,7 @@ site:
       tube: {length_m: 4725, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 550, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 550, y: 1340}]
+      alarm_profile: seal
       tube_faults: {purge_vacuum_max_kpa: 90}
     - id: P27
       name: "Dev Heading 1"
@@ -337,11 +344,28 @@ site:
       map: {x: 3250, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 3250, y: 1720}]
       enabled: false
+      alarm_profile: seal
   interface_consumers:
     - id: SITE1
       name: "Site PLC 1"
       kind: stub
   gc_pod: null
+  alarm_profiles:               # VERIFY: placeholder levels (PLAN.md §12)
+    default:                    # ventilated roadways
+      levels:
+        co_ppm:  {warning: {above: 30, deadband: 2},     alarm: {above: 50, deadband: 2}}
+        co2_pct: {warning: {above: 0.5, deadband: 0.05}, alarm: {above: 1.25, deadband: 0.05}}
+        ch4_pct: {warning: {above: 1.25, deadband: 0.05}, alarm: {above: 2.0, deadband: 0.05}}
+        o2_pct:  {warning: {below: 19.5, deadband: 0.1}, alarm: {below: 19.0, deadband: 0.1}}
+        graham:  {warning: {above: 0.5},                 alarm: {above: 1.0}}
+      coward: {warning: [fuel-rich], alarm: [explosive]}
+      trajectory: {horizon_h: 12}
+    seal:                       # seals and goaf: high CH4 and low O2 are normal
+      levels:
+        co_ppm:  {warning: {above: 50, deadband: 5},     alarm: {above: 100, deadband: 5}}
+        graham:  {warning: {above: 0.5},                 alarm: {above: 1.0}}
+      coward: {alarm: [explosive]}
+      trajectory: {horizon_h: 24}
   map:
     width: 3500
     height: 1900

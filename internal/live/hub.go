@@ -23,6 +23,7 @@ const (
 	TypeState   = "state"   // full live state (throttled)
 	TypeReading = "reading" // a completed read window
 	TypeEvent   = "event"   // something happened
+	TypeAlarms  = "alarms"  // the full current alarm list, on any change
 )
 
 // Hub fans messages out to subscribers.

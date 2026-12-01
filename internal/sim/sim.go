@@ -35,6 +35,8 @@ type Options struct {
 
 	// OnEvent receives every change the watcher sees.
 	OnEvent func(Event)
+	// OnComms is called when a scenario takes the PLC's comms down or up.
+	OnComms func(up bool)
 }
 
 // Sim is one simulator run.
@@ -55,6 +57,7 @@ type Sim struct {
 
 	watch   *watch.Watcher
 	onEvent func(Event)
+	onComms func(up bool)
 }
 
 // New builds a run.
@@ -90,6 +93,7 @@ func New(o Options) (*Sim, error) {
 		now:     o.Start,
 		fakeApp: o.FakeApp,
 		onEvent: o.OnEvent,
+		onComms: o.OnComms,
 	}
 	s.srcs = []simio.Source{s.plant} // drivers will follow the plant (M7)
 	if s.scen != nil {
@@ -119,6 +123,15 @@ func (s *Sim) Step() error {
 	for _, src := range s.srcs {
 		src.Update(s.now, dt, &s.img.Out, &s.img.In)
 	}
+	// The PLC runs only while the building has power (mains or UPS).
+	switch powered := s.plant.Powered(); {
+	case !powered && s.plc.Powered():
+		s.plc.PowerOff()
+		s.emit(Event{Event: watch.Event{Time: s.now, Kind: KindScenario, Msg: "UPS exhausted: PLC and plant lose power"}, Elapsed: s.Elapsed()})
+	case powered && !s.plc.Powered():
+		s.plc.PowerOn()
+		s.emit(Event{Event: watch.Event{Time: s.now, Kind: KindScenario, Msg: "power restored: PLC cold start"}, Elapsed: s.Elapsed()})
+	}
 	if s.fakeApp {
 		s.appHBAcc += dt
 		if s.appHBAcc >= time.Second {
@@ -144,6 +157,9 @@ func (s *Sim) fireEvents() error {
 		s.next++
 		if err := e.ApplyPlant(s.plant, s.now); err != nil {
 			return fmt.Errorf("scenario event at %v: %w", e.At.D(), err)
+		}
+		if e.Comms != nil && s.onComms != nil {
+			s.onComms(!e.Comms.Down)
 		}
 		if e.Cmd != nil {
 			cmd, err := e.Cmd.Resolve(s.cfg)

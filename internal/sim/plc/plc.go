@@ -29,6 +29,7 @@ type PLC struct {
 	dev  deviceMap
 
 	firstScan  bool
+	poweredOff bool
 	lastCmdSeq int32
 	lastAppHB  int32
 	appHBSeen  bool
@@ -120,6 +121,47 @@ func (p *PLC) buildDevices() {
 	}
 }
 
+// PowerOff models the controller losing power (UPS exhausted): it stops
+// scanning, so its heartbeat stops, and every output drops.
+func (p *PLC) PowerOff() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.poweredOff = true
+	for i := range p.tags.Device {
+		p.tags.Device[i].Cmd, p.tags.Device[i].ManualOverride = false, false
+	}
+}
+
+// PowerOn is a cold start after a power loss: tags in retained memory
+// (parameters, counters, the last command) survive; runtime state does not.
+// Every bank starts in Auto with the restart sequence, because the tubes
+// stopped purging while the power was off.
+func (p *PLC) PowerOn() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.poweredOff {
+		return
+	}
+	p.poweredOff, p.firstScan, p.appHBSeen, p.hbAcc = false, true, false, 0
+	if len(p.tags.ParamActive.Validate(&p.hw.Topology)) != 0 {
+		p.tags.ParamActive = defaultParams(p.hw)
+		p.tags.System.RunningDefaults = true
+	}
+	p.tube = [contract.MaxPoints]tubeRT{}
+	for i, b := range p.bank {
+		if b != nil {
+			p.bank[i] = &bankRT{num: b.num, pts: b.pts, mode: contract.ModeAuto, state: contract.StateRestartPurge, result: b.result, seq: b.seq}
+		}
+	}
+}
+
+// Powered reports whether the controller is running.
+func (p *PLC) Powered() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.poweredOff
+}
+
 // Snapshot returns a copy of every tag.
 func (p *PLC) Snapshot() Tags {
 	p.mu.Lock()
@@ -152,6 +194,10 @@ func (p *PLC) WriteParamStage(prm contract.Params) {
 func (p *PLC) Scan(now time.Time, dt time.Duration, in *simio.Inputs, out *simio.Outputs) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.poweredOff {
+		*out = simio.Outputs{}
+		return
+	}
 	p.now, p.dt, p.in = now, dt, in
 
 	if p.firstScan {

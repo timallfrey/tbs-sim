@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -98,6 +99,7 @@ func (c *Config) validate() error {
 	}
 
 	c.validateMap(v)
+	c.validateAlarms(v)
 
 	if len(v.issues) > 0 {
 		return &ValidationError{v.issues}
@@ -407,4 +409,65 @@ func sortedGases[V any](m map[Gas]V) []Gas {
 	}
 	slices.Sort(gs)
 	return gs
+}
+
+var cowardZones = []string{"explosive", "fuel-rich", "fuel-lean", "not-explosive"}
+
+func (c *Config) validateAlarms(v *validator) {
+	for _, name := range slices.Sorted(maps.Keys(c.Site.AlarmProfiles)) {
+		prof := c.Site.AlarmProfiles[name]
+		p := "site.alarm_profiles." + name
+		for _, m := range slices.Sorted(maps.Keys(prof.Levels)) {
+			mp := p + ".levels." + m
+			if !slices.Contains(AlarmMetrics, m) {
+				v.add(mp, "unknown metric (supported: %v)", AlarmMetrics)
+				continue
+			}
+			lv := prof.Levels[m]
+			if lv.Warning == nil && lv.Alarm == nil {
+				v.add(mp, "needs warning and/or alarm")
+			}
+			for _, l := range []struct {
+				name string
+				l    *Limit
+			}{{"warning", lv.Warning}, {"alarm", lv.Alarm}} {
+				if l.l == nil {
+					continue
+				}
+				if (l.l.Above == nil) == (l.l.Below == nil) {
+					v.add(mp+"."+l.name, "set exactly one of above or below")
+				}
+				if l.l.Deadband < 0 {
+					v.add(mp+"."+l.name+".deadband", "must not be negative")
+				}
+			}
+			if w, a := lv.Warning, lv.Alarm; w != nil && a != nil {
+				switch {
+				case w.Above != nil && a.Above != nil && *a.Above < *w.Above:
+					v.add(mp, "alarm (above %g) is less severe than warning (above %g)", *a.Above, *w.Above)
+				case w.Below != nil && a.Below != nil && *a.Below > *w.Below:
+					v.add(mp, "alarm (below %g) is less severe than warning (below %g)", *a.Below, *w.Below)
+				case (w.Above != nil) != (a.Above != nil):
+					v.add(mp, "warning and alarm must both be above or both below")
+				}
+			}
+		}
+		if prof.Coward != nil {
+			for _, z := range append(slices.Clone(prof.Coward.Warning), prof.Coward.Alarm...) {
+				if !slices.Contains(cowardZones, z) {
+					v.add(p+".coward", "unknown zone %q (supported: %v)", z, cowardZones)
+				}
+			}
+		}
+		if prof.Trajectory != nil && !(prof.Trajectory.HorizonH > 0) {
+			v.add(p+".trajectory.horizon_h", "must be positive")
+		}
+	}
+	for i, pt := range c.Site.Points {
+		if pt.AlarmProfile != "" {
+			if _, ok := c.Site.AlarmProfiles[pt.AlarmProfile]; !ok {
+				v.add(fmt.Sprintf("site.points[%d].alarm_profile", i), "unknown profile %q", pt.AlarmProfile)
+			}
+		}
+	}
 }

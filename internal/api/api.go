@@ -14,10 +14,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
 
+	"github.com/timallfrey/tbs-sim/internal/alarms"
 	"github.com/timallfrey/tbs-sim/internal/app"
 	"github.com/timallfrey/tbs-sim/internal/calc"
 	"github.com/timallfrey/tbs-sim/internal/historian"
@@ -73,6 +75,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/values", s.values)
 	mux.HandleFunc("GET /api/coward", s.coward)
+	mux.HandleFunc("GET /api/alarms", s.alarmList)
+	mux.HandleFunc("GET /api/alarms/log", s.alarmLog)
+	mux.HandleFunc("POST /api/alarms/{id}/{action}", s.alarmAction)
 	mux.HandleFunc("GET /ws/live", s.live)
 	if s.webDir != "" {
 		mux.Handle("GET /", spa(s.webDir))
@@ -120,6 +125,62 @@ func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 		vs = []historian.PointValue{}
 	}
 	writeJSON(w, http.StatusOK, vs)
+}
+
+func (s *Server) alarmList(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.app.Alarms())
+}
+
+func (s *Server) alarmLog(w http.ResponseWriter, r *http.Request) {
+	q, err := parseQuery(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	es, err := s.app.Store().AlarmLog(r.Context(), historian.AlarmLogQuery{AlarmID: r.URL.Query().Get("id"), From: q.from, To: q.to, Limit: q.limit})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if es == nil {
+		es = []historian.AlarmLogEntry{}
+	}
+	writeJSON(w, http.StatusOK, es)
+}
+
+// alarmAction: POST /api/alarms/{id}/ack|shelve|unshelve with an optional
+// JSON body {"user": ..., "minutes": ..., "reason": ...}. Until users and
+// roles exist (M5) the user is whatever the client says, default "operator".
+func (s *Server) alarmAction(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		User    string  `json:"user"`
+		Minutes float64 `json:"minutes"`
+		Reason  string  `json:"reason"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "body: "+err.Error())
+			return
+		}
+	}
+	if body.User == "" {
+		body.User = "operator"
+	}
+	action := r.PathValue("action")
+	if action == "shelve" && strings.TrimSpace(body.Reason) == "" {
+		writeError(w, http.StatusBadRequest, "shelving needs a reason")
+		return
+	}
+	err := s.app.AlarmAction(r.PathValue("id"), action, body.User, time.Duration(body.Minutes*float64(time.Minute)), body.Reason)
+	switch {
+	case errors.Is(err, alarms.ErrUnknown):
+		writeError(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		a, _ := s.app.AlarmByID(r.PathValue("id"))
+		writeJSON(w, http.StatusOK, a)
+	}
 }
 
 // coward describes the Coward diagram so the HMI draws exactly what calc
@@ -281,7 +342,8 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.app.Config()
 	if write(live.Message{Type: live.TypeHello, Data: map[string]any{"site": cfg.Site.Name, "config_version": cfg.Version}}) != nil ||
-		write(live.Message{Type: live.TypeState, Data: s.app.State()}) != nil {
+		write(live.Message{Type: live.TypeState, Data: s.app.State()}) != nil ||
+		write(live.Message{Type: live.TypeAlarms, Data: s.app.Alarms()}) != nil {
 		return
 	}
 

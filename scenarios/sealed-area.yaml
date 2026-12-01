@@ -1,0 +1,22 @@
+# Scenario 3 (PLAN.md §8): sealed area approaching explosive.
+#
+# Seal 4A (P23, bank B) starts fuel-rich (20 % CH4, 8 % O2). From 30 min,
+# air leaks in: CH4 falls and O2 rises over 10 h toward 9 % CH4 / 16 % O2,
+# a path that crosses into the explosive triangle about 8.6 h into the ramp
+# (plus tube transit). The trajectory warning should fire hours before the
+# explosive alarm does.
+
+name: sealed-area
+description: Air ingress into Seal 4A drives it toward explosive.
+config: ../configs/2x20.yaml
+duration: 12h
+seed: 3
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}
+  P23: {co_ppm: 10, co2_pct: 1.8,  ch4_pct: 20,   o2_pct: 8.0}    # Seal 4A
+
+events:
+  - at: 30m
+    note: Seal 4A starts drawing air
+    gas: {point: P23, ramp: {ch4_pct: 9, o2_pct: 16}, over: 10h}

@@ -95,6 +95,26 @@ COMMON = """\
 """
 
 
+ALARM_PROFILES = """\
+  alarm_profiles:               # VERIFY: placeholder levels (PLAN.md §12)
+    default:                    # ventilated roadways
+      levels:
+        co_ppm:  {warning: {above: 30, deadband: 2},     alarm: {above: 50, deadband: 2}}
+        co2_pct: {warning: {above: 0.5, deadband: 0.05}, alarm: {above: 1.25, deadband: 0.05}}
+        ch4_pct: {warning: {above: 1.25, deadband: 0.05}, alarm: {above: 2.0, deadband: 0.05}}
+        o2_pct:  {warning: {below: 19.5, deadband: 0.1}, alarm: {below: 19.0, deadband: 0.1}}
+        graham:  {warning: {above: 0.5},                 alarm: {above: 1.0}}
+      coward: {warning: [fuel-rich], alarm: [explosive]}
+      trajectory: {horizon_h: 12}
+    seal:                       # seals and goaf: high CH4 and low O2 are normal
+      levels:
+        co_ppm:  {warning: {above: 50, deadband: 5},     alarm: {above: 100, deadband: 5}}
+        graham:  {warning: {above: 0.5},                 alarm: {above: 1.0}}
+      coward: {alarm: [explosive]}
+      trajectory: {horizon_h: 24}
+"""
+
+
 def tube_length(i):
     return 300 + (i * 397) % 5500
 
@@ -114,6 +134,8 @@ def point(i, bank, port):
         lines.append("      priority: 4")
     if name in DISABLED:
         lines.append("      enabled: false")
+    if "Seal" in name or "Goaf" in name:
+        lines.append("      alarm_profile: seal")
     if name == "Old Workings Seal":
         # Long tube into old workings: wider vacuum band.
         lines.append("      tube_faults: {purge_vacuum_max_kpa: 90}")
@@ -146,6 +168,7 @@ def build(layout, site, cabinets, banks, consumers, gc_pod):
     for cid, cname in consumers:
         out += [f"    - id: {cid}", f'      name: "{cname}"', "      kind: stub"]
     out.append(f"  gc_pod: {gc_pod}")
+    out.append(ALARM_PROFILES.rstrip("\n"))
     out += [
         "  map:",
         f"    width: {MAP_W}",

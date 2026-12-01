@@ -735,6 +735,53 @@ These are interpretations made in M3. The ones needing review are in §12.
   - `make web` runs the dev server with `/api` and `/ws` proxied.
 - **API additions:** `GET /api/values?point=&from=&to=&limit=` returns reported values. `GET /api/coward` returns the triangle, the region polygons and the zone definitions.
 
+### Alarms and state handling as built (M4)
+
+These are interpretations made in M4. The ones needing review are in §12.
+
+- **Engine (`internal/alarms`):**
+  - **Lifecycle (ISA-18.2 style):** active and unacknowledged → acknowledged → cleared. Cleared and acknowledged returns to normal and is removed. A cleared alarm awaiting acknowledgement stays listed.
+  - **Escalation** (warning → alarm) needs a fresh acknowledgement.
+  - **Shelving:** 1 min to 12 h, a reason is required, and it expires automatically.
+  - **Logging:** every transition goes to `alarm_log`. A changed value or message (e.g. a revised ETA) updates the current alarm without a log entry. Current alarms persist in `alarms_current`, so acknowledgements and shelves survive a restart.
+- **Point alarms, per alarm profile in the site config:**
+  - **Profiles** (`site.alarm_profiles`, each point picks one with `alarm_profile`, default `default`) hold the level alarms and these zone and trend options.
+  - **Level alarms** per gas and fire indicator: warning and alarm limits, `above` or `below`, with a deadband.
+  - **Coward zone alarms:** e.g. a ventilated roadway warns on fuel-rich and alarms on explosive; a seal alarms on explosive only.
+  - **Trajectory warning** with a horizon.
+  - **Rules:** only valid readings are evaluated, and a missing value leaves its alarm unchanged. The example configs ship `default` for ventilated roadways and `seal` for seals and goaf (where 35 % CH4 is normal). **Levels are placeholders.**
+- **Condition alarms:**
+  - **System:** PLC comms lost; room trip; sample pump inhibited; room alarm bits; room fan; UPS on battery (escalating to an alarm on low battery); UPS bypass; config mismatch; the PLC not seeing the app heartbeat (after a 5 s grace); historian writes lost.
+  - **Per bank fault:** analyser degraded is a warning; the rest are alarms.
+  - **Per tube fault:** a warning.
+  - **Stale reading:** a point not sampled for 2 × its revisit estimate + 60 s.
+- **States, not fault floods (suppression):**
+  - While a bank is tripped, inhibited, restarting, stopped, in manual, calibrating, bag- or GC-sampling, or holding, its stale-reading, bank-fault and tube alarms are suppressed. The room-fan alarm is suppressed during a room trip.
+  - Suppression applies **at raise time**, so a knock-on alarm is never annunciated even briefly. Suppressed alarms are recorded and clear without needing acknowledgement.
+  - The stale clock restarts when a bank resumes sampling, so a long restart purge doesn't flood stale alarms afterwards.
+  - With PLC comms down, every condition alarm except comms is **frozen** at its last known state; gas alarms stay visible.
+- **Time base:** alarm times follow the PLC clock, extrapolated at wall rate between updates (the same as wall time in production).
+- **Comms:**
+  - On reconnect the app records each bank's current state ("state on comms up: RestartPurge"), because it may have changed unseen during the outage.
+  - The client update interval is configurable; accelerated runs need it shorter than a read window, or readings are missed and logged as gaps.
+- **Power and outages:**
+  - Once the UPS has reported a low battery for `-ups-shutdown` (default 30 s), the server shuts down cleanly and records the reason.
+  - Every 10 s it records when it was last alive. On the next start, any downtime over 30 s is recorded as a gap event with its cause ("UPS battery low", "stopped normally", or "did not shut down cleanly").
+  - Nothing is back-filled.
+- **Sim power model:**
+  - When mains fails and the UPS runs flat, the plant goes dark and the PLC stops scanning.
+  - On power return the PLC cold-starts from retained memory (parameters survive) with every bank in RestartPurge, because the tubes went stagnant.
+  - A scenario `comms` event drops the tag server's link.
+- **Scenarios 3, 7–11** (`sealed-area`, `room-trip`, `pump-inhibit`, `mains-failure`, `ups-bypass`, `comms-lost`) run end to end in `internal/app/scenario_test.go` (sim → tag server → client → app), asserting on the alarm log and events. Normal operation must raise nothing at all.
+- **HMI:**
+  - **Alarms page:** Current, Shelved, Suppressed and History tabs; acknowledge, shelve with a reason, unshelve.
+  - **Top bar:** an alarm summary that flashes while anything is unacknowledged.
+  - **Severity marks** on the points table and map.
+  - **Point drawer:** the point's alarms, fire indicators and trend.
+  - **Coward diagram:** projection arrows with ETA.
+  - **Overview:** stale points in a non-sampling bank collapse into one line per bank.
+  - Until users exist (M5), actions are recorded against a name the operator types once.
+
 ## 10. Calculations (must be verified by the domain team)
 
 All constants live in **one package** (`calc/constants.go`), each with a source reference and a `// VERIFY` marker until the domain team signs it off. Every calculation needs table-driven tests with reference values supplied by the domain team.
@@ -754,7 +801,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
   - Le Chatelier mixing of CH4, CO, H2.
   - Without H2, label the result "CH4 + CO only — H2 not measured".
   - Method and constants from the domain team. **VERIFY.**
-- **Fire indicators** (formulas to be confirmed; N2 by difference noted as an assumption when not measured):
+- **Fire indicators** (built in M4: `calc/fire.go`; formulas to be confirmed; N2 by difference, argon included, noted as an assumption when not measured; O2 deficiency = 0.265 × N2 − O2; ratios not valid below 0.3 % O2 deficiency; Young's uses CO2 above fresh air):
   - Graham's ratio: CO / O2 deficiency.
   - Young's ratio: CO2 / O2 deficiency.
   - CO/CO2 ratio.
@@ -763,6 +810,10 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
   - Lab/GC only: C2H4 presence, C2H4/C2H6, H2/CO.
 - **Gas age:** transit = tube internal volume / purge flow. Shown as metadata; values are timestamped at analysis time.
 - **Trajectory:** a fit over the last N readings of a point on the Coward diagram, projected forward. Warn if the projection enters the explosive zone within a configurable horizon. Simple and explainable; no black box.
+  - Built in M4 (`calc/trajectory.go`): least squares on CH4 and O2 against time over the last 8 valid readings.
+  - It needs at least 5 readings spanning 30 min.
+  - The horizon is set per alarm profile. **VERIFY** all of these.
+  - In the sealed-area scenario it warned about 7.8 h before the seal went explosive.
 
 ---
 
@@ -809,6 +860,12 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Range cross-check tolerances per gas (`calc.CrossCheck…`), and the overlap region to check in.
 - [ ] Staleness thresholds in the HMI (due at 1.25 × revisit + 60 s, stale at 2 × + 60 s), and zone names and colours. Walk them through with operators.
 - [ ] Should the Coward diagram also show CO and H2 contributions, or stay CH4–air with combined combustibles on Ellicott only (M6)?
+- [ ] Alarm levels and deadbands in the example profiles (`default`, `seal`): CO, CO2, CH4, O2, Graham's ratio. What profiles do sites actually use?
+- [ ] Fire-indicator formulas and validity thresholds (O2 deficiency ≥ 0.3 %, CO2 excess ≥ 0.05 %), and whether Young's ratio uses excess CO2.
+- [ ] Trajectory: window (8 readings), minimum samples and span (5, 30 min), horizons (12 h ventilated, 24 h seal). Warning only, or escalate as the ETA shortens?
+- [ ] Stale-reading alarm: 2 × revisit + 60 s. Which bank states should suppress it (currently trip, inhibit, restart, stopped, manual, cal, bag, GC, holding)?
+- [ ] Shelving rules: maximum duration (12 h), who may shelve, and which alarms must never be shelvable (e.g. explosive).
+- [ ] UPS low-battery shutdown delay (30 s) and what else must happen on shutdown (e.g. notify the mine).
 - [ ] Should the sequencer skip tubes with a latched fault, or keep sampling them as it does now (readings marked invalid)?
 - [x] Purge pump arrangement: **purge pumps serve groups of points** (e.g. 21–30 and 31–40), per the maintenance-screen review. The sim still has one per bank, and M5 fixes that via plant hardware config.
 - [ ] Mimic valve and device naming (V51–V60, V102 on the reviewed screen): do these come from Norditech's own build drawings? If so, use them in the example layout; if not, use our own scheme and leave real names to site config.

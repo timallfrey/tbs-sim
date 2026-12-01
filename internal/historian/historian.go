@@ -6,9 +6,12 @@ package historian
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/timallfrey/tbs-sim/internal/calc"
 )
 
 // Reading is one analyser's part of one completed read window.
@@ -100,14 +103,44 @@ type GasValue struct {
 
 // PointValue is a point's reported values from one read window.
 type PointValue struct {
-	Time       time.Time           `json:"time"`
-	PointID    string              `json:"point_id"`
-	BankID     string              `json:"bank_id"`
-	Valid      bool                `json:"valid"`
-	Gases      map[string]GasValue `json:"gases"` // missing key: no usable value
-	CowardZone string              `json:"coward_zone"`
-	GasAgeS    *float32            `json:"gas_age_s"`
-	ResultSeq  int32               `json:"result_seq"`
+	Time       time.Time                 `json:"time"`
+	PointID    string                    `json:"point_id"`
+	BankID     string                    `json:"bank_id"`
+	Valid      bool                      `json:"valid"`
+	Gases      map[string]GasValue       `json:"gases"` // missing key: no usable value
+	CowardZone string                    `json:"coward_zone"`
+	GasAgeS    *float32                  `json:"gas_age_s"`
+	ResultSeq  int32                     `json:"result_seq"`
+	Indicators map[string]calc.Indicator `json:"indicators,omitempty"` // fire indicators: graham, young, co_co2, o2_deficiency
+}
+
+// AlarmLogEntry is one alarm transition.
+type AlarmLogEntry struct {
+	Time       time.Time       `json:"time"`
+	AlarmID    string          `json:"alarm_id"`
+	Transition string          `json:"transition"`
+	Kind       string          `json:"kind"`
+	Severity   string          `json:"severity"`
+	PointID    string          `json:"point_id,omitempty"`
+	BankID     string          `json:"bank_id,omitempty"`
+	Message    string          `json:"message"`
+	User       string          `json:"user,omitempty"`
+	Note       string          `json:"note,omitempty"`
+	Record     json.RawMessage `json:"record"`
+}
+
+// AlarmLogQuery selects alarm transitions, newest first.
+type AlarmLogQuery struct {
+	AlarmID  string
+	From, To time.Time
+	Limit    int // default 200
+}
+
+// AppStatus is the app's liveness record.
+type AppStatus struct {
+	LastSeen       time.Time
+	ShutdownReason string
+	ShutdownAt     time.Time
 }
 
 // PointValueQuery selects point values, newest first. Zero fields don't filter.
@@ -143,6 +176,16 @@ type Store interface {
 	LatestPointValues(ctx context.Context) ([]PointValue, error) // newest per point
 	Readings(ctx context.Context, q ReadingQuery) ([]Reading, error)
 	Events(ctx context.Context, q EventQuery) ([]Event, error)
+
+	InsertAlarmLog(ctx context.Context, es []AlarmLogEntry) error
+	AlarmLog(ctx context.Context, q AlarmLogQuery) ([]AlarmLogEntry, error)
+	SaveAlarm(ctx context.Context, id string, record json.RawMessage, at time.Time) error
+	DeleteAlarm(ctx context.Context, id string) error
+	LoadAlarms(ctx context.Context) ([]json.RawMessage, error)
+
+	TouchStatus(ctx context.Context, now time.Time) error
+	SetShutdown(ctx context.Context, reason string, at time.Time) error // reason "" clears it
+	LoadStatus(ctx context.Context) (AppStatus, error)
 	Close()
 }
 
@@ -166,10 +209,13 @@ type Memory struct {
 	commands []Command
 	tubes    []TubeSample
 	values   []PointValue
+	alog     []AlarmLogEntry
+	current  map[string]json.RawMessage
+	status   AppStatus
 }
 
 // NewMemory returns an in-memory store.
-func NewMemory() *Memory { return &Memory{maxRows: 200_000} }
+func NewMemory() *Memory { return &Memory{maxRows: 200_000, current: map[string]json.RawMessage{}} }
 
 func capped[T any](s []T, n int) []T {
 	if len(s) > n {
@@ -293,6 +339,74 @@ func (m *Memory) LatestPointValues(_ context.Context) ([]PointValue, error) {
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+func (m *Memory) InsertAlarmLog(_ context.Context, es []AlarmLogEntry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.alog = capped(append(m.alog, es...), m.maxRows)
+	return nil
+}
+
+func (m *Memory) AlarmLog(_ context.Context, q AlarmLogQuery) ([]AlarmLogEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []AlarmLogEntry
+	n := limit(q.Limit, 200)
+	for i := len(m.alog) - 1; i >= 0 && len(out) < n; i-- {
+		e := m.alog[i]
+		if (q.AlarmID == "" || e.AlarmID == q.AlarmID) && inRange(e.Time, q.From, q.To) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (m *Memory) SaveAlarm(_ context.Context, id string, rec json.RawMessage, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.current[id] = rec
+	return nil
+}
+
+func (m *Memory) DeleteAlarm(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.current, id)
+	return nil
+}
+
+func (m *Memory) LoadAlarms(context.Context) ([]json.RawMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []json.RawMessage
+	for _, r := range m.current {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (m *Memory) TouchStatus(_ context.Context, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.status.LastSeen = now
+	return nil
+}
+
+func (m *Memory) SetShutdown(_ context.Context, reason string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.status.ShutdownReason, m.status.ShutdownAt = reason, at
+	if reason == "" {
+		m.status.ShutdownAt = time.Time{}
+	}
+	return nil
+}
+
+func (m *Memory) LoadStatus(context.Context) (AppStatus, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.status, nil
 }
 
 func (m *Memory) Close() {}

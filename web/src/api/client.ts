@@ -1,4 +1,4 @@
-import type { AppEvent, CowardInfo, PointValue, SiteConfig } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CowardInfo, PointValue, SiteConfig } from "./types";
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
@@ -14,7 +14,18 @@ async function get<T>(path: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error ?? `${r.status} ${r.statusText}`);
+  return data as T;
+}
+
 export const api = {
+  alarms: () => get<AlarmRecord[]>("/api/alarms"),
+  alarmLog: (limit = 200) => get<AlarmLogEntry[]>(`/api/alarms/log?limit=${limit}`),
+  alarmAction: (id: string, action: "ack" | "shelve" | "unshelve", body: { user: string; minutes?: number; reason?: string }) =>
+    post<AlarmRecord>(`/api/alarms/${encodeURIComponent(id)}/${action}`, body),
   config: () => get<SiteConfig>("/api/config"),
   coward: () => get<CowardInfo>("/api/coward"),
   events: (limit = 50) => get<AppEvent[]>(`/api/events?limit=${limit}`),

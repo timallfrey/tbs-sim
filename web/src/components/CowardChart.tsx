@@ -13,6 +13,8 @@ export interface TrailPoint {
 export interface Trail {
   id: string; // point ID
   pts: TrailPoint[]; // oldest first
+  /** Straight-line projection, drawn when it enters the explosive zone. */
+  projection?: { from: { ch4_pct: number; o2_pct: number }; to: { ch4_pct: number; o2_pct: number }; etaH: number };
 }
 
 const M = { l: 44, r: 16, t: 12, b: 34 };
@@ -114,6 +116,34 @@ export function CowardChart({
         />
         <polygon points={poly(info.triangle)} fill="none" stroke={ZONE_COLOR.explosive} strokeWidth={1.5} />
 
+        <defs>
+          <marker id="proj-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill={ZONE_COLOR.explosive} />
+          </marker>
+        </defs>
+        {trails
+          .filter((tr) => tr.projection)
+          .map((tr) => {
+            const p = tr.projection!;
+            return (
+              <g key={`proj-${tr.id}`}>
+                <line
+                  x1={s.x(p.from.ch4_pct)}
+                  y1={s.y(p.from.o2_pct)}
+                  x2={s.x(p.to.ch4_pct)}
+                  y2={s.y(p.to.o2_pct)}
+                  stroke={ZONE_COLOR.explosive}
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  markerEnd="url(#proj-arrow)"
+                />
+                <text x={s.x(p.from.ch4_pct) - 8} y={s.y(p.from.o2_pct) + 22} textAnchor="end" style={{ fill: ZONE_COLOR.explosive, fontWeight: 600 }}>
+                  {tr.id} explosive in ~{p.etaH < 1 ? `${Math.round(p.etaH * 60)} min` : `${p.etaH.toFixed(1)} h`}
+                </text>
+                <title>{`${tr.id} projected to enter the explosive zone in about ${p.etaH.toFixed(1)} h (straight-line trend)`}</title>
+              </g>
+            );
+          })}
         {placeLabels(trails, s, ch4Max).map(({ tr, showLabel }) => {
           const valid = tr.pts.filter((p) => p.valid);
           if (!valid.length) return null;

@@ -32,7 +32,19 @@ export function Explosibility() {
   const [scale, setScale] = useState(20);
   const [hideAir, setHideAir] = useState(true);
   const { values, error } = useValues(undefined, windowS);
-  const trails = useMemo(() => buildTrails(values), [values]);
+  const projections = live.state?.points.filter((p) => p.trajectory?.enters_explosive) ?? [];
+  const trails = useMemo(() => {
+    const ts = buildTrails(values);
+    for (const p of projections) {
+      const t = p.trajectory!;
+      const proj = { from: t.from, to: t.to, etaH: (t.eta_ns ?? 0) / 3.6e12 };
+      const tr = ts.find((x) => x.id === p.id);
+      if (tr) tr.projection = proj;
+      else ts.push({ id: p.id, pts: [], projection: proj });
+    }
+    return ts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values, projections.map((p) => `${p.id}:${p.trajectory?.eta_ns}`).join()]);
 
   if (!live.coward || !live.state) return <div className="empty">Waiting for the server…</div>;
   // Points sitting at fresh air add clutter at the top-left; hide them unless asked.
@@ -76,8 +88,15 @@ export function Explosibility() {
               ))}
             <span>Trails fade with age; click a point for detail.</span>
           </div>
+          {projections.length > 0 && (
+            <div style={{ color: "var(--bad)", fontWeight: 600, marginTop: 8 }}>
+              Trending toward explosive:{" "}
+              {projections.map((p) => `${p.id} (~${((p.trajectory!.eta_ns ?? 0) / 3.6e12).toFixed(1)} h)`).join(", ")}
+            </div>
+          )}
           <p className="faint" style={{ marginBottom: 0 }}>
-            {live.coward.note} Triangle vertices are placeholders pending domain sign-off.
+            {live.coward.note} Dashed arrows are straight-line projections of recent readings. Triangle vertices are placeholders pending
+            domain sign-off.
           </p>
         </div>
       </div>
@@ -90,6 +109,7 @@ export function Explosibility() {
               <th className="r">CH₄ %</th>
               <th className="r">O₂ %</th>
               <th>Zone</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -103,6 +123,7 @@ export function Explosibility() {
                   <td>
                     <ZoneChip zone={p.latest!.coward_zone} />
                   </td>
+                  <td>{p.trajectory?.enters_explosive && <span className="tag bad">trending</span>}</td>
                 </tr>
               ))}
           </tbody>

@@ -3,7 +3,9 @@ import type { AppEvent, PointValue, State } from "../api/types";
 import { cowardScale } from "../components/CowardChart";
 import { conditions } from "../components/StatusBanner";
 import { ticks, timeTicks } from "../components/TrendChart";
-import { initialLive, liveReducer, plcNowMs } from "../live/store";
+import { alarmSummary, annunciated, initialLive, liveReducer, plcNowMs } from "../live/store";
+import { alarmState } from "../components/AlarmTable";
+import type { AlarmRecord } from "../api/types";
 import { mergeValues } from "../live/useValues";
 import { buildTrails } from "../pages/Explosibility";
 import { fmtAge, fmtGas, freshness } from "./format";
@@ -129,5 +131,35 @@ describe("charts", () => {
     const s = cowardScale(100, 100, 20, 22);
     expect(s.x(20)).toBe(s.x(60));
     expect(s.y(0)).toBeGreaterThan(s.y(20));
+  });
+});
+
+const alarm = (over: Partial<AlarmRecord>): AlarmRecord => ({
+  id: "x", kind: "level", severity: "alarm", message: "m", condition: false, active: true, acked: false, raised_at: "2026-01-01T00:00:00Z", ...over,
+});
+
+describe("alarms", () => {
+  const now = Date.parse("2026-01-01T01:00:00Z");
+  it("leaves shelved and suppressed alarms out of the summary", () => {
+    const as = [
+      alarm({ id: "a" }),
+      alarm({ id: "b", severity: "warning", acked: true }),
+      alarm({ id: "c", suppressed: "room trip" }),
+      alarm({ id: "d", shelved_until: "2026-01-01T02:00:00Z" }),
+      alarm({ id: "e", shelved_until: "2026-01-01T00:30:00Z" }), // shelve expired
+    ];
+    expect(annunciated(as, now).map((a) => a.id)).toEqual(["a", "b", "e"]);
+    expect(alarmSummary(as, now)).toEqual({ unacked: 2, activeAlarm: 2, activeWarning: 1, total: 3 });
+  });
+  it("names alarm states", () => {
+    expect(alarmState(alarm({}), now)).toBe("Active, unacknowledged");
+    expect(alarmState(alarm({ acked: true }), now)).toBe("Active, acknowledged");
+    expect(alarmState(alarm({ active: false }), now)).toBe("Cleared, unacknowledged");
+    expect(alarmState(alarm({ suppressed: "x" }), now)).toBe("Suppressed");
+    expect(alarmState(alarm({ shelved_until: "2026-01-01T02:00:00Z" }), now)).toBe("Shelved");
+  });
+  it("stores the alarm list from the feed", () => {
+    const s = liveReducer(initialLive, { type: "feed", at: 0, msg: { type: "alarms", data: [alarm({})] } });
+    expect(s.alarms).toHaveLength(1);
   });
 });

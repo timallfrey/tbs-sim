@@ -144,3 +144,30 @@ svg .gridline { stroke: #1f2833; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
 @media (max-width: 1100px) { .split { grid-template-columns: 1fr; } }
 .empty { padding: 24px; text-align: center; color: var(--muted); }
+
+/* Alarms */
+.sev { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 3px; letter-spacing: 0.04em; }
+.sev.alarm { background: var(--bad); color: #fff; }
+.sev.warning { background: var(--warn); color: #1a1200; }
+.alarm-row.quiet td { color: var(--muted); }
+.alarm-row.unacked.alarm td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+.alarm-row.unacked.warning td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.alarm-toolbar { display: flex; gap: 16px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.text-in { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font: inherit; }
+.btn {
+  display: inline-flex; align-items: center; gap: 4px; background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 5px; padding: 2px 9px; cursor: pointer; margin-right: 4px; font-size: 12px;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.shelve-form { display: flex; gap: 6px; margin-top: 6px; }
+.alarm-pill { text-decoration: none; color: var(--text); }
+.alarm-pill.bad { border-color: var(--bad); }
+.alarm-pill.warn { border-color: var(--warn); }
+.alarm-pill.unacked { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { background: #3a1d1d; } }
+@media (prefers-reduced-motion: reduce) { .alarm-pill.unacked { animation: none; outline: 2px solid var(--bad); } }
+.alarm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 6px; }
+.alarm-dot.alarm { background: var(--bad); }
+.alarm-dot.warning { background: var(--warn); }
+.indicators { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }

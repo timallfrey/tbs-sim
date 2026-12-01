@@ -3,6 +3,7 @@ package historian
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"regexp"
@@ -222,10 +223,10 @@ func (p *Postgres) InsertPointValues(ctx context.Context, vs []PointValue) error
 			gases = map[string]GasValue{}
 		}
 		b.Queue(`INSERT INTO point_values (time, point_id, bank_id, valid, co_ppm, co2_pct, ch4_pct, o2_pct,
-			coward_zone, gas_age_s, result_seq, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			coward_zone, gas_age_s, result_seq, detail, indicators) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 			ON CONFLICT DO NOTHING`,
 			v.Time, v.PointID, v.BankID, v.Valid, gasCol(gases, GasCO), gasCol(gases, GasCO2), gasCol(gases, GasCH4),
-			gasCol(gases, GasO2), v.CowardZone, v.GasAgeS, v.ResultSeq, gases)
+			gasCol(gases, GasO2), v.CowardZone, v.GasAgeS, v.ResultSeq, gases, v.Indicators)
 	}
 	if err := p.sendBatch(ctx, b); err != nil {
 		return fmt.Errorf("insert point values: %w", err)
@@ -233,11 +234,11 @@ func (p *Postgres) InsertPointValues(ctx context.Context, vs []PointValue) error
 	return nil
 }
 
-const pointValueCols = `time, point_id, bank_id, valid, coward_zone, gas_age_s, result_seq, detail`
+const pointValueCols = `time, point_id, bank_id, valid, coward_zone, gas_age_s, result_seq, detail, indicators`
 
 func scanPointValue(row pgx.CollectableRow) (PointValue, error) {
 	var v PointValue
-	err := row.Scan(&v.Time, &v.PointID, &v.BankID, &v.Valid, &v.CowardZone, &v.GasAgeS, &v.ResultSeq, &v.Gases)
+	err := row.Scan(&v.Time, &v.PointID, &v.BankID, &v.Valid, &v.CowardZone, &v.GasAgeS, &v.ResultSeq, &v.Gases, &v.Indicators)
 	v.Time = v.Time.UTC()
 	return v, err
 }
@@ -265,6 +266,104 @@ func (p *Postgres) LatestPointValues(ctx context.Context) ([]PointValue, error) 
 		return nil, fmt.Errorf("query latest point values: %w", err)
 	}
 	return pgx.CollectRows(rows, scanPointValue)
+}
+
+func (p *Postgres) InsertAlarmLog(ctx context.Context, es []AlarmLogEntry) error {
+	b := &pgx.Batch{}
+	for _, e := range es {
+		b.Queue(`INSERT INTO alarm_log (time, alarm_id, transition, kind, severity, point_id, bank_id, message, user_name, note, record)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			e.Time, e.AlarmID, e.Transition, e.Kind, e.Severity, nullable(e.PointID), nullable(e.BankID), e.Message,
+			nullable(e.User), nullable(e.Note), e.Record)
+	}
+	if err := p.sendBatch(ctx, b); err != nil {
+		return fmt.Errorf("insert alarm log: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) AlarmLog(ctx context.Context, q AlarmLogQuery) ([]AlarmLogEntry, error) {
+	where, args := "TRUE", []any{}
+	if q.AlarmID != "" {
+		args = append(args, q.AlarmID)
+		where += fmt.Sprintf(" AND alarm_id = $%d", len(args))
+	}
+	where, args = timeFilter(where, args, q.From, q.To)
+	args = append(args, limit(q.Limit, 200))
+	rows, err := p.pool.Query(ctx, `SELECT time, alarm_id, transition, kind, severity, COALESCE(point_id, ''), COALESCE(bank_id, ''),
+		message, COALESCE(user_name, ''), COALESCE(note, ''), record FROM alarm_log WHERE `+where+
+		fmt.Sprintf(" ORDER BY time DESC LIMIT $%d", len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query alarm log: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AlarmLogEntry, error) {
+		var e AlarmLogEntry
+		err := row.Scan(&e.Time, &e.AlarmID, &e.Transition, &e.Kind, &e.Severity, &e.PointID, &e.BankID, &e.Message, &e.User, &e.Note, &e.Record)
+		e.Time = e.Time.UTC()
+		return e, err
+	})
+}
+
+func (p *Postgres) SaveAlarm(ctx context.Context, id string, rec json.RawMessage, at time.Time) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO alarms_current (alarm_id, record, updated_at) VALUES ($1, $2, $3)
+		ON CONFLICT (alarm_id) DO UPDATE SET record = EXCLUDED.record, updated_at = EXCLUDED.updated_at`, id, rec, at)
+	if err != nil {
+		return fmt.Errorf("save alarm: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) DeleteAlarm(ctx context.Context, id string) error {
+	if _, err := p.pool.Exec(ctx, `DELETE FROM alarms_current WHERE alarm_id = $1`, id); err != nil {
+		return fmt.Errorf("delete alarm: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) LoadAlarms(ctx context.Context) ([]json.RawMessage, error) {
+	rows, err := p.pool.Query(ctx, `SELECT record FROM alarms_current ORDER BY alarm_id`)
+	if err != nil {
+		return nil, fmt.Errorf("load alarms: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
+}
+
+func (p *Postgres) TouchStatus(ctx context.Context, now time.Time) error {
+	if _, err := p.pool.Exec(ctx, `UPDATE app_status SET last_seen = $1 WHERE id = 1`, now); err != nil {
+		return fmt.Errorf("touch status: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) SetShutdown(ctx context.Context, reason string, at time.Time) error {
+	var atArg any = at
+	if reason == "" {
+		atArg = nil
+	}
+	if _, err := p.pool.Exec(ctx, `UPDATE app_status SET shutdown_reason = $1, shutdown_at = $2 WHERE id = 1`, nullable(reason), atArg); err != nil {
+		return fmt.Errorf("set shutdown: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) LoadStatus(ctx context.Context) (AppStatus, error) {
+	var st AppStatus
+	var last, at *time.Time
+	var reason *string
+	err := p.pool.QueryRow(ctx, `SELECT last_seen, shutdown_reason, shutdown_at FROM app_status WHERE id = 1`).Scan(&last, &reason, &at)
+	if err != nil {
+		return st, fmt.Errorf("load status: %w", err)
+	}
+	if last != nil {
+		st.LastSeen = last.UTC()
+	}
+	if reason != nil {
+		st.ShutdownReason = *reason
+	}
+	if at != nil {
+		st.ShutdownAt = at.UTC()
+	}
+	return st, nil
 }
 
 // timeFilter adds optional time bounds to a WHERE clause.

@@ -104,6 +104,9 @@ type PointState struct {
 	// Latest is the newest reported value (possibly from before an app
 	// restart; its Time gives its true age). nil = never sampled.
 	Latest *historian.PointValue `json:"latest"`
+
+	Alarm      string                 `json:"alarm,omitempty"`      // worst annunciated active alarm: warning or alarm
+	Trajectory *calc.TrajectoryResult `json:"trajectory,omitempty"` // latest CH4/O2 projection, if evaluated
 }
 
 // AnalyserState is one analyser.

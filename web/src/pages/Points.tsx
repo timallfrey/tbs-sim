@@ -51,6 +51,7 @@ export function Points() {
               <tr key={p.id} onClick={() => openPoint(p.id)} className={`${selected === p.id ? "selected" : ""} ${p.enabled ? "" : "disabled"}`}>
                 <td className="mono">
                   {p.id}
+                  {p.alarm && <span className={`alarm-dot ${p.alarm}`} title={`Active ${p.alarm}`} />}
                   {sampling && (
                     <span title="Being sampled now" style={{ color: "var(--accent)" }}>
                       {" "}

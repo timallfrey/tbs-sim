@@ -2,9 +2,11 @@ package historian
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,6 +179,49 @@ func TestPointValues(t *testing.T) {
 			}
 			if len(latest) != 3 || byID["P01"].ResultSeq != 2 || byID["P02"].ResultSeq != 3 || len(byID["P03"].Gases) != 0 {
 				t.Errorf("latest %+v", latest)
+			}
+		})
+	}
+}
+
+func TestAlarmStorageAndStatus(t *testing.T) {
+	for name, s := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			rec := json.RawMessage(`{"id":"point:P05:co_ppm","severity":"alarm"}`)
+			es := []AlarmLogEntry{
+				{Time: t0, AlarmID: "point:P05:co_ppm", Transition: "raise", Kind: "level", Severity: "warning", PointID: "P05", BankID: "A", Message: "m1", Record: rec},
+				{Time: t0.Add(time.Minute), AlarmID: "point:P05:co_ppm", Transition: "ack", Kind: "level", Severity: "warning", Message: "m1", User: "op", Record: rec},
+				{Time: t0.Add(2 * time.Minute), AlarmID: "sys:comms", Transition: "raise", Kind: "comms", Severity: "alarm", Message: "m2", Record: rec},
+			}
+			if err := s.InsertAlarmLog(ctx, es); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.AlarmLog(ctx, AlarmLogQuery{AlarmID: "point:P05:co_ppm"})
+			if err != nil || len(got) != 2 || got[0].Transition != "ack" || got[0].User != "op" || got[1].PointID != "P05" {
+				t.Fatalf("alarm log %+v %v", got, err)
+			}
+
+			s.SaveAlarm(ctx, "a", rec, t0)
+			s.SaveAlarm(ctx, "b", rec, t0)
+			s.SaveAlarm(ctx, "a", json.RawMessage(`{"id":"a2"}`), t0)
+			s.DeleteAlarm(ctx, "b")
+			cur, err := s.LoadAlarms(ctx)
+			if err != nil || len(cur) != 1 || !strings.Contains(string(cur[0]), "a2") {
+				t.Fatalf("current %s %v", cur, err)
+			}
+
+			if err := s.TouchStatus(ctx, t0); err != nil {
+				t.Fatal(err)
+			}
+			s.SetShutdown(ctx, "UPS low battery", t0.Add(time.Second))
+			st, _ := s.LoadStatus(ctx)
+			if !st.LastSeen.Equal(t0) || st.ShutdownReason != "UPS low battery" || !st.ShutdownAt.Equal(t0.Add(time.Second)) {
+				t.Errorf("status %+v", st)
+			}
+			s.SetShutdown(ctx, "", time.Time{})
+			if st, _ = s.LoadStatus(ctx); st.ShutdownReason != "" || !st.ShutdownAt.IsZero() {
+				t.Errorf("cleared status %+v", st)
 			}
 		})
 	}

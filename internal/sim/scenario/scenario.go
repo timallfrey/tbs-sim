@@ -49,6 +49,13 @@ type Event struct {
 	Room     *RoomEvent     `yaml:"room"`
 	UPS      *UPSEvent      `yaml:"ups"`
 	Cmd      *CmdEvent      `yaml:"cmd"`
+	Comms    *CommsEvent    `yaml:"comms"`
+}
+
+// CommsEvent takes the PLC's link to the app down or up (the tag server
+// drops clients and refuses connections while down).
+type CommsEvent struct {
+	Down bool `yaml:"down"`
 }
 
 // GasEvent steps (set) or ramps (ramp + over) gas at a sample point.
@@ -165,13 +172,13 @@ func (s *Scenario) check() error {
 	for i, e := range s.Events {
 		p := fmt.Sprintf("events[%d]", i)
 		n := 0
-		for _, set := range []bool{e.Gas != nil, e.Tube != nil, e.Analyser != nil, e.Room != nil, e.UPS != nil, e.Cmd != nil} {
+		for _, set := range []bool{e.Gas != nil, e.Tube != nil, e.Analyser != nil, e.Room != nil, e.UPS != nil, e.Cmd != nil, e.Comms != nil} {
 			if set {
 				n++
 			}
 		}
 		if n != 1 {
-			bad("%s: exactly one of gas, tube, analyser, room, ups, cmd is required", p)
+			bad("%s: exactly one of gas, tube, analyser, room, ups, cmd, comms is required", p)
 			continue
 		}
 		if e.At < 0 {
@@ -396,6 +403,11 @@ func (e *Event) Describe() string {
 		return "UPS change"
 	case e.Cmd != nil:
 		return "command " + e.Cmd.Code
+	case e.Comms != nil:
+		if e.Comms.Down {
+			return "PLC comms down"
+		}
+		return "PLC comms up"
 	}
 	return ""
 }

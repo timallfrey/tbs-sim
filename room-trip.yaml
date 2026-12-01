@@ -1,0 +1,25 @@
+# Scenario 7 (PLAN.md §8): room trip on the hazardous side.
+#
+# The room safety system cuts hazardous-area power at 20 min (e.g. a gas
+# detector trip) and restores it at 40 min. Expected: one room-trip alarm;
+# banks in HazTrip; no tube, pump, flow or analyser faults; no stale-reading
+# alarms during the trip or the restart; after reset, the restart purge,
+# analyser settling, then sampling resumes.
+
+name: room-trip
+description: Hazardous-area power trips for 20 minutes.
+config: ../configs/2x20.yaml
+duration: 4h
+seed: 7
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}
+  P05: {co_ppm: 15, co2_pct: 2.5,  ch4_pct: 35,   o2_pct: 5.0}
+
+events:
+  - at: 20m
+    note: Room system trips hazardous-area power
+    room: {haz_power: false, fan: false}
+  - at: 40m
+    note: Room system reset
+    room: {haz_power: true, fan: true}

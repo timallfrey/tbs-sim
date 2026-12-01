@@ -20,6 +20,10 @@ type Site struct {
 	InterfaceConsumers []InterfaceConsumer `yaml:"interface_consumers" json:"interface_consumers"`
 	GCPod              *GCPod              `yaml:"gc_pod" json:"gc_pod"` // optional module
 	Map                *SiteMap            `yaml:"map" json:"map"`       // optional mine plan for the HMI map
+
+	// AlarmProfiles are named sets of alarm levels (app only). A point uses
+	// its alarm_profile, or the profile named "default".
+	AlarmProfiles map[string]AlarmProfile `yaml:"alarm_profiles" json:"alarm_profiles"`
 }
 
 // Cabinet is a control cabinet on the non-hazardous side.
@@ -161,9 +165,10 @@ type Point struct {
 	Tube         Tube                `yaml:"tube" json:"tube"`
 	TubeFaults   *TubeFaultsOverride `yaml:"tube_faults" json:"tube_faults"`
 	Map          *MapPos             `yaml:"map" json:"map"`
-	Route        []MapPos            `yaml:"route" json:"route"`       // tube route on the plan, surface → point; optional
-	Enabled      *bool               `yaml:"enabled" json:"enabled"`   // default true
-	Priority     int                 `yaml:"priority" json:"priority"` // default 1; N ≥ 2 = also sampled every N slots
+	Route        []MapPos            `yaml:"route" json:"route"`                 // tube route on the plan, surface → point; optional
+	Enabled      *bool               `yaml:"enabled" json:"enabled"`             // default true
+	Priority     int                 `yaml:"priority" json:"priority"`           // default 1 (base order); N ≥ 2 = every N slots instead
+	AlarmProfile string              `yaml:"alarm_profile" json:"alarm_profile"` // default: the "default" profile, if any
 
 	Number int `yaml:"-" json:"-"` // 1-based point number in the tag contract
 }
@@ -179,6 +184,56 @@ type Tube struct {
 }
 
 // MapPos is a point's position on the mine plan, in plan coordinates.
+// Alarm metrics: the reported gases and the fire indicators.
+var AlarmMetrics = []string{"co_ppm", "co2_pct", "ch4_pct", "o2_pct", "graham", "young", "co_co2"}
+
+// AlarmProfile is a set of alarm levels for a kind of point (e.g.
+// ventilated roadway vs sealed goaf, where 35 % CH4 is normal).
+type AlarmProfile struct {
+	Levels     map[string]MetricLevels `yaml:"levels" json:"levels"` // by AlarmMetrics name
+	Coward     *CowardAlarms           `yaml:"coward" json:"coward"`
+	Trajectory *TrajectoryAlarm        `yaml:"trajectory" json:"trajectory"` // nil = off
+}
+
+// MetricLevels are a metric's warning and alarm limits.
+type MetricLevels struct {
+	Warning *Limit `yaml:"warning" json:"warning"`
+	Alarm   *Limit `yaml:"alarm" json:"alarm"`
+}
+
+// Limit trips when the value is at or above Above, or at or below Below
+// (set exactly one). It resets once the value is back past the limit by
+// Deadband.
+type Limit struct {
+	Above    *float64 `yaml:"above" json:"above,omitempty"`
+	Below    *float64 `yaml:"below" json:"below,omitempty"`
+	Deadband float64  `yaml:"deadband" json:"deadband,omitempty"`
+}
+
+// CowardAlarms raise on explosibility zones (calc.CowardZone names).
+type CowardAlarms struct {
+	Warning []string `yaml:"warning" json:"warning"`
+	Alarm   []string `yaml:"alarm" json:"alarm"`
+}
+
+// TrajectoryAlarm warns when a point's CH4/O2 trend projects into the
+// explosive zone within the horizon.
+type TrajectoryAlarm struct {
+	HorizonH float64 `yaml:"horizon_h" json:"horizon_h"`
+}
+
+// PointAlarmProfile returns the profile a point uses, or nil for none.
+func (c *Config) PointAlarmProfile(p *Point) *AlarmProfile {
+	name := p.AlarmProfile
+	if name == "" {
+		name = "default"
+	}
+	if prof, ok := c.Site.AlarmProfiles[name]; ok {
+		return &prof
+	}
+	return nil
+}
+
 // SiteMap is a simple 2D mine plan in plan coordinates (PoC: polylines;
 // DXF survey import later). y grows downwards, as in SVG.
 type SiteMap struct {

@@ -164,9 +164,13 @@ func (l *sampleLine) step(now time.Time, in Composition) Composition {
 	return l.out
 }
 
+// Powered reports whether the building has power: mains, or UPS runtime left.
+func (p *Plant) Powered() bool { return p.UPS.MainsOK || p.UPS.RuntimeMin > 0 }
+
 // Update implements simio.Source.
 func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *simio.Inputs) {
-	powered := p.Room.HazPowerOK // K1/K2 follow the room system
+	building := p.Powered()
+	powered := p.Room.HazPowerOK && building // K1/K2 follow the room system, which needs power too
 	var purgeOn, sampleOn [contract.MaxBanks]bool
 	for b := range contract.MaxBanks {
 		purgeOn[b] = powered && out.PurgePump[b]
@@ -239,11 +243,11 @@ func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *
 		hv = *p.Room.HazVoltageOverride
 	}
 	in.Room = simio.Room{
-		HazPowerOK:        p.Room.HazPowerOK,
-		SamplePumpPermit:  p.Room.SamplePumpPermit,
-		FanOK:             p.Room.FanOK,
+		HazPowerOK:        p.Room.HazPowerOK && building,
+		SamplePumpPermit:  p.Room.SamplePumpPermit && building,
+		FanOK:             p.Room.FanOK && building,
 		Alarm:             p.Room.Alarm,
-		HazVoltagePresent: hv,
+		HazVoltagePresent: hv && building,
 	}
 
 	// UPS.

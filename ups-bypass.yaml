@@ -1,0 +1,19 @@
+# Scenario 10 (PLAN.md §8): UPS left in bypass after maintenance.
+#
+# The UPS goes into bypass at 15 min and is left there until 75 min.
+# Expected: a UPS-bypass warning that stays active (and can be acknowledged
+# or shelved) until the bypass is removed. Sampling is unaffected.
+
+name: ups-bypass
+description: UPS left in bypass for an hour.
+config: ../configs/2x20.yaml
+duration: 1h30m
+seed: 10
+
+events:
+  - at: 15m
+    note: UPS switched to bypass for maintenance
+    ups: {bypass: true}
+  - at: 75m
+    note: UPS back online
+    ups: {bypass: false}

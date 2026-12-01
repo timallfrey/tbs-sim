@@ -76,6 +76,18 @@ type Server struct {
 
 	mu      sync.Mutex
 	clients map[*websocket.Conn]bool
+	down    bool
+}
+
+// SetAvailable takes the server down (dropping clients and refusing new
+// ones, as if the network link failed) or brings it back.
+func (s *Server) SetAvailable(up bool) {
+	s.mu.Lock()
+	s.down = !up
+	s.mu.Unlock()
+	if !up {
+		s.Close()
+	}
 }
 
 // Close disconnects every client.
@@ -98,6 +110,13 @@ func New(plc PLC, log *slog.Logger) *Server {
 // ServeHTTP upgrades to a WebSocket and serves the protocol until the
 // client goes away.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	down := s.down
+	s.mu.Unlock()
+	if down {
+		http.Error(w, "link down", http.StatusServiceUnavailable)
+		return
+	}
 	conn, err := s.up.Upgrade(w, r, nil)
 	if err != nil {
 		return // Upgrade has replied

@@ -47,6 +47,34 @@ const (
 	CrossCheckO2Pct  = 0.3
 )
 
+// Fire indicators (PLAN.md §10). N2 is taken by difference when not
+// measured: N2 = 100 − O2 − CO2 − CH4 − CO (argon included, an
+// assumption). O2 deficiency = (AirO2Pct / AirN2Pct) × N2 − O2, the classic
+// 0.265 × N2 − O2.
+// Source: standard mine-fire ratio definitions.
+// VERIFY: formulas, the by-difference N2 assumption, whether Young's ratio
+// uses CO2 in excess of fresh air (as here), and the validity thresholds.
+const (
+	AirN2Pct = 100 - AirO2Pct - AirCO2Pct // by difference, argon included
+
+	// Ratios built on O2 deficiency are meaningless when the deficiency is
+	// tiny (noise dominates): below this they are reported as not valid.
+	FireRatioMinO2DeficiencyPct = 0.3
+	// CO/CO2 needs some CO2 above fresh air to mean anything.
+	FireRatioMinCO2ExcessPct = 0.05
+)
+
+// Trajectory toward the explosive zone (PLAN.md §10): a straight-line fit
+// over a point's recent CH4/O2 readings, projected forward.
+// Source: none; simple and explainable by design.
+// VERIFY: minimum samples and span, and default horizons (set per alarm
+// profile in the site config).
+const (
+	TrajectoryMinSamples    = 5
+	TrajectoryMinSpanMin    = 30
+	TrajectoryWindowSamples = 8 // fit over a point's last N valid readings
+)
+
 // RestartPurgeMargin multiplies the longest tube transit in a bank to give the
 // restart purge time (PLAN.md §4: "the longest-tube transit plus a margin").
 //

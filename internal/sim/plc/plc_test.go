@@ -566,3 +566,29 @@ func TestColdStartOnDefaults(t *testing.T) {
 		t.Errorf("cold start state %v, want RestartPurge", s)
 	}
 }
+
+func TestPowerCycleColdStart(t *testing.T) {
+	r := newRig(t, 1, 3, true, func(p *contract.Params) { p.ConfigVersion = 7 })
+	r.run(dwell)
+	hb := r.tags().System.Heartbeat
+	r.p.PowerOff()
+	r.run(time.Minute)
+	if got := r.tags().System.Heartbeat; got != hb {
+		t.Errorf("heartbeat moved while powered off: %d → %d", hb, got)
+	}
+	if r.out.PurgePump[0] || r.out.SamplePump[0] {
+		t.Error("outputs on while powered off")
+	}
+	r.p.PowerOn()
+	r.run(2 * time.Second)
+	tg := r.tags()
+	if s := contract.BankState(tg.Bank[0].State); s != contract.StateRestartPurge {
+		t.Errorf("after power on: %v, want RestartPurge (tubes stagnant)", s)
+	}
+	if tg.System.ConfigVersion != 7 || tg.System.RunningDefaults {
+		t.Errorf("retained parameters lost: v%d defaults %v", tg.System.ConfigVersion, tg.System.RunningDefaults)
+	}
+	if tg.System.Heartbeat <= hb {
+		t.Error("heartbeat not running after power on")
+	}
+}

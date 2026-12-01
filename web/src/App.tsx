@@ -1,9 +1,12 @@
-import { NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Bell } from "lucide-react";
+import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { PointDrawer } from "./components/PointDrawer";
 import { StatusBanner } from "./components/StatusBanner";
 import { usePointParam } from "./components/ui";
 import { fmtDateTime } from "./lib/format";
 import { useLive, usePlcNow } from "./live/LiveContext";
+import { alarmSummary } from "./live/store";
+import { Alarms } from "./pages/Alarms";
 import { Explosibility } from "./pages/Explosibility";
 import { MapView } from "./pages/MapView";
 import { Overview } from "./pages/Overview";
@@ -15,11 +18,17 @@ function TopBar() {
   const s = live.state;
   const plc = !s ? "warn" : s.plc.comms_ok ? "ok" : "bad";
   const cfg = !s ? "warn" : s.config.in_sync ? "ok" : "warn";
+  const sum = alarmSummary(live.alarms, now ?? Date.now());
+  const level = sum.activeAlarm ? "bad" : sum.activeWarning || sum.total ? "warn" : "ok";
   return (
     <header className="topbar">
       <h1>Tube Bundle HMI</h1>
       <span className="site">{s?.site ?? live.config?.site.name}</span>
       <span className="spacer" />
+      <Link to="/alarms" className={`pill alarm-pill ${level} ${sum.unacked ? "unacked" : ""}`} title="Annunciated alarms (excludes shelved and suppressed)">
+        <Bell size={13} />
+        {sum.total ? `${sum.activeAlarm} alarm · ${sum.activeWarning} warning${sum.unacked ? ` · ${sum.unacked} unacked` : ""}` : "No alarms"}
+      </Link>
       <span className={`pill ${live.conn === "open" ? "ok" : "bad"}`} title="Connection from this screen to the server">
         <span className="dot" />
         Server
@@ -56,6 +65,7 @@ export function App() {
         <NavLink to={to("/points")}>Points</NavLink>
         <NavLink to={to("/map")}>Map</NavLink>
         <NavLink to={to("/explosibility")}>Explosibility</NavLink>
+        <NavLink to={to("/alarms")}>Alarms</NavLink>
       </nav>
       <main>
         <Routes>
@@ -63,6 +73,7 @@ export function App() {
           <Route path="/points" element={<Points />} />
           <Route path="/map" element={<MapView />} />
           <Route path="/explosibility" element={<Explosibility />} />
+          <Route path="/alarms" element={<Alarms />} />
           <Route path="*" element={<div className="empty">Not found.</div>} />
         </Routes>
       </main>

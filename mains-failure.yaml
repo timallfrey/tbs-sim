@@ -1,0 +1,24 @@
+# Scenario 9 (PLAN.md §8): mains failure, genset doesn't start.
+#
+# Mains fails at 15 min and the genset never takes over. The UPS runs for
+# 60 min: low battery at ~65 min (the server should shut down cleanly),
+# exhausted at 75 min (PLC and plant lose power). Mains returns at 95 min:
+# the PLC cold-starts and runs the full restart purge, because the tubes
+# stopped purging. The outage is recorded as a gap, never back-filled.
+
+name: mains-failure
+description: Mains fails, the UPS runs flat, power returns 20 minutes later.
+config: ../configs/2x20.yaml
+duration: 4h
+seed: 9
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}
+
+events:
+  - at: 15m
+    note: Mains failure (genset fails to start)
+    ups: {mains: false}
+  - at: 95m
+    note: Mains restored
+    ups: {mains: true}

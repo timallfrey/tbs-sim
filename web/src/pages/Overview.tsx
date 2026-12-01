@@ -107,11 +107,18 @@ export function Overview() {
     zones.set(z, (zones.get(z) ?? 0) + 1);
   }
   const faults = s.points.filter((p) => p.tube_fault);
-  const stale = enabled.filter((p) => {
+  const staleAll = enabled.filter((p) => {
     const age = p.latest && now != null ? (now - Date.parse(p.latest.time)) / 1000 : null;
     const f = freshness(age, p.revisit_s);
     return f === "stale" || f === "never";
   });
+  // Points in a bank that isn't sampling (trip, restart, inhibit, manual) are
+  // explained by the bank's state: one line per bank, not one per point.
+  const explained = new Map(s.banks.filter((b) => b.state !== "Sampling").map((b) => [b.id, b]));
+  const stale = staleAll.filter((p) => !explained.has(p.bank));
+  const staleByBank = [...explained.values()]
+    .map((b) => ({ b, n: staleAll.filter((p) => p.bank === b.id).length }))
+    .filter((x) => x.n > 0);
   const notable = enabled.filter((p) => p.latest && (p.latest.coward_zone === "explosive" || p.latest.coward_zone === "fuel-rich"));
 
   return (
@@ -140,7 +147,7 @@ export function Overview() {
         <div className="panel tile">
           <div className="label">Stale or never read</div>
           <div className="value num" style={{ color: stale.length ? "var(--warn)" : "var(--faint)" }}>
-            {stale.length}
+            {staleAll.length}
           </div>
         </div>
       </div>
@@ -181,12 +188,17 @@ export function Overview() {
                 {p.id} {p.name} <ZoneChip zone={p.latest?.coward_zone} />
               </a>
             ))}
+            {staleByBank.map(({ b, n }) => (
+              <span key={`b${b.id}`} className="muted">
+                Bank {b.id}: {STATE_TEXT[b.state] ?? b.state}. {n} point{n > 1 ? "s" : ""} will be read again once it is sampling.
+              </span>
+            ))}
             {stale.map((p) => (
               <a key={`s${p.id}`} href="#" onClick={(e) => (e.preventDefault(), openPoint(p.id))} className="muted">
                 {p.id} {p.name}: last reading <Age time={p.latest?.time} now={now} revisitS={p.revisit_s} />
               </a>
             ))}
-            {!faults.length && !notable.length && !stale.length && <span className="muted">Nothing right now.</span>}
+            {!faults.length && !notable.length && !stale.length && !staleByBank.length && <span className="muted">Nothing right now.</span>}
           </div>
         </div>
       </div>

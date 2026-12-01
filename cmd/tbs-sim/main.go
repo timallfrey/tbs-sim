@@ -92,7 +92,13 @@ func run() error {
 		return fmt.Errorf("-fake-app %q: want on, off or auto", *fakeApp)
 	}
 
+	var commsHook func(up bool)
 	s, err := sim.New(sim.Options{
+		OnComms: func(up bool) {
+			if commsHook != nil {
+				commsHook(up)
+			}
+		},
 		Config:   cfg,
 		Scenario: scen,
 		Start:    start,
@@ -125,6 +131,7 @@ func run() error {
 		// A real app writes its heartbeat in wall time.
 		s.PLC().UseWallClockWatchdog(time.Now)
 		ts := tagserver.New(s.PLC(), log)
+		commsHook = ts.SetAvailable
 		mux := http.NewServeMux()
 		mux.Handle("/tags", ts)
 		srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}

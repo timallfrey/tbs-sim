@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/timallfrey/tbs-sim/internal/alarms"
+	"github.com/timallfrey/tbs-sim/internal/calc"
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/contract"
 	"github.com/timallfrey/tbs-sim/internal/historian"
@@ -36,6 +38,11 @@ type Options struct {
 	CmdTimeout         time.Duration // wait for each command ack; default 5 s
 	TubeSampleInterval time.Duration // PLC time between tube samples; default 60 s; < 0 = off
 	StatePeriod        time.Duration // min time between live state messages; default 250 ms
+
+	// ShutdownOnLowBattery shuts the app down cleanly once the UPS has
+	// reported a low battery for this long (0 = never), calling OnShutdown.
+	ShutdownOnLowBattery time.Duration
+	OnShutdown           func(reason string)
 
 	Now func() time.Time // wall clock; default time.Now
 }
@@ -72,6 +79,18 @@ type Service struct {
 	ranges  rangeState                      // range-selection hysteresis per point
 	latest  map[string]historian.PointValue // newest reported values per point
 	revisit map[string]float64              // approx. seconds between samples per point
+
+	alarms            *alarms.Engine
+	trend             map[string][]calc.TrendSample    // recent valid CH4/O2 per point
+	traj              map[string]calc.TrajectoryResult // latest projection per point
+	samplingSince     map[string]time.Time             // per bank: when it last resumed sampling
+	bankSampling      map[string]bool
+	startedAt         time.Time
+	commsUpAt         time.Time
+	lowBatterySince   time.Time
+	shutdownRequested bool
+	shutdownReason    string
+	lastTouch         time.Time
 }
 
 // New creates the service.
@@ -99,6 +118,8 @@ func New(o Options) (*Service, error) {
 		watch:  watch.New(o.Config),
 		ranges: rangeState{}, latest: map[string]historian.PointValue{},
 		revisit: revisitEstimates(o.Config, params),
+		alarms:  alarms.New(), trend: map[string][]calc.TrendSample{}, traj: map[string]calc.TrajectoryResult{},
+		samplingSince: map[string]time.Time{}, bankSampling: map[string]bool{},
 	}
 	s.cmd = newCommander(o.PLC, o.Store, o.Log, o.CmdTimeout, o.Now)
 	s.writer = newWriter(o.Store, o.Log)
@@ -133,7 +154,10 @@ func (s *Service) Run(ctx context.Context) error {
 	writerDone := make(chan struct{})
 	go func() { defer close(writerDone); s.writer.run(wctx) }()
 
+	s.startedAt = s.o.Now().UTC()
 	s.loadLatest(ctx)
+	s.restoreAlarms(ctx)
+	s.recordOutage(ctx)
 	s.appEvent(ctx, "app", historian.SeverityInfo, "app started", map[string]any{
 		"config_version": s.params.ConfigVersion, "site": s.cfg.Site.Name,
 	})
@@ -144,6 +168,16 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			wg.Wait()
 			s.appEvent(context.WithoutCancel(ctx), "app", historian.SeverityInfo, "app stopped", nil)
+			reason, at := s.shutdownReason, s.o.Now().UTC()
+			if reason == "" {
+				reason = "stopped normally"
+			}
+			s.writer.enqueue("app status", func(ctx context.Context) error {
+				if err := s.store.TouchStatus(ctx, at); err != nil {
+					return err
+				}
+				return s.store.SetShutdown(ctx, reason, at)
+			})
 			stopWriter()
 			<-writerDone
 			return nil
@@ -185,6 +219,22 @@ func (s *Service) State() State {
 
 func (s *Service) stateLocked() State {
 	st := buildState(s.cfg, s.watch, &s.tags, s.latest, s.revisit)
+	sev := map[string]string{}
+	for _, a := range s.alarms.List() {
+		if a.Point == "" || !a.Active || a.Suppressed != "" || a.Shelved(s.clock()) {
+			continue
+		}
+		if sev[a.Point] == "" || a.Severity == alarms.Alarm {
+			sev[a.Point] = string(a.Severity)
+		}
+	}
+	for i := range st.Points {
+		p := &st.Points[i]
+		p.Alarm = sev[p.ID]
+		if r, ok := s.traj[p.ID]; ok && r.Valid {
+			p.Trajectory = &r
+		}
+	}
 	sys := &s.tags.System
 	st.PLC = PLCState{
 		Connected: s.connected, CommsOK: s.connected && !s.stale, Heartbeat: sys.Heartbeat,
@@ -240,7 +290,18 @@ func (s *Service) onUpdate(ctx context.Context, u plcclient.Update) {
 	if commsUp {
 		s.watch.Reset() // new baseline: changes during the outage aren't replayed
 		s.cmd.sync(&t)
+		s.commsUpAt = now
 		s.commsRestored(ctx, now)
+		// Record where each bank is now: it may have changed state unseen.
+		for _, b := range s.cfg.Site.Banks {
+			tb := &t.Bank[b.Number-1]
+			ev := historian.Event{
+				Time: plcTime(t.System.ClockUs), Source: historian.SourcePLC, Kind: "state", Severity: historian.SeverityInfo, BankID: b.ID,
+				Message: fmt.Sprintf("state on comms up: %v, mode %v", contract.BankState(tb.State), contract.BankMode(tb.Mode)),
+			}
+			s.writer.events(ev)
+			s.hub.Publish(live.Message{Type: live.TypeEvent, Data: ev})
+		}
 	}
 
 	at := plcTime(t.System.ClockUs)
@@ -254,6 +315,7 @@ func (s *Service) onUpdate(ctx context.Context, u plcclient.Update) {
 		prev.ConfigChecksum != t.System.ConfigChecksum || prev.RunningDefaults != t.System.RunningDefaults {
 		s.checkConfig(ctx)
 	}
+	s.syncAlarms()
 }
 
 // commsLost records the start of a comms gap. Readings are never back-filled.
@@ -278,9 +340,15 @@ func (s *Service) commsRestored(ctx context.Context, now time.Time) {
 func (s *Service) checkStale(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.connected && !s.stale && s.o.Now().UTC().Sub(s.lastHBAt) > s.o.PLCStaleAfter {
+	now := s.o.Now().UTC()
+	if s.connected && !s.stale && now.Sub(s.lastHBAt) > s.o.PLCStaleAfter {
 		s.stale = true
 		s.commsLost(ctx, s.lastHBAt, fmt.Sprintf("PLC heartbeat stalled for %v", s.o.PLCStaleAfter))
+	}
+	s.syncAlarms()
+	if now.Sub(s.lastTouch) >= 10*time.Second {
+		s.lastTouch = now
+		s.writer.enqueue("app status", func(ctx context.Context) error { return s.store.TouchStatus(ctx, now) })
 	}
 }
 
@@ -347,6 +415,7 @@ func (s *Service) onReading(ctx context.Context, t *contract.Tags, e watch.Event
 		msg.Analysers = append(msg.Analysers, am)
 	}
 	v := pointValue(bank, pt, r, at, age, s.ranges)
+	s.evaluatePoint(pt, &v)
 	s.latest[pt.ID] = v
 	msg.Value = &v
 	s.writer.readings(rows)

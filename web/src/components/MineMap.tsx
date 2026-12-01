@@ -82,6 +82,11 @@ export function MineMap({
                 <animate attributeName="r" values={`${r * 1.5};${r * 2.4};${r * 1.5}`} dur="2s" repeatCount="indefinite" />
               </circle>
             )}
+            {p.alarm && (
+              <circle cx={cp.map.x} cy={cp.map.y} r={r * 1.45} fill="none" stroke={p.alarm === "alarm" ? "var(--bad)" : "var(--warn)"} strokeWidth={label * 0.3}>
+                <title>{`Active ${p.alarm}`}</title>
+              </circle>
+            )}
             {selected === cp.id && <circle cx={cp.map.x} cy={cp.map.y} r={r * 1.7} fill="none" stroke="var(--accent)" strokeWidth={label * 0.25} />}
             <circle cx={cp.map.x} cy={cp.map.y} r={r} fill={p.enabled ? ZONE_COLOR[zone] : "var(--faint)"} stroke="var(--bg)" strokeWidth={label * 0.15} />
             {p.tube_fault && (

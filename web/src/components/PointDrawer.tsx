@@ -4,6 +4,8 @@ import type { GasKey } from "../api/types";
 import { fmtAge, fmtDateTime, fmtGas, GAS_KEYS, GAS_LABEL, GAS_UNIT, ZONE_HELP } from "../lib/format";
 import { useLive, usePlcNow } from "../live/LiveContext";
 import { useValues } from "../live/useValues";
+import { annunciated } from "../live/store";
+import { AlarmTable } from "./AlarmTable";
 import { CowardChart, type Trail } from "./CowardChart";
 import { TrendChart } from "./TrendChart";
 import { Age, GasTags, Segmented, ZoneChip } from "./ui";
@@ -37,8 +39,10 @@ export function PointDrawer({ id, onClose }: { id: string; onClose: () => void }
       .filter((v) => v.gases.ch4_pct && v.gases.o2_pct)
       .map((v) => ({ t: Date.parse(v.time), ch4: v.gases.ch4_pct!.value, o2: v.gases.o2_pct!.value, valid: v.valid, zone: v.coward_zone }))
       .reverse();
-    return [{ id, pts }];
-  }, [values, id]);
+    const t = live.state?.points.find((x) => x.id === id)?.trajectory;
+    const projection = t?.enters_explosive ? { from: t.from, to: t.to, etaH: (t.eta_ns ?? 0) / 3.6e12 } : undefined;
+    return [{ id, pts, projection }];
+  }, [values, id, live.state]);
   const maxCH4 = Math.max(0, ...trail[0].pts.map((p) => p.ch4));
 
   const series = (g: GasKey) =>
@@ -72,6 +76,20 @@ export function PointDrawer({ id, onClose }: { id: string; onClose: () => void }
         </div>
 
         <div className="drawer-body">
+          {(() => {
+            const mine = live.alarms.filter((a) => a.point === id);
+            if (!mine.length) return null;
+            const shown = annunciated(mine, now ?? Date.now());
+            return (
+              <section>
+                <h3>
+                  Alarms ({shown.length}
+                  {mine.length > shown.length ? ` + ${mine.length - shown.length} shelved/suppressed` : ""})
+                </h3>
+                <AlarmTable alarms={mine} now={now ?? Date.now()} showPoint={false} />
+              </section>
+            );
+          })()}
           <section>
             <h3>Latest reading</h3>
             {latest ? (
@@ -124,6 +142,43 @@ export function PointDrawer({ id, onClose }: { id: string; onClose: () => void }
               <div className="muted">Not sampled yet.</div>
             )}
           </section>
+
+          {latest?.indicators && Object.keys(latest.indicators).length > 0 && (
+            <section>
+              <h3>Fire indicators</h3>
+              <div className="indicators">
+                {(
+                  [
+                    ["graham", "Graham's ratio", 2],
+                    ["young", "Young's ratio", 1],
+                    ["co_co2", "CO/CO₂ ratio", 2],
+                    ["o2_deficiency", "O₂ deficiency %", 2],
+                  ] as const
+                ).map(([k, label, dp]) => {
+                  const ind = latest.indicators![k];
+                  return (
+                    <div key={k} className="value-card" title={ind?.note}>
+                      <div className="muted">{label}</div>
+                      <div className="v num" style={{ fontSize: 18 }}>
+                        {!ind ? "—" : ind.valid ? ind.value.toFixed(dp) : <span className="faint">n/a</span>}
+                      </div>
+                      <div className="src">{ind && !ind.valid ? ind.note : ind?.note}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              {p.trajectory?.valid && (
+                <p className={p.trajectory.enters_explosive ? "" : "faint"} style={p.trajectory.enters_explosive ? { color: "var(--bad)", fontWeight: 600 } : undefined}>
+                  Trend: CH₄ {p.trajectory.ch4_per_hour >= 0 ? "+" : ""}
+                  {p.trajectory.ch4_per_hour.toFixed(2)} %/h, O₂ {p.trajectory.o2_per_hour >= 0 ? "+" : ""}
+                  {p.trajectory.o2_per_hour.toFixed(2)} %/h
+                  {p.trajectory.enters_explosive
+                    ? `: projected to enter the explosive zone in about ${((p.trajectory.eta_ns ?? 0) / 3.6e12).toFixed(1)} h`
+                    : ": not heading into the explosive zone within the alarm horizon"}
+                </p>
+              )}
+            </section>
+          )}
 
           <section>
             <h3 style={{ display: "flex", alignItems: "center", gap: 10 }}>

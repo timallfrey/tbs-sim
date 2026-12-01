@@ -40,6 +40,7 @@ func run() error {
 		autoPush   = flag.Bool("auto-push", true, "push the master config's parameters when the PLC's differ")
 		tubeEvery  = flag.Duration("tube-sample", time.Minute, "PLC time between tube flow/vacuum samples; 0 = off")
 		webDir     = flag.String("web", "web/dist", "built HMI to serve at / (empty = API only; use the Vite dev server instead)")
+		upsShut    = flag.Duration("ups-shutdown", 30*time.Second, "shut down cleanly after the UPS reports a low battery for this long; 0 = never")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -81,6 +82,11 @@ func run() error {
 	svc, err := app.New(app.Options{
 		Config: cfg, PLC: plcclient.NewSim(*plcURL, log), Store: store, Hub: hub, Log: log,
 		AutoPush: *autoPush, TubeSampleInterval: tube,
+		ShutdownOnLowBattery: *upsShut,
+		OnShutdown: func(reason string) {
+			log.Warn("shutting down", "reason", reason)
+			stop()
+		},
 	})
 	if err != nil {
 		return err

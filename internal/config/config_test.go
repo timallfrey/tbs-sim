@@ -287,6 +287,20 @@ func TestValidation(t *testing.T) {
 			c.Site.Points[1].Route = []MapPos{{1, 1}}
 		}, []string{"site.map.roadways[0].line", "site.points[1].route"}},
 		{"map without size", func(c *Config) { c.Site.Map = &SiteMap{} }, []string{"site.map"}},
+		{"alarm profile problems", func(c *Config) {
+			c.Site.AlarmProfiles = map[string]AlarmProfile{"default": {
+				Levels: map[string]MetricLevels{
+					"co_ppm":  {Warning: &Limit{Above: ptr(50.0)}, Alarm: &Limit{Above: ptr(30.0)}},
+					"o2_pct":  {Warning: &Limit{Above: ptr(1.0), Below: ptr(2.0)}},
+					"h2s_ppm": {Alarm: &Limit{Above: ptr(10.0)}},
+				},
+				Coward:     &CowardAlarms{Alarm: []string{"boom"}},
+				Trajectory: &TrajectoryAlarm{},
+			}}
+			c.Site.Points[0].AlarmProfile = "seal"
+		}, []string{"site.alarm_profiles.default.levels.co_ppm", "site.alarm_profiles.default.levels.h2s_ppm",
+			"site.alarm_profiles.default.levels.o2_pct.warning", "site.alarm_profiles.default.coward",
+			"site.alarm_profiles.default.trajectory.horizon_h", "site.points[0].alarm_profile"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -23,6 +23,63 @@ export interface PointValue {
   coward_zone: CowardZone;
   gas_age_s: number | null;
   result_seq: number;
+  indicators?: Partial<Record<IndicatorKey, Indicator>>;
+}
+
+export type IndicatorKey = "o2_deficiency" | "graham" | "young" | "co_co2";
+
+export interface Indicator {
+  value: number;
+  valid: boolean;
+  note?: string;
+}
+
+export interface Trajectory {
+  valid: boolean;
+  enters_explosive: boolean;
+  eta_ns?: number;
+  ch4_per_hour: number;
+  o2_per_hour: number;
+  from: CowardPt;
+  to: CowardPt;
+}
+
+export type Severity = "warning" | "alarm";
+
+export interface AlarmRecord {
+  id: string;
+  kind: string;
+  severity: Severity;
+  point?: string;
+  bank?: string;
+  metric?: string;
+  message: string;
+  value?: number;
+  limit?: number;
+  condition: boolean;
+  active: boolean;
+  acked: boolean;
+  suppressed?: string;
+  shelved_until?: string;
+  shelved_by?: string;
+  shelve_reason?: string;
+  raised_at: string;
+  cleared_at?: string;
+  acked_at?: string;
+  acked_by?: string;
+}
+
+export interface AlarmLogEntry {
+  time: string;
+  alarm_id: string;
+  transition: string;
+  kind: string;
+  severity: Severity;
+  point_id?: string;
+  bank_id?: string;
+  message: string;
+  user?: string;
+  note?: string;
 }
 
 export interface PLCState {
@@ -96,6 +153,8 @@ export interface PointState {
   gas_age_s: number | null;
   revisit_s: number | null;
   latest: PointValue | null;
+  alarm?: Severity;
+  trajectory?: Trajectory;
 }
 
 export interface AnalyserState {

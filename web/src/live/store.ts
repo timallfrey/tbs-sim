@@ -1,4 +1,4 @@
-import type { AppEvent, CowardInfo, ReadingMsg, SiteConfig, State } from "../api/types";
+import type { AlarmRecord, AppEvent, CowardInfo, ReadingMsg, SiteConfig, State } from "../api/types";
 
 export type ConnStatus = "connecting" | "open" | "closed";
 
@@ -11,6 +11,7 @@ export interface LiveData {
   events: AppEvent[]; // newest first
   config: SiteConfig | null;
   coward: CowardInfo | null;
+  alarms: AlarmRecord[]; // current, as ordered by the server
 }
 
 export const MAX_READINGS = 2000;
@@ -24,13 +25,15 @@ export const initialLive: LiveData = {
   events: [],
   config: null,
   coward: null,
+  alarms: [],
 };
 
 export type FeedMessage =
   | { type: "hello"; data: unknown }
   | { type: "state"; data: State }
   | { type: "reading"; data: ReadingMsg }
-  | { type: "event"; data: AppEvent };
+  | { type: "event"; data: AppEvent }
+  | { type: "alarms"; data: AlarmRecord[] };
 
 export type Action =
   | { type: "conn"; conn: ConnStatus }
@@ -65,6 +68,8 @@ export function liveReducer(s: LiveData, a: Action): LiveData {
           return { ...s, readings: [m.data, ...s.readings].slice(0, MAX_READINGS) };
         case "event":
           return { ...s, events: [m.data, ...s.events].slice(0, MAX_EVENTS) };
+        case "alarms":
+          return { ...s, alarms: m.data ?? [] };
         default:
           return s;
       }
@@ -76,4 +81,20 @@ export function liveReducer(s: LiveData, a: Action): LiveData {
 export function plcNowMs(d: Pick<LiveData, "state" | "stateAt">, wallNow = Date.now()): number | null {
   if (!d.state?.plc.clock || d.state.plc.clock.startsWith("0001-")) return null;
   return Date.parse(d.state.plc.clock) + Math.max(0, wallNow - d.stateAt);
+}
+
+/** Annunciated alarms: not suppressed, not shelved. */
+export function annunciated(alarms: AlarmRecord[], nowMs = Date.now()): AlarmRecord[] {
+  return alarms.filter((a) => !a.suppressed && !(a.shelved_until && Date.parse(a.shelved_until) > nowMs));
+}
+
+/** Counts for the alarm summary: annunciated alarms by state. */
+export function alarmSummary(alarms: AlarmRecord[], nowMs = Date.now()) {
+  const shown = annunciated(alarms, nowMs);
+  return {
+    unacked: shown.filter((a) => !a.acked).length,
+    activeAlarm: shown.filter((a) => a.active && a.severity === "alarm").length,
+    activeWarning: shown.filter((a) => a.active && a.severity === "warning").length,
+    total: shown.length,
+  };
 }
