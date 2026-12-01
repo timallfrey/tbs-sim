@@ -1,0 +1,61 @@
+# CLAUDE.md: TBS proof of concept
+
+Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC for underground mine gas monitoring. **Read PLAN.md first**; it is the source of truth for scope, architecture, the tag contract and milestones.
+
+## Non-negotiables
+
+1. **Clean-room.** Never reproduce the existing third-party supervisory software (SafeGas): no code, PLC logic, tag names, register maps, screen layouts or documentation. Design from process knowledge and PLAN.md only.
+2. **Bench only.** `tbs-sim` is a simulator and bench tool, never a production controller. Don't add features whose only purpose is running real plant unattended.
+3. **The room safety system is out of scope.** Never model control of the Flexi Soft, RLY3.x, K1/K2, fire suppression or the external alarm panel. We only *read* their status.
+4. **PLC/app split** (PLAN.md §4):
+   - The PLC (sim) owns sequencing, IO, faults, trips/restart and heartbeats.
+   - The app owns config, calcs, alarms, records and UI.
+   - The app never changes PLC logic, only validated parameters.
+5. **Single command path.** Every app→PLC action goes through `TBS_Cmd` / `TBS_CmdAck` (sequence number + ack). No direct tag writes for actuation, anywhere.
+6. **`plcclient` abstraction.** Nothing above `internal/plcclient` may know whether it talks to the sim, OPC UA or Logix.
+7. **Everything topological is config.** 1–4 banks, 1–2 analysers per bank, ≤40 points, N cabinets, N interface consumers. Never hard-code 2×20.
+8. **Safety-relevant calcs** (explosibility, ratios, range selection, gas age, trajectory):
+   - Constants live only in `internal/calc/constants.go`, each with a source comment and a `// VERIFY` marker until the domain team signs it off.
+   - Table-driven tests are required.
+   - Never silently present a CH4+CO-only combined result as complete: always flag "H2 not measured".
+9. **States, not fault floods.** Room trip, pump inhibited, UPS on battery/bypass and PLC comms lost are first-class states that suppress their knock-on faults and alarms.
+10. **Honest data.**
+    - Timestamp readings at analysis time, and carry gas age and reading age as metadata.
+    - Never back-fill gaps.
+    - Always record which analyser a value came from.
+
+## Stack and conventions
+
+- **Go** backend (`cmd/tbs-sim`, `cmd/tbs-server`, `internal/...`).
+  - Standard library first; small, well-known dependencies only.
+  - `context` everywhere; structured logging with `log/slog`.
+  - Errors wrapped with `%w`.
+- **React + Vite** frontend in `web/`. TypeScript.
+  - Drawer-based UI pattern: a full-width list, and clicking a row opens a drawer for that item.
+  - Live data over WebSocket.
+- **TimescaleDB** for the historian (readings, events, commands, audit).
+- **No Docker.** Native processes; `make` targets for dev.
+- Config and scenarios are YAML, validated on load with clear errors.
+- Units are explicit in names or types: ppm vs %, L/min, kPa, seconds.
+- Times are UTC internally; local time only in the UI (sites are in Australia).
+
+## Testing
+
+- Unit tests for the sequencer state machine, command handshake, parameter validation, range selection and all calcs.
+- Scenario tests: run a scenario at accelerated time and assert on states, events and alarms (e.g. a room trip produces one event and no tube faults).
+- Before a milestone counts as done, all example configs load: `configs/1x40.yaml`, `configs/2x20.yaml`, `configs/4x10.yaml`.
+
+## Commands (fill in as they exist)
+
+```
+make sim          # run tbs-sim with configs/2x20.yaml
+make server       # run tbs-server
+make web          # vite dev server
+make test         # go test ./... + web tests
+make scenario S=slow-heating SPEED=120
+```
+
+## When unsure
+
+- Domain constants, timings, ranges, alarm levels: add a `// VERIFY` placeholder and list it in PLAN.md §12. Don't invent authoritative values.
+- Anything touching the safety boundary or the command path: stop and ask.

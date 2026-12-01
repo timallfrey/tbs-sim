@@ -1,0 +1,566 @@
+# Tube Bundle System (TBS) — Proof of Concept Plan
+
+Norditech's own tube bundle gas monitoring system for underground mines: a supervisory app plus PLC logic, replacing the current third-party PLC program and supervisory software on systems Norditech builds.
+
+This document is the PoC plan. It is **bench only** and exploratory. The goal is to learn what we can build, especially on the HMI side, and to collect quality-of-life ideas we can't get from decades-old software.
+
+---
+
+## 1. Goals and non-goals
+
+### Goals
+- A believable, fully simulated TBS (1–4 banks, up to 40 points) running on a laptop or bench box.
+- A modern operator HMI: mine map, point status, explosibility with history trails, alarms.
+- A maintenance HMI: P&ID-style view, manual mode, valve and pump control, calibration helpers.
+- Prove the **PLC/app split** and the **tag contract** before any Logix code is written.
+- Optional real-device bindings on the bench: SICK S715 (Modbus) and Balluff BNI EIP-508 IO-Link master (REST API).
+- Scenario replay for testing and demos (and a possible future operator training mode).
+
+### Non-goals
+- **No production control.** The Go "sim PLC" is never shipped as a controller. Production control is an Allen-Bradley Logix PLC.
+- **The room-condition safety system is out of scope.** The SICK Flexi Soft room PLC, its trip logic, RLY3.x, K1/K2 contactors, the fire suppression system and the external alarm panel stay as they are. We only *listen* to their status.
+- No EtherNet/IP implementation in the PoC. See §10.
+- No mine-site interface PLC integration in the PoC, beyond a stub (see §9).
+
+### Clean-room rule
+This is Norditech's product, designed from process knowledge. **Do not reproduce the existing supervisory software's code, PLC logic, tag names, register maps, screens or documentation.** Ex-Simtars staff contribute domain knowledge and requirements, not internals of the existing product.
+
+---
+
+## 2. System background (what the real systems look like)
+
+- Tubes run from sample points underground to a surface analyser room. **All tubes are purged continuously**, so when a tube is switched to the analysers the gas is as fresh as it can be. The dwell per point is analyser line/cell flush plus stabilisation, *not* tube transit.
+- Points are grouped into **banks**. Each bank has its own selector manifold, sample pump and analysers. Configurations seen: 1×40, 2×20; 4×10 is possible. **Max 40 points total.**
+- Each bank has **1 or 2 analysers**. With two, typically a high range and a low range (SICK S715: CO, CO2, CH4, O2). The S715 talks Modbus RTU (an Ethernet interface converter option gives Modbus TCP).
+- **Bag sampling** is the normal way to get lab GC analysis (H2, C2H4, N2, etc.). A **GC pod** (direct sampling from the tube streams) is rare and optional.
+- **Physical layout:**
+  - Non-hazardous side: TBS PLC, server, HMI, network switch, mine-interface ("site") PLCs, Flexi Soft room safety controller.
+  - Hazardous side (analyser room): analysers, tube terminations, manifolds, sample pump.
+  - There may be multiple control cabinets, e.g. two cabinets each with a site PLC.
+- **Room safety system (listen only):**
+  - Flexi Soft drives RLY3.1 → K1/K2 series contactors (all hazardous-area chassis power).
+  - RLY3.2 → Ex d analyser room fan and hazardous area lights.
+  - RLY3.3 → **sample pump** (it can stop sampling while the hazardous side stays powered).
+  - Room alarm categories: Normal, Ventilation Fail, Flammable Gas, Toxic Gas, Oxygen Deficiency.
+- **Power:**
+  - The whole building is on a 3-phase APC UPS. It has an AP9641 network card (SNMP; possibly Modbus TCP) and an AP9810 dry-contact module carrying bypass/test switch status.
+  - There is a backup genset.
+  - The UPS rides through mains interruptions but is not active during a triggered shutdown.
+- **24 VDC non-hazardous supply** (one 10 A PSU via an 8-channel electronic circuit breaker) feeds the SafeGas PLC, Flexi Soft, HMI, analog input modules, I.S. barriers, the PLC switch and the site PLC.
+- **Mine network:** a single fibre into the same switch (flat network on paper). Our design will separate the networks (see §9).
+
+---
+
+## 3. Architecture
+
+```
+┌──────────────────────────── tbs-sim (Go, bench only) ─────────────────────────────┐
+│                                                                                    │
+│  plc/      "PLC program": per-bank sequencer, manual mode, faults, restart,        │
+│            command handshake, heartbeats, parameter validation                     │
+│     │                                                                              │
+│  io/       IO image + per-tag bindings: each IO point is bound to either           │
+│     │      ├── process/  simulated plant (tubes, purge flow, gas scenarios,         │
+│     │      │             analysers, pumps, valves, room system, UPS, faults)        │
+│     │      └── drivers/  real devices: S715 (Modbus RTU/TCP), Balluff BNI (REST)    │
+│     │                                                                              │
+│  tagserver/  exposes the tag contract to the app (PoC protocol, see §6.4)          │
+└────────────────────────────────────────┬───────────────────────────────────────────┘
+                                         │ tag contract
+┌──────────────────────────── tbs-server (Go) ───────────────────────────────────────┐
+│  plcclient/   driver interface: Sim (PoC) | Logix (later) | OPC UA (later)          │
+│  config/      master site config + versioning; pushes parameters to PLC            │
+│  historian/   TimescaleDB: readings, events, commands, audit                        │
+│  calc/        range selection, explosibility, fire indicators, gas age              │
+│  alarms/      alarm engine (levels, trends/trajectory, states, ack/shelve)          │
+│  bagsample/   bag sample + lab/GC results workflow                                  │
+│  api/         REST + WebSocket for the HMI                                          │
+└────────────────────────────────────────┬───────────────────────────────────────────┘
+                                         │
+┌──────────────────────────── web/ (React + Vite) ───────────────────────────────────┐
+│  Operator HMI: overview, map, point drawers, explosibility, alarms, trends          │
+│  Maintenance HMI: P&ID view, manual mode, cal helpers, tube health, audit           │
+└────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Stack:** Go backend, React/Vite frontend, TimescaleDB. Same as Airstream: reuse patterns and code where sensible (transport layer, drawer-based UI, calibration state machine). Native processes with no Docker. MQTT is optional in the PoC.
+
+---
+
+## 4. The PLC/app split
+
+**Rule:** the PLC knows whatever it needs to keep sampling safely if the server disappears. Everything else lives in the app. **The app never changes the PLC program**, only validated parameters.
+
+### Fixed in the PLC "program" (from the hardware build)
+- IO mapping: valves, pumps, solenoids, flow, pressure and vacuum transmitters, room-system and UPS inputs.
+- Physical topology: banks, points per bank, analysers per bank, point-to-manifold assignment (it's plumbing).
+- Logic:
+  - sequencer state machine;
+  - manual mode with permissives and auto-return;
+  - fault detection;
+  - trip handling and restart sequence;
+  - heartbeats.
+- Analyser comms, scaling and status bits.
+- Last-resort local alarm limits (decision pending; see §12). These drive a beacon or site flag if the server is down.
+
+### Parameters (retained in the PLC, written by the app, validated by the PLC)
+- Point enabled, sequence order, priority (sample every N slots).
+- Dwell, stabilisation and read-window times.
+- Flow and vacuum fault thresholds and delays.
+- **Restart purge time.** The app computes it from tube lengths, bores and purge flows (the longest-tube transit plus a margin).
+- Last-resort alarm limits (if adopted).
+
+Rules for parameters:
+- The PLC range-checks every write and rejects anything out of bounds.
+- Changes take effect at the next point change, never mid-reading.
+
+### App only
+- Tube lengths, bores, gas age.
+- Point names, descriptions, map positions.
+- Range switch-over thresholds and hysteresis (the PLC passes both raw analyser values).
+- Explosibility, ratios, trends, alarm levels and alarm management.
+- Bag sampling, lab/GC results, calibration records.
+- Users, roles, audit trail, mine interface mappings.
+
+### Config consistency
+- The app holds the master config with a **config version**.
+- The PLC reports back the active version plus a checksum. The app compares them on every connect and flags a mismatch (PLC swap, lost retained memory).
+- On a cold start with invalid parameters, the PLC **keeps sampling on safe defaults** (all physical points enabled, default timings) and sets a `RunningDefaults` flag until the app pushes the config again.
+
+---
+
+## 5. Site configuration model
+
+Everything topological is configuration. Nothing is hard-coded to 2×20.
+
+```yaml
+site:
+  name: "Bench Mine"
+  cabinets:
+    - id: CAB1
+      name: "Control Cabinet 1"
+  banks:                      # 1..4
+    - id: A
+      cabinet: CAB1
+      analysers:              # 1..2
+        - id: A-LO
+          model: S715
+          range: low
+          gases:
+            CO:  {min: 0, max: 1000, unit: ppm}
+            CO2: {min: 0, max: 2,    unit: "%"}
+            CH4: {min: 0, max: 5,    unit: "%"}
+            O2:  {min: 0, max: 25,   unit: "%"}
+        - id: A-HI
+          model: S715
+          range: high
+          gases: { ... }
+      range_switch:           # per gas, only when a bank has 2 analysers
+        CO:  {to_high: 900, to_low: 800}
+        CH4: {to_high: 4.5, to_low: 4.0}
+  points:                     # max 40 total
+    - id: P01
+      name: "MG 101 Return"
+      bank: A
+      manifold_port: 1
+      tube: {length_m: 4200, bore_mm: 6.35}
+      map: {x: 1234.5, y: 678.9}
+      enabled: true
+      priority: 1             # 1 = normal; N = sampled every N slots
+  interface_consumers:        # site PLCs / SCADA
+    - id: SITE1
+      kind: stub
+  gc_pod: null                # optional module
+```
+
+Arrays in the tag contract are sized to the max (e.g. `Bank[4]`, `Analyser[8]`, `Point[40]`) with `Enabled` and assignment fields, as Logix prefers.
+
+The analyser ranges and switch points above are placeholders. Get the real values from the domain team.
+
+---
+
+## 6. Tag contract (draft v0)
+
+This is the central artefact. It's written as Logix-style UDTs so it ports directly. Names are ours (clean-room).
+
+### 6.1 Status (PLC → app)
+
+```
+TBS_System
+  Heartbeat          DINT    // increments every scan cycle (~1 s)
+  ConfigVersion      DINT
+  ConfigChecksum     DINT
+  RunningDefaults    BOOL
+  AppHeartbeatOK     BOOL    // PLC's view of the app heartbeat
+  RoomHazPowerOK     BOOL    // from room-system status (or voltage monitor)
+  RoomSamplePumpPermit BOOL  // RLY3.3 state
+  RoomFanOK          BOOL    // RLY3.2 / fan status
+  RoomAlarm          DINT    // bitfield: VentFail, Flammable, Toxic, O2Deficiency
+  HazVoltagePresent  BOOL    // independent voltage monitor downstream of K2
+  UPS_OnBattery      BOOL
+  UPS_LowBattery     BOOL
+  UPS_Bypass         BOOL
+  UPS_RuntimeMin     REAL
+  LocalAlarm         DINT    // last-resort PLC alarms (if adopted)
+
+TBS_Bank[4]
+  Enabled            BOOL
+  State              DINT    // see §7.1
+  Mode               DINT    // 0 Auto, 1 Manual, 2 Maintenance, 3 Stopped
+  CurrentPoint       DINT    // 0 = none
+  NextPoints         DINT[3]
+  StepTimerMs        DINT
+  SamplePumpRun      BOOL
+  SamplePumpFb       BOOL
+  SampleFlow         REAL    // L/min
+  SampleVacuum       REAL    // kPa
+  ReadingValid       BOOL    // within read window and stable
+  FaultWord          DINT
+  CycleCount         DINT
+  ManualTimeoutS     DINT    // remaining before auto-return
+
+TBS_Analyser[8]
+  Enabled            BOOL
+  Bank               DINT
+  CommsOK            BOOL
+  StatusWord         DINT    // analyser status / maintenance / fault bits
+  InCal              BOOL
+  CO                 REAL    // ppm
+  CO2                REAL    // %
+  CH4                REAL    // %
+  O2                 REAL    // %
+
+TBS_Point[40]
+  Enabled            BOOL
+  Bank               DINT
+  PurgeFlow          REAL
+  PurgeVacuum        REAL
+  TubeFault          BOOL    // latched
+  TubeFaultCode      DINT    // blocked / leak / low flow
+  LastSampledTs      LINT    // PLC timestamp of last valid reading
+  Selected           BOOL
+
+TBS_Valve[n] / TBS_Pump[n]      // generic devices for the P&ID view
+  Cmd, Fb, Fault, ManualOverride
+```
+
+### 6.2 Commands (app → PLC)
+
+All commands go through a single handshake, so a lost or duplicated write can never actuate twice or silently do nothing.
+
+```
+TBS_Cmd
+  Seq                DINT    // app increments per command
+  Code               DINT    // see below
+  Bank               DINT
+  Point              DINT
+  Device             DINT
+  Arg                REAL
+  User               DINT    // app user id (for PLC-side log, optional)
+
+TBS_CmdAck
+  Seq                DINT    // PLC echoes the Seq it processed
+  Result             DINT    // 0 OK, 1 Rejected-permissive, 2 Rejected-range, 3 Rejected-mode, ...
+  Reason             DINT
+```
+
+Command codes (initial):
+- `SetMode`: Auto / Manual / Maintenance, per bank.
+- `SampleNow`: jump to a point; the sequence resumes afterwards.
+- `HoldPoint` / `Resume`.
+- `SetDevice`: valve open/close, pump on/off. Manual mode only, permissives apply.
+- `RouteToBagPort`: bag sampling.
+- `RouteToGC`: if a GC pod is fitted.
+- `StartCalRoute` / `EndCalRoute`: zero/span gas to the analyser(s).
+- `ResetTubeFault`.
+- `WriteParams`: commits a staged parameter block with a new `ConfigVersion`.
+
+### 6.3 Heartbeats
+- PLC → app: `TBS_System.Heartbeat`. If it stalls, the app shows **"PLC comms lost"** prominently, marks all live values stale, and raises an alarm.
+- App → PLC: `TBS_AppHeartbeat` (DINT). If it stalls past a timeout, the PLC drops any bank in Manual back to Auto (after safe-state handling) and sets `AppHeartbeatOK = false`.
+
+### 6.4 PoC transport
+In the PoC, `tbs-sim` exposes the tag contract over a **simple JSON-over-WebSocket tag protocol**: read, subscribe and write by tag path.
+
+`tbs-server` talks to it through a `plcclient.Client` interface:
+- **PoC:** the `sim` implementation.
+- **Later:** `opcua` (preferred for production, if the target Logix controller and firmware has an OPC UA server), or `logix` (CIP tag access via libplctag or gologix). The latter has an ODVA licensing question; see §10.
+
+Nothing above `plcclient` may know which implementation is in use.
+
+---
+
+## 7. Sim PLC behaviour
+
+### 7.1 Bank state machine
+
+```
+Stopped ──start──▶ Purging(restart) ──▶ Stabilising ──▶ Sampling ⇄ (per point cycle)
+   ▲                                                       │
+   │                                                       ├─▶ Manual / Maintenance (cmd)
+   │                                                       ├─▶ Calibrating (cal route)
+   │                                                       ├─▶ BagSampling (bag route)
+   │                                                       │
+   ├──── HazTrip (room system cut haz power) ◀─────────────┤
+   ├──── PumpInhibited (RLY3.3 open, haz powered) ◀────────┤
+   └──── PowerLost (UPS exhausted / cold start) ◀──────────┘
+```
+
+**Per-point cycle:**
+1. Select the point's valve and deselect the previous one.
+2. Flush: the analyser line and cell flush time.
+3. Stabilise: wait for the readings to settle, with an optional stability check.
+4. Read window: average the readings and set `ReadingValid`.
+5. Advance to the next point, applying the sequence order and priority points.
+
+**Room trip and power handling:** these are first-class states, not faults.
+- **HazTrip:** `HazVoltagePresent = false`, or room status says hazardous power is not permitted.
+  - Suppress the knock-on faults: analyser comms loss, flow loss, valve feedback.
+  - Show **one** event.
+- **PumpInhibited:** the room system has opened RLY3.3 while hazardous power is still present.
+  - The analysers are reading room air, so mark readings invalid. No tube faults.
+- **On reset:** run the restart sequence: pump on, purge for the restart purge time, analyser stabilisation, then resume. Points stay marked "no fresh reading" until each one is sampled again.
+
+**Manual mode:**
+- Takeover is per bank and needs permissives (bank not in trip, user role).
+- Auto-return after a timeout (default 30 min) or on loss of the app heartbeat.
+- Every manual command goes through the handshake and is logged.
+
+### 7.2 Fault detection
+- **Tube faults run on every tube, all the time, independent of the sampling cycle.** Purge flow or vacuum outside its band for longer than the delay gives a latched fault (blocked / leak / low flow).
+- Sample pump: run command without feedback; flow below threshold while the pump is running.
+- Analyser: comms loss, status-word fault, reading out of range.
+- Valve: commanded but no feedback (if feedback exists).
+
+---
+
+## 8. Process sim
+
+### Plant model
+- Banks, manifolds, sample pumps, analysers per the site config.
+- **Tubes:** length, bore and purge flow give a transit time. The gas arriving at the analyser left the sample point `transit` seconds ago.
+- **Per-point gas sources:** a time series or a scripted profile of CO, CO2, CH4, O2 (and H2, C2H4, N2 for the GC and bag results).
+- **Analysers:** first-order response with a time constant, noise, a range clamp, configurable drift, and a status word.
+- **Room system:** scriptable hazardous power, RLY3.3 pump permit, fan, room alarms.
+- **UPS:** mains state, on battery, runtime countdown, bypass switch.
+
+### Scenarios
+Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quickly. Initial set:
+
+1. **Normal operation:** fresh-air points, a goaf/seal point with low O2 and elevated CH4, a return.
+2. **Slow goaf heating:** CO rises over hours, then CO2, then H2 and C2H4 on the bag/GC path. Graham's ratio climbs.
+3. **Sealed area approaching explosive:** CH4/O2 trajectory moving through the fuel-rich zone toward the explosive region.
+4. **Tube blockage:** purge flow drops on one tube mid-cycle.
+5. **Tube leak:** O2 reads high and CH4 reads low on one point, with a vacuum change.
+6. **Analyser fault** on the low-range unit: the bank degrades to high range only.
+7. **Room trip, hazardous side:** power lost, then reset and restart.
+8. **Sample pump inhibited** by the room system.
+9. **Mains failure:** on battery, the genset doesn't start, low battery, clean server shutdown, cold start, gap recorded.
+10. **UPS left in bypass** after maintenance.
+11. **PLC comms lost** and recovered.
+
+---
+
+## 9. App features (PoC scope)
+
+### Operator HMI
+- **Overview:**
+  - system state per bank (sampling / manual / tripped / inhibited / degraded);
+  - current point and next points;
+  - cycle time;
+  - active alarms;
+  - power and room status banner.
+- **Mine map (2D plan, PoC):**
+  - Base layer: simple SVG or polyline geometry from config. DXF survey import comes later.
+  - Tube routes and sample points coloured by explosibility zone and alarm state.
+  - Per-bank "now sampling" marker.
+  - Tube faults shown on the tube's route immediately.
+  - Reading age shown on every point; stale readings fade.
+- **Point drawer:**
+  - latest values with **gas age** and **reading age**;
+  - which analyser each value came from (range provenance);
+  - trends;
+  - ratios;
+  - its position on the explosibility diagram with a trail;
+  - tube health history;
+  - bag and lab results.
+- **Explosibility view:**
+  - Coward triangle (CH4/O2) with each point's **history trail**, with timestamps.
+  - A "trending toward explosive" warning from the trajectory.
+  - Ellicott diagram once a lab or GC result with H2 exists for that point.
+  - Without H2, show **"H2 not measured"** on every combined-combustible result.
+- **Alarms:**
+  - levels per gas and per ratio;
+  - trajectory alarms;
+  - states (active / acknowledged / shelved / cleared);
+  - every event logged.
+- **Status displays:**
+  - one clear state for room trip, pump inhibit, UPS on battery, UPS bypass, PLC comms lost;
+  - knock-on alarms suppressed while those states are active.
+
+### Maintenance HMI
+- **P&ID-style view** per bank: valves, pumps, flows, vacuum, analysers, cal gas solenoids, bag port, all live.
+- **Manual mode:** take over a bank, operate devices through the command handshake, auto-return countdown visible, reason required, all logged.
+- **Guided procedures** (built on the Airstream calibration state machine):
+  - analyser zero/span (per analyser);
+  - range cross-check review;
+  - tube leak/vacuum test;
+  - transit-time verification;
+  - filter change;
+  - tube blow-back (if applicable; TBD).
+- **Tube health:** purge flow and vacuum history per tube, fault counts.
+- **Audit log:** who did what, when, why, with old and new values.
+
+### Bag sampling and lab results
+1. Operator picks a point and a bank and requests a bag sample.
+2. PLC routes the tube to the bag port.
+3. Operator fills the bag, the app prompts for confirmation, and a record is created with the point, fill time, operator and the analyser readings at fill.
+4. A label with a QR code and sample ID is generated for chain of custody.
+5. Lab results (manual entry or CSV import) are matched to the sample by ID. Fields: H2, CO, CO2, CH4, O2, N2, C2H4, C2H6, Ar, lab ID.
+6. Results feed:
+   - Ellicott with H2;
+   - fire indicators (e.g. C2H4 presence, C2H4/C2H6, H2/CO);
+   - the **analyser cross-check** (GC vs S715 for the same gas, flagged beyond a tolerance);
+   - trend overlays plotted at fill time, marked as lab data.
+7. GC pod (optional module): the same result model with source `gc_direct`. The PLC routes a tube to the GC on demand or on a schedule. PoC: simulated GC results only.
+
+### Range selection (two-analyser banks)
+- Report from the low range until the switch-up threshold, from the high range until the switch-down threshold (hysteresis).
+- Store both raw values, the reported value, and the source analyser.
+- **Cross-check** in the overlap region; flag disagreement beyond a tolerance.
+- **Degraded mode:** if one analyser faults, report from the other and mark affected points "degraded" (e.g. high range only means poor low-ppm CO resolution).
+
+### Mine interface (stub)
+- A published "Norditech TBS mine interface" data set: point values, alarms, explosibility state, system health, heartbeat.
+- Supports 1–N consumers, each with its own mapping and comms/heartbeat status.
+- PoC: a stub consumer plus status display only.
+- Production design note: separate networks. TBS network ↔ site PLC (dual-IP) and/or an industrial firewall ↔ mine fibre. No direct access from the mine network to the TBS PLC.
+
+### Power and outage handling (app side)
+- Read UPS status: AP9641 over SNMP (or Modbus TCP if supported) in production; simulated in the PoC.
+- On a low battery, do a clean server shutdown with the reason recorded.
+- On restart, record the gap as an event with its cause, and never back-fill.
+- An off-site heartbeat watchdog is a production concern (it alerts when the system goes silent). PoC: document only.
+
+---
+
+## 10. Calculations (must be verified by the domain team)
+
+All constants live in **one package** (`calc/constants.go`), each with a source reference and a `// VERIFY` marker until the domain team signs it off. Every calculation needs table-driven tests with reference values supplied by the domain team.
+
+- **Coward triangle (CH4 in air):**
+  - Air dilution line: O2 ≈ 20.95 × (1 − CH4/100).
+  - Approximate vertices: LEL ~5.0 % CH4 and UEL ~15 % CH4 on the air line; nose ~6 % CH4 / ~12 % O2. **VERIFY.**
+  - Zones: Explosive / Fuel-rich (becomes explosive if air is added) / Not explosive (fuel-lean or inert).
+- **Combined combustibles / Ellicott:**
+  - Le Chatelier mixing of CH4, CO, H2.
+  - Without H2, label the result "CH4 + CO only — H2 not measured".
+  - Method and constants from the domain team. **VERIFY.**
+- **Fire indicators** (formulas to be confirmed; N2 by difference noted as an assumption when not measured):
+  - Graham's ratio: CO / O2 deficiency.
+  - Young's ratio: CO2 / O2 deficiency.
+  - CO/CO2 ratio.
+  - Trickett ratio, shown with its validity conditions.
+  - CO make (needs airflow at the location; config field, optional).
+  - Lab/GC only: C2H4 presence, C2H4/C2H6, H2/CO.
+- **Gas age:** transit = tube internal volume / purge flow. Shown as metadata; values are timestamped at analysis time.
+- **Trajectory:** a fit over the last N readings of a point on the Coward diagram, projected forward. Warn if the projection enters the explosive zone within a configurable horizon. Simple and explainable; no black box.
+
+---
+
+## 11. Real-device bindings (bench, optional)
+
+### SICK S715
+- Modbus RTU over RS485 (or RS232) via the Go transport layer. A USB-RS485 adapter with automatic direction control avoids the deferred RTS direction handling.
+- If the unit has SICK's Ethernet interface converter: Modbus TCP gateway mode.
+- **Needed:** SICK's Modbus signal list for our configuration (gas registers, status bits, scaling).
+
+### Balluff BNI EIP-508-105-Z015 (BNI006A)
+- **Use the REST API, not EtherNet/IP,** for the bench. The configuration guide documents:
+  - `http://<ip>/api/balluff/v1/` (Balluff generic);
+  - `http://<ip>/iolink/v1/` (JSON for IO-Link standard).
+- Check the firmware version on the bench unit, and that REST output writes are permitted.
+- MQTT is also available. Optional; it fits the Airstream MQTT pipeline.
+- **Production rule (record it now):** in production the AB PLC owns the master over EtherNet/IP (exclusive owner). The app may *read* diagnostics over REST or MQTT (IO-Link device health, serials, port faults) but **never writes outputs** outside the PLC.
+
+### EtherNet/IP and licensing notes (for later)
+- EtherNet/IP is software-only on standard Ethernet: TCP 44818 for explicit messaging, UDP 2222 for implicit I/O.
+- ODVA licensing for a commercial client product doing Logix tag access is a grey area. **Action:** email ODVA, or prefer OPC UA between app and PLC in production if the target controller supports it.
+
+---
+
+## 12. Open questions
+
+**Hardware and site**
+- [ ] Air compressor in the gas cage: what is it for? The Flexi Soft output 407 drives an "Air Compressor Solenoid". Is it part of the safety response? Should it come off the UPS?
+- [ ] Why two site PLCs and two control cabinets? What's in each cabinet? Is it a mine standard?
+- [ ] Drawing 036402 and the room-system panel drawings: is anything on the non-hazardous side switched by the room system?
+- [ ] Spare Flexi Soft XTIO outputs (XTIO.2 Q2?) for dry-contact status (hazardous power permitted, sample pump permitted, any room alarm). Who owns and maintains the Flexi Soft program?
+- [ ] Genset status outputs (running, fail-to-start, common alarm).
+- [ ] UPS: confirm AP9641 Modbus TCP support on our firmware; confirm wires 300–303 on the AP9810 are the bypass/test status.
+
+**Process and devices**
+- [ ] Real analyser ranges and switch-over points per gas.
+- [ ] Dwell / flush / stabilisation timings in use today.
+- [ ] Is tube blow-back a thing on our systems?
+- [ ] S715 Modbus signal list; RS232 vs RS485 on our units; Ethernet converter fitted?
+- [ ] Balluff bench unit firmware version and REST write support.
+- [ ] Full IO list and P&ID from our hardware builds. This is the ground truth for the tag contract.
+
+**Product**
+- [ ] Which states (QLD / NSW) we're targeting. Regulatory requirements differ.
+- [ ] Last-resort alarms in the PLC: yes or no, and which limits?
+- [ ] Target production controller (CompactLogix 5380?) and whether its firmware has an OPC UA server.
+- [ ] ODVA question re a Logix tag-access client.
+- [ ] Mine interface data set v1 contents.
+- [ ] Pain-point list from ex-Simtars staff and field techs (what annoys them, what they work around, what they never use).
+
+---
+
+## 13. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 | Repo, config schema, tag contract v0 | Config loads and validates; tag contract compiles as Go types; this plan reviewed by the domain team |
+| M1 | Sim PLC + process sim | Two-bank config sequences points; scenarios 1, 4 and 6 run; CLI/log view shows states |
+| M2 | tbs-server core | `plcclient.Sim` connects; readings in TimescaleDB; WebSocket live feed; config push + version check |
+| M3 | Operator HMI v1 | Overview, point list and drawers, map (SVG), Coward triangle with trails, reading/gas age |
+| M4 | Alarms + state handling | Alarm engine; room trip, pump inhibit, UPS and comms-lost states with suppression; scenarios 7–11 |
+| M5 | Maintenance HMI | P&ID view, manual mode via the command handshake, auto-return, audit log, cal route helper |
+| M6 | Bag sampling + lab results | Bag workflow with QR label, result import, Ellicott with H2, analyser cross-check |
+| M7 | Real devices | S715 over Modbus and Balluff over REST bound to tags on the bench |
+| M8 | Feedback round | Put it in front of ex-Simtars staff and techs; build the QoL backlog |
+
+---
+
+## 14. Suggested repo layout
+
+```
+tbs/
+  PLAN.md
+  CLAUDE.md
+  go.mod
+  cmd/
+    tbs-sim/            # sim PLC + process sim + device bindings
+    tbs-server/         # supervisory app backend
+  internal/
+    contract/           # tag contract types (shared), command codes, states
+    config/             # site config schema, validation, versioning
+    sim/
+      plc/              # sequencer, modes, faults, restart, handshake
+      process/          # plant model, scenarios
+      io/               # IO image + per-tag bindings
+      tagserver/        # JSON/WebSocket tag protocol
+    drivers/
+      s715/             # Modbus RTU/TCP
+      balluff/          # REST
+    plcclient/          # interface + sim impl (later: opcua, logix)
+    calc/               # range selection, explosibility, ratios, gas age, trajectory
+    alarms/
+    bagsample/
+    historian/
+    api/
+  scenarios/            # YAML scenario files
+  configs/              # example site configs (1x40, 2x20, 4x10)
+  web/                  # React + Vite
+```
