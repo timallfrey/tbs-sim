@@ -61,6 +61,8 @@ make check                       # gofmt check + go vet + tests
 go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -listen, -fake-app, …)
 go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, -public-view, -layouts, …)
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server useradd -username U -name "Name" -roles operate
+TBS_NEW_PASSWORD=… go run ./cmd/tbs-server passwd -username admin   # reset; ends their sessions
+make db-reset                    # clear bench history, keep users (asks first)
 ```
 
 First start with no users creates `admin` from `TBS_ADMIN_PASSWORD` (or logs a generated password once). Roles: `view`, `operate`, `configure`, `admin`.

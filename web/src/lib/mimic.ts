@@ -47,6 +47,7 @@ export interface Pending {
   sentAt: number; // wall ms
   ackedAt?: number;
   message?: string; // refusal / error text
+  blocking?: string[]; // devices behind an interlock refusal
   /** True once the reported state matches what was asked for. */
   confirm?: (s: State) => boolean;
 }
@@ -62,7 +63,7 @@ export function onAck(p: Pending, res: CommandResult | null, err: { status?: num
     if (err.status === 504) return { ...p, phase: "no-ack", message: "No acknowledgement from the PLC: the request may not have been carried out." };
     return { ...p, phase: "error", message: err.message };
   }
-  if (!res!.accepted) return { ...p, phase: "refused", message: res!.message };
+  if (!res!.accepted) return { ...p, phase: "refused", message: res!.message, blocking: res!.blocking };
   if (!p.confirm) return { ...p, phase: "confirming", ackedAt: now, confirm: () => true };
   return { ...p, phase: "confirming", ackedAt: now };
 }

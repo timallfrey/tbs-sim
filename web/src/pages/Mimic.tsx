@@ -74,7 +74,7 @@ export function Mimic() {
         </div>
         <div className="col">
           <MaintenancePanel bank={bank} state={s} canOperate={canOperate} cmds={cmds} />
-          <SelectionPanel sel={sel} bank={bank} state={s} canOperate={canOperate} cmds={cmds} onClose={() => setSel(null)} />
+          <SelectionPanel sel={sel} bank={bank} state={s} canOperate={canOperate} cmds={cmds} onClose={() => setSel(null)} onPick={(id) => setSel({ kind: "device", id })} />
           <WorkflowPanel key={bank.id} bank={bank} state={s} canOperate={canOperate} cmds={cmds} />
         </div>
       </div>
@@ -92,6 +92,9 @@ function Legend() {
         </span>
       ))}
       <span title="Filled legs show the open path; a filled actuator or pump triangle means energised / running">◆ filled = open / running</span>
+      <span title="A tube, cylinder or air inlet whose valve is open while nothing flows from it">
+        <i className="legend-open" /> valve open, no flow
+      </span>
       <span>
         <i className="legend-pending" /> pending
       </span>

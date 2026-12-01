@@ -6,6 +6,15 @@ import { useLive } from "./LiveContext";
 
 const key = (v: PointValue) => `${v.point_id}|${v.time}`;
 
+/**
+ * History is fetched only up to the PLC clock (plus this slack, since the
+ * clock is extrapolated between updates and a fast sim runs ahead of it).
+ * Anything later was recorded on another timeline: an earlier sped-up sim
+ * run, or before the PLC clock was set back. The server reports that as a
+ * "clock" event; the readings stay in the historian.
+ */
+export const FUTURE_SLACK_MS = 3600_000;
+
 /** Merge fetched history with live readings: deduplicated, newest first, within [from, ∞). */
 export function mergeValues(fetched: PointValue[], live: ReadingMsg[], point: string | undefined, fromMs: number): PointValue[] {
   const seen = new Set<string>();
@@ -39,7 +48,7 @@ export function useValues(point: string | undefined, windowS: number) {
     let cancelled = false;
     setLoading(true);
     api
-      .values({ point, from: new Date(now - windowS * 1000), limit: 10000 })
+      .values({ point, from: new Date(now - windowS * 1000), to: new Date(now + FUTURE_SLACK_MS), limit: 10000 })
       .then((vs) => {
         if (!cancelled) {
           setFetched(vs);

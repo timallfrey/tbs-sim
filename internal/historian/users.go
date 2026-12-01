@@ -56,6 +56,8 @@ type Users interface {
 	UserByName(ctx context.Context, username string) (*User, error)
 	UserByID(ctx context.Context, id int32) (*User, error)
 	CountUsers(ctx context.Context) (int, error)
+	// SetPassword replaces a user's password hash and ends their sessions.
+	SetPassword(ctx context.Context, userID int32, hash string) error
 	CreateSession(ctx context.Context, tokenHash string, userID int32, expires time.Time) error
 	SessionUser(ctx context.Context, tokenHash string, now time.Time) (*User, error)
 	DeleteSession(ctx context.Context, tokenHash string) error
@@ -131,6 +133,23 @@ func (m *Memory) CountUsers(context.Context) (int, error) {
 	defer m.mu.Unlock()
 	m.usersInit()
 	return len(m.u.users), nil
+}
+
+func (m *Memory) SetPassword(_ context.Context, id int32, hash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	i := slices.IndexFunc(m.u.users, func(u User) bool { return u.ID == id })
+	if i < 0 {
+		return ErrNotFound
+	}
+	m.u.users[i].PasswordHash = hash
+	for h, s := range m.u.sessions {
+		if s.user == id {
+			delete(m.u.sessions, h)
+		}
+	}
+	return nil
 }
 
 func (m *Memory) CreateSession(_ context.Context, h string, user int32, exp time.Time) error {
@@ -246,6 +265,25 @@ func (p *Postgres) CountUsers(ctx context.Context) (int, error) {
 	var n int
 	err := p.pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&n)
 	return n, err
+}
+
+func (p *Postgres) SetPassword(ctx context.Context, id int32, hash string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, hash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (p *Postgres) CreateSession(ctx context.Context, h string, user int32, exp time.Time) error {

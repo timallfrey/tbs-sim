@@ -17,7 +17,7 @@ const CAL_LABEL: Record<string, string> = {
 };
 
 /** The outcome of an operator request, in plain words. */
-export function PendingNote({ p, onDismiss }: { p: Pending | undefined; onDismiss: () => void }) {
+export function PendingNote({ p, onDismiss, onPick }: { p: Pending | undefined; onDismiss: () => void; onPick?: (deviceId: string) => void }) {
   if (!p) return null;
   const text: Record<string, string> = {
     sending: "Sending to the PLC…",
@@ -28,7 +28,7 @@ export function PendingNote({ p, onDismiss }: { p: Pending | undefined; onDismis
     <div className={`pending-note ${busy ? "busy" : "failed"}`} role="status">
       {busy ? <Loader2 size={14} className="spin" /> : <X size={14} />}
       <span>
-        <b>{p.label}</b>: {busy ? text[p.phase] : p.message}
+        <b>{p.label}</b>: {busy ? text[p.phase] : <Linked text={p.message ?? ""} ids={p.blocking ?? []} onPick={onPick} />}
       </span>
       {!busy && (
         <button className="icon-btn" style={{ border: "none", padding: 0, marginLeft: "auto" }} onClick={onDismiss} aria-label="Dismiss">
@@ -36,6 +36,25 @@ export function PendingNote({ p, onDismiss }: { p: Pending | undefined; onDismis
         </button>
       )}
     </div>
+  );
+}
+
+/** Message text with the named device IDs as links that select them on the mimic. */
+function Linked({ text, ids, onPick }: { text: string; ids: string[]; onPick?: (id: string) => void }) {
+  if (!onPick || !ids.length) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${ids.map((i) => i.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`));
+  return (
+    <>
+      {parts.map((part, i) =>
+        ids.includes(part) ? (
+          <a key={i} href="#" className="device-link" onClick={(e) => (e.preventDefault(), onPick(part))} title={`Show ${part} on the mimic`}>
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </>
   );
 }
 
@@ -150,6 +169,7 @@ export function SelectionPanel({
   canOperate,
   cmds,
   onClose,
+  onPick,
 }: {
   sel: Selection;
   bank: BankState;
@@ -157,6 +177,7 @@ export function SelectionPanel({
   canOperate: boolean;
   cmds: Commands;
   onClose: () => void;
+  onPick: (deviceId: string) => void;
 }) {
   if (!sel) return <section className="panel panel-body faint">Select a device, instrument or the analyser rack for details.</section>;
   const head = (title: string, sub?: string) => (
@@ -177,7 +198,7 @@ export function SelectionPanel({
         {head(d.label || d.id, d.id)}
         <div className="panel-body col">
           <DeviceDetail d={d} />
-          <DeviceControls d={d} bank={bank} state={state} canOperate={canOperate} cmds={cmds} />
+          <DeviceControls d={d} bank={bank} state={state} canOperate={canOperate} cmds={cmds} onPick={onPick} />
         </div>
       </section>
     );
@@ -245,7 +266,7 @@ function DeviceDetail({ d }: { d: DeviceState }) {
   );
 }
 
-function DeviceControls({ d, bank, state, canOperate, cmds }: { d: DeviceState; bank: BankState; state: State; canOperate: boolean; cmds: Commands }) {
+function DeviceControls({ d, bank, state, canOperate, cmds, onPick }: { d: DeviceState; bank: BankState; state: State; canOperate: boolean; cmds: Commands; onPick: (id: string) => void }) {
   const block = deviceControlBlock(bank, canOperate, state.plc.comms_ok);
   const key = `device:${d.id}`;
   const p = cmds.pending.get(key);
@@ -280,7 +301,7 @@ function DeviceControls({ d, bank, state, canOperate, cmds }: { d: DeviceState; 
           </button>
         </div>
       )}
-      <PendingNote p={p} onDismiss={() => cmds.dismiss(key)} />
+      <PendingNote p={p} onDismiss={() => cmds.dismiss(key)} onPick={onPick} />
     </>
   );
 }

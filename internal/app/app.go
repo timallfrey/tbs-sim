@@ -300,6 +300,7 @@ func (s *Service) onUpdate(ctx context.Context, u plcclient.Update) {
 		s.cmd.sync(&t)
 		s.commsUpAt = now
 		s.commsRestored(ctx, now)
+		s.checkClockBehind(ctx, plcTime(t.System.ClockUs))
 		// Record where each bank is now: it may have changed state unseen.
 		for _, b := range s.cfg.Site.Banks {
 			tb := &t.Bank[b.Number-1]
@@ -324,6 +325,51 @@ func (s *Service) onUpdate(ctx context.Context, u plcclient.Update) {
 		s.checkConfig(ctx)
 	}
 	s.syncAlarms()
+}
+
+// clockBehindTolerance is how far the newest stored reading may be ahead
+// of the PLC clock before it counts as from another timeline.
+const clockBehindTolerance = time.Minute
+
+// checkClockBehind handles a PLC clock that is behind readings already
+// held: a PLC clock set back, or (on the bench) a sim restarted after a
+// sped-up run. Those readings stay in the historian, but they aren't this
+// PLC's latest values, so they stop being shown as current. Called with
+// s.mu held, on comms up.
+func (s *Service) checkClockBehind(ctx context.Context, clock time.Time) {
+	var newest historian.PointValue
+	for _, v := range s.latest {
+		if v.Time.After(newest.Time) {
+			newest = v
+		}
+	}
+	behind := newest.Time.Sub(clock)
+	if behind <= clockBehindTolerance {
+		return
+	}
+	n := 0
+	for id, v := range s.latest {
+		if v.Time.After(clock) {
+			delete(s.latest, id)
+			n++
+		}
+	}
+	s.changed()
+	s.appEvent(ctx, "clock", historian.SeverityWarning, fmt.Sprintf(
+		"PLC clock is %s behind the newest stored reading (%s at %s UTC). Readings after the PLC clock are from an earlier run or a clock change: they stay in the historian, but %d points' latest values are no longer shown as current.",
+		fmtSpan(behind), newest.PointID, newest.Time.UTC().Format("2006-01-02 15:04"), n), map[string]any{"behind_s": behind.Seconds(), "newest": newest.Time})
+}
+
+// fmtSpan formats a duration for messages: "3 d 4 h", "5 h 12 min", "8 min".
+func fmtSpan(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%d d %d h", int(d.Hours())/24, int(d.Hours())%24)
+	case d >= time.Hour:
+		return fmt.Sprintf("%d h %d min", int(d.Hours()), int(d.Minutes())%60)
+	default:
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	}
 }
 
 // commsLost records the start of a comms gap. Readings are never back-filled.

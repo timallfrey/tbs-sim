@@ -37,6 +37,16 @@ export function MimicCanvas({ layout, state, pending, selected, onSelect, onPoin
   const flow = useMemo(() => computeFlow(layout, (id) => deviceOnOf(devs.get(id)), stale), [layout, devs, stale]);
   const insts = useMemo(() => new Map(never ? [] : state.instruments.map((i) => [i.id, i])), [state.instruments, never]);
   const points = useMemo(() => new Map(state.points.map((p) => [p.id, p])), [state.points]);
+  // Source valves: a tube's select valve, a cylinder's or air inlet's valve.
+  const sourceValve = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const d of state.devices) {
+      if (d.kind === "point_valve" && d.point) m.set(`point:${d.point}`, d.id);
+      else if (d.bank === layout.bank && d.gas) m.set(`calgas:${d.gas}`, d.id);
+    }
+    return m;
+  }, [state.devices, layout.bank]);
+  const blocking = useMemo(() => new Set([...pending.values()].filter((p) => p.phase === "refused").flatMap((p) => p.blocking ?? [])), [pending]);
 
   const fit: View = { x: 0, y: 0, w: layout.width, h: layout.height };
   const [view, setView] = useState<View>(fit);
@@ -92,6 +102,7 @@ export function MimicCanvas({ layout, state, pending, selected, onSelect, onPoin
       const p = pending.get(`device:${b.id}`);
       l.pending = p?.phase === "sending" || p?.phase === "confirming";
       l.selected = selected?.kind === "device" && selected.id === b.id;
+      l.blocking = blocking.has(b.id);
       act = () => onSelect({ kind: "device", id: b.id });
     } else if (b?.kind === "instrument") {
       l.instrument = insts.get(b.id);
@@ -114,6 +125,10 @@ export function MimicCanvas({ layout, state, pending, selected, onSelect, onPoin
       // A source is live when a live pipe leaves it.
       const kinds = layout.pipes.filter((p) => p.from.node === n.id || p.to.node === n.id).map((p) => flow.pipes.get(p.id));
       l.flow = kinds.find((k) => k !== undefined);
+    }
+    if (b?.kind === "point" || b?.kind === "calgas") {
+      const v = sourceValve.get(`${b.kind}:${b.id}`);
+      l.valveOpen = v !== undefined && deviceOnOf(devs.get(v)) === true;
     }
     l.clickable = !!act;
     return [l, act ? click(act) : undefined];

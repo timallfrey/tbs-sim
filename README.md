@@ -50,6 +50,7 @@ Stopping and restarting either side is fine: the server reconnects to the sim, a
 | `SPEED` | `60` | Sim speed × real time (1–600; `0` = as fast as possible). See [Sim speed](#sim-speed-compresses-everything) below. |
 | `CONFIG` | `configs/2x20.yaml` | Site config. **The sim and the server must use the same one.** |
 | `DB` | local Postgres | `DB=memory` runs the server without a database. |
+| `DURATION` | the scenario's length (`make sim`: forever) | Sim time to run, e.g. `DURATION=24h`. |
 
 Example configs:
 
@@ -69,11 +70,18 @@ Anyone can **view** without logging in. **Operating** needs a login: acknowledgi
   ```
   TBS_ADMIN_PASSWORD='choose-one' make server
   ```
-- otherwise with a **random password, printed once** in the server's log ("no users: created user admin with a generated password"). Copy it then: it is never shown again, and only a hash is stored.
+- otherwise with a **random password, printed once** in a boxed message when the server starts. Copy it then: it is never shown again, and only a hash is stored.
 
 With `DB=memory` there are no stored users, so this happens on every start.
 
-**Adding users** (also the way back in if the admin password is lost):
+**Lost a password?** Set a new one (the server can stay running; the user's sessions are ended, and the change is audited):
+
+```
+TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server passwd \
+  -db 'postgres:///tbs?host=/var/run/postgresql' -username admin
+```
+
+**Adding users:**
 
 ```
 TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server useradd \
@@ -113,7 +121,7 @@ Each file in `scenarios/` explains itself at the top. Scenarios use `configs/2x2
 **A scenario stops at its length.** When it ends, the sim exits and the server shows *PLC comms lost*. To keep it going (the gases hold their final values):
 
 ```
-go run ./cmd/tbs-sim -scenario scenarios/explosive-demo.yaml -speed 20 -duration 24h
+make scenario S=explosive-demo SPEED=20 DURATION=24h
 ```
 
 ## Things that catch people out
@@ -128,19 +136,21 @@ At `SPEED=60`, one real second is a minute of plant time, for everything: valve 
 
 Readings are timestamped with the PLC's clock. A sped-up sim's clock runs ahead of real time: an hour at 60× puts it more than two days ahead. Every time you restart the sim, its clock goes back to *now*. With Postgres, the stored history then holds readings dated in the "future" from earlier runs. Those count as the newest readings and hide what the current run is doing (e.g. an explosive point that the Explosibility page treats as fresh air).
 
-A real PLC's clock doesn't do this. On the bench:
+A real PLC's clock doesn't do this. The app copes as far as it can:
+
+- when the PLC's clock is behind readings it already holds, the server records a warning event ("PLC clock is 5 d 7 h behind the newest stored reading…") and stops showing those future-dated values as each point's latest;
+- the HMI's history views ignore readings dated after the PLC clock.
+
+The readings stay in the database, so the history is still mixed. On the bench:
 
 - for demos, use **`make server DB=memory`** and start clean each time; or
-- clear the bench history (**this deletes all readings, alarms, events and the audit log; users are kept**):
-  ```
-  psql 'postgres:///tbs?host=/var/run/postgresql' -c "TRUNCATE readings, point_values, tube_samples, events, alarm_log, alarms_current, commands, audit_log, calibrations, app_status"
-  ```
+- stop the server, then clear the bench history with **`make db-reset`**. It asks first. This deletes all readings, alarms, events, commands, calibrations and the audit log; users are kept.
 
 ### Maintenance: one gas source at a time
 
 The PLC allows only one gas source into a bank's sample line at a time. Sources are a point's select valve, a cal cylinder, reference air, bag in, and the crossover. Taking a bank into maintenance leaves every valve as it was, so the point being sampled still has its select valve open. To flow a cylinder by hand, close that valve first; the refusal message names it (e.g. `PV-P05`). Or use **Workflows → Calibration check**, which sets every valve for you.
 
-On the mimic, hover over any symbol to see its device ID. Point select valves are in the manifold, under each numbered tube.
+On the mimic, the valve named in a refusal gets an amber outline, and clicking its ID in the message selects it. A tube, cylinder or air inlet whose valve is open while nothing flows from it shows a coloured ring. Hover over any symbol to see its device ID. Point select valves are in the manifold, under each numbered tube.
 
 ### Pending is normal
 

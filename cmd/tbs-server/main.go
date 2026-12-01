@@ -27,9 +27,13 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "useradd" {
-		if err := userAdd(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "tbs-server useradd:", err)
+	if len(os.Args) > 1 && (os.Args[1] == "useradd" || os.Args[1] == "passwd") {
+		f := userAdd
+		if os.Args[1] == "passwd" {
+			f = passwd
+		}
+		if err := f(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "tbs-server %s: %v\n", os.Args[1], err)
 			os.Exit(1)
 		}
 		return
@@ -159,6 +163,10 @@ func bootstrapAdmin(ctx context.Context, store historian.Store, log *slog.Logger
 	}
 	if generated {
 		log.Warn("no users: created user \"admin\" with a generated password (change it, or set TBS_ADMIN_PASSWORD next time)", "password", pw)
+		line := strings.Repeat("=", 72)
+		fmt.Fprintf(os.Stderr, "\n%s\n  First start: created user \"admin\" with password:  %s\n\n"+
+			"  It is shown only this once. To change it later:\n"+
+			"    TBS_NEW_PASSWORD='...' tbs-server passwd -username admin -db '<DSN>'\n%s\n\n", line, pw, line)
 	} else {
 		log.Info("no users: created user \"admin\" from TBS_ADMIN_PASSWORD")
 	}
@@ -205,5 +213,47 @@ func userAdd(args []string) error {
 		return err
 	}
 	fmt.Printf("created user %s (id %d) with roles %v\n", u.Username, u.ID, rs)
+	return nil
+}
+
+// passwd: tbs-server passwd -username admin [-db DSN]
+// Sets a user's password from $TBS_NEW_PASSWORD and ends their sessions.
+// For a lost password; works with the server running.
+func passwd(args []string) error {
+	fs := flag.NewFlagSet("passwd", flag.ContinueOnError)
+	dsn := fs.String("db", os.Getenv("DATABASE_URL"), "historian DSN (default $DATABASE_URL)")
+	username := fs.String("username", "", "login name")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *username == "" || *dsn == "" {
+		return errors.New("need -username and -db (or $DATABASE_URL)")
+	}
+	pw := os.Getenv("TBS_NEW_PASSWORD")
+	if pw == "" {
+		return errors.New("set the new password in $TBS_NEW_PASSWORD")
+	}
+	h, err := auth.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	pg, err := historian.OpenPostgres(ctx, *dsn, "")
+	if err != nil {
+		return err
+	}
+	defer pg.Close()
+	u, err := pg.UserByName(ctx, *username)
+	if err != nil {
+		return fmt.Errorf("user %q: %w", *username, err)
+	}
+	if err := pg.SetPassword(ctx, u.ID, h); err != nil {
+		return err
+	}
+	if err := pg.InsertAudit(ctx, &historian.AuditEntry{Time: time.Now().UTC(), Username: "system", Action: "password reset",
+		Target: u.Username, Result: "done", Reason: "tbs-server passwd"}); err != nil {
+		return err
+	}
+	fmt.Printf("password changed for %s; their sessions were ended\n", u.Username)
 	return nil
 }

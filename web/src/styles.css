@@ -272,3 +272,7 @@ svg .gridline { stroke: #1f2833; }
 .mimic text.rack-status.bad { fill: var(--bad); }
 .mimic .rack-inh text { opacity: 0.55; }
 .mimic tspan.faint { fill: #6b7888; }
+
+.mimic .blocker-ring { fill: none; stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: none; animation: dash 0.8s linear infinite; }
+.legend-open { border: 2px solid #5aa9e6; background: none !important; border-radius: 50% !important; }
+a.device-link { color: inherit; font-weight: 700; text-decoration: underline dotted; }

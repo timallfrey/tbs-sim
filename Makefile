@@ -1,4 +1,4 @@
-.PHONY: build sim scenario server db-setup test test-db vet fmt check web web-install web-build
+.PHONY: build sim scenario server db-setup db-reset test test-db vet fmt check web web-install web-build
 
 SPEED  ?= 60
 S      ?= normal
@@ -11,11 +11,12 @@ build:
 
 # Bench sim with fresh air everywhere; tag server on :8091 for tbs-server. Ctrl-C to stop.
 sim:
-	go run ./cmd/tbs-sim -config $(CONFIG) -speed $(SPEED)
+	go run ./cmd/tbs-sim -config $(CONFIG) -speed $(SPEED) $(if $(DURATION),-duration $(DURATION))
 
 # A scenario from scenarios/, e.g. make scenario S=tube-blockage SPEED=600 (SPEED=0: flat out).
+# DURATION=24h runs past the scenario's own length (gases hold their final values).
 scenario:
-	go run ./cmd/tbs-sim -scenario scenarios/$(S).yaml -speed $(SPEED)
+	go run ./cmd/tbs-sim -scenario scenarios/$(S).yaml -speed $(SPEED) $(if $(DURATION),-duration $(DURATION))
 
 # Supervisory backend on :8090, following the sim on :8091. DB=memory to run without Postgres.
 server:
@@ -24,6 +25,16 @@ server:
 # One-time local Postgres/TimescaleDB setup (asks for sudo).
 db-setup:
 	scripts/db-setup.sh
+
+# Clear the bench history (readings, alarms, events, commands, audit,
+# calibrations). Users are kept. Asks first.
+HISTORY_TABLES = readings, point_values, tube_samples, events, alarm_log, alarms_current, commands, audit_log, calibrations, app_status
+db-reset:
+	@echo "This deletes all history in $(or $(DB),$(DATABASE_URL)):"
+	@echo "  $(HISTORY_TABLES)"
+	@echo "Users and logins are kept. Stop tbs-server first: it holds current alarms in memory and would write them back."
+	@printf "Type yes to continue: "; read a; [ "$$a" = yes ] || { echo "Nothing deleted."; exit 1; }
+	psql '$(or $(DB),$(DATABASE_URL))' -c "TRUNCATE $(HISTORY_TABLES)"
 
 # Operator HMI: Vite dev server on :5173, proxying /api and /ws to tbs-server :8090.
 web:

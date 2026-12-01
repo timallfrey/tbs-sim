@@ -37,6 +37,8 @@ export interface NodeLook {
   instrument?: InstrumentState;
   point?: PointState;
   sampling?: boolean; // tube: drawn to the analysers / bag / GC
+  valveOpen?: boolean; // a source whose valve is open, though nothing is flowing from it
+  blocking?: boolean; // named in an interlock refusal
   analysers?: AnalyserState[];
 }
 
@@ -60,11 +62,12 @@ function Glyph({ n, sym, look }: { n: LNode; sym: LSymbol; look: NodeLook }) {
   switch (n.symbol) {
     case "tube": {
       const fill = look.sampling ? FLOW_COLOR.sample : undefined;
+      const ring = !fill && look.valveOpen ? FLOW_COLOR.sample : undefined;
       return (
         <>
           <line x1={0} y1={9} x2={0} y2={11} className="stub" />
-          <circle r={10} className="body" style={fill ? { fill, stroke: fill } : undefined} />
-          <text className="tube-id" y={3.5} textAnchor="middle" style={fill ? { fill: "#06121e" } : undefined}>
+          <circle r={10} className="body" style={fill ? { fill, stroke: fill } : ring ? { stroke: ring, strokeWidth: 2.5 } : undefined} />
+          <text className="tube-id" y={3.5} textAnchor="middle" style={fill ? { fill: "#06121e" } : ring ? { fill: ring } : undefined}>
             {n.label?.replace(/^P/, "")}
           </text>
         </>
@@ -150,9 +153,10 @@ function Glyph({ n, sym, look }: { n: LNode; sym: LSymbol; look: NodeLook }) {
     }
     case "cylinder": {
       const fill = look.flow ? FLOW_COLOR[look.flow] : undefined;
+      const ring = !fill && look.valveOpen ? FLOW_COLOR.cal : undefined;
       return (
         <>
-          <rect x={-11} y={-18} width={22} height={43} rx={8} className="body" style={fill ? { stroke: fill } : undefined} />
+          <rect x={-11} y={-18} width={22} height={43} rx={8} className="body" style={fill ? { stroke: fill } : ring ? { stroke: ring, strokeWidth: 2.5 } : undefined} />
           <rect x={-4} y={-25} width={8} height={7} className="body" style={fill ? { stroke: fill } : undefined} />
           {fill && <rect x={-7} y={-12} width={14} height={33} rx={5} style={{ fill, opacity: 0.6 }} />}
         </>
@@ -160,9 +164,10 @@ function Glyph({ n, sym, look }: { n: LNode; sym: LSymbol; look: NodeLook }) {
     }
     case "air_inlet": {
       const fill = look.flow ? FLOW_COLOR[look.flow] : undefined;
+      const ring = !fill && look.valveOpen ? FLOW_COLOR.air : undefined;
       return (
         <>
-          <polygon points="-13,-11 13,-4 13,4 -13,11" className="body" style={fill ? { stroke: fill } : undefined} />
+          <polygon points="-13,-11 13,-4 13,4 -13,11" className="body" style={fill ? { stroke: fill } : ring ? { stroke: ring, strokeWidth: 2.5 } : undefined} />
           <text x={-2} y={3.5} textAnchor="middle" className="glyph-text small">
             AIR
           </text>
@@ -323,6 +328,7 @@ export function MimicNode({ n, sym, look, onClick }: { n: LNode; sym: LSymbol; l
       {(look.pending || moving) && (
         <rect x={bx} y={by} width={w + 2 * pad} height={h + 2 * pad} rx={4} className={look.pending ? "pending-ring" : "moving-ring"} />
       )}
+      {look.blocking && <rect x={bx - 4} y={by - 4} width={w + 2 * pad + 8} height={h + 2 * pad + 8} rx={6} className="blocker-ring" />}
       {look.selected && <rect x={bx - 2} y={by - 2} width={w + 2 * pad + 4} height={h + 2 * pad + 4} rx={5} className="selected-ring" />}
       <NodeLabel n={n} sym={sym} />
     </g>
@@ -347,5 +353,7 @@ function nodeTitle(n: LNode, look: NodeLook): string {
     parts.push(`${i.value.toFixed(1)} ${i.unit}`, i.quality !== "good" ? `quality ${i.quality}` : i.alarm !== "Normal" ? i.alarm : "normal");
   }
   if (look.flow) parts.push(FLOW_LABEL[look.flow]);
+  else if (look.valveOpen) parts.push("valve open, but nothing is flowing from here");
+  if (look.blocking) parts.push("named in the interlock refusal: close it first");
   return parts.join(" · ");
 }

@@ -344,7 +344,7 @@ func TestOperatorCommandsAndAudit(t *testing.T) {
 		t.Errorf("maintenance banner data %+v mode %s", m, st.Banks[0].Mode)
 	}
 	// The bank was sampling a point (its valve still open): opening zero gas is refused.
-	if code := cmd(`{"code":"SetDevice","device":"A-ZERO","arg":1}`); code != http.StatusOK || res.Accepted || !strings.Contains(res.Message, "another gas source") || !strings.Contains(res.Message, "(PV-P") {
+	if code := cmd(`{"code":"SetDevice","device":"A-ZERO","arg":1}`); code != http.StatusOK || res.Accepted || !strings.Contains(res.Message, "another gas source") || !strings.Contains(res.Message, "(PV-P") || len(res.Blocking) != 1 || !strings.HasPrefix(res.Blocking[0], "PV-P") {
 		t.Errorf("interlocked request: %d %+v", code, res)
 	}
 	if code := cmd(`{"code":"StartCalRoute","bank":"A","gas":"span_ch4"}`); code != http.StatusOK || !res.Accepted {

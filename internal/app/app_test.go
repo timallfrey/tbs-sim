@@ -41,6 +41,12 @@ type bench struct {
 
 func newBench(t *testing.T, defaults, autoPush bool) *bench {
 	t.Helper()
+	return newBenchStore(t, defaults, autoPush, historian.NewMemory())
+}
+
+// newBenchStore is newBench with a given (possibly pre-filled) store.
+func newBenchStore(t *testing.T, defaults, autoPush bool, store *historian.Memory) *bench {
+	t.Helper()
 	cfg, err := config.Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +59,7 @@ func newBench(t *testing.T, defaults, autoPush bool) *bench {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	b := &bench{t: t, cfg: cfg, sim: s, store: historian.NewMemory(), hub: live.NewHub(), ctx: ctx}
+	b := &bench{t: t, cfg: cfg, sim: s, store: store, hub: live.NewHub(), ctx: ctx}
 	b.ts = tagserver.New(s.PLC(), quiet)
 	b.srv = httptest.NewServer(b.ts)
 	t.Cleanup(b.srv.Close)
@@ -282,5 +288,22 @@ func TestCommanderHandshake(t *testing.T) {
 	cmds := store.Commands()
 	if len(cmds) != 2 || cmds[0].Result != "OK" || cmds[1].Error == "" || cmds[1].AckedAt != nil {
 		t.Errorf("recorded commands %+v", cmds)
+	}
+}
+
+// A PLC clock behind stored readings (a sim restarted after a sped-up run)
+// is reported, and the future-dated values stop showing as current.
+func TestPLCClockBehindHistory(t *testing.T) {
+	store := historian.NewMemory()
+	future := time.Date(2026, 1, 6, 7, 20, 0, 0, time.UTC) // the bench sim starts on 1 January
+	if err := store.InsertPointValues(context.Background(), []historian.PointValue{{Time: future, PointID: "P05", BankID: "A", Valid: true, CowardZone: "fuel-lean"}}); err != nil {
+		t.Fatal(err)
+	}
+	b := newBenchStore(t, false, true, store)
+	b.waitFor("clock event", 5*time.Second, func() bool { return b.hasEvent("clock", "behind the newest stored reading (P05") })
+	for _, p := range b.app.State().Points {
+		if p.ID == "P05" && p.Latest != nil && p.Latest.Time.Equal(future) {
+			t.Errorf("P05 still shows the future-dated reading as latest")
+		}
 	}
 }

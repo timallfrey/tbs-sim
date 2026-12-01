@@ -262,6 +262,21 @@ func TestUsersSessionsAudit(t *testing.T) {
 				t.Errorf("deleted session: %v", err)
 			}
 
+			// A password change ends the user's sessions.
+			s.CreateSession(ctx, "h2", u.ID, t0.Add(time.Hour))
+			if err := s.SetPassword(ctx, u.ID, "new-hash"); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := s.UserByID(ctx, u.ID); got.PasswordHash != "new-hash" {
+				t.Errorf("hash after SetPassword: %q", got.PasswordHash)
+			}
+			if _, err := s.SessionUser(ctx, "h2", t0); !errors.Is(err, ErrNotFound) {
+				t.Errorf("session survived a password change: %v", err)
+			}
+			if err := s.SetPassword(ctx, 9999, "x"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("unknown user: %v", err)
+			}
+
 			e := &AuditEntry{Time: t0, UserID: u.ID, Username: "tim", Action: "SetDevice", Target: "A-ZERO", FromState: "closed", ToState: "open",
 				Result: "refused: interlock", Reason: "zero check", Detail: map[string]any{"seq": 4.0}}
 			if err := s.InsertAudit(ctx, e); err != nil || e.ID == 0 {

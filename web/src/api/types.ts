@@ -233,6 +233,7 @@ export interface CommandResult {
   result: string;
   reason_code: number;
   message: string;
+  blocking?: string[]; // devices behind an interlock refusal
 }
 
 // Resolved mimic layout (internal/layout).

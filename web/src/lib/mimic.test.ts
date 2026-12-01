@@ -71,6 +71,7 @@ describe("pending commands", () => {
 
   it("reports refusals and missing acks", () => {
     expect(onAck(p0, { ...ok, accepted: false, message: "Interlock" }, null, 0)).toMatchObject({ phase: "refused", message: "Interlock" });
+    expect(onAck(p0, { ...ok, accepted: false, message: "Interlock (PV-P01)", blocking: ["PV-P01"] }, null, 0)).toMatchObject({ blocking: ["PV-P01"] });
     expect(onAck(p0, null, { status: 504, message: "x" }, 0)).toMatchObject({ phase: "no-ack" });
     expect(onAck(p0, null, { status: 400, message: "bad" }, 0)).toMatchObject({ phase: "error", message: "bad" });
   });

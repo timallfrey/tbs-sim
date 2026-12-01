@@ -33,6 +33,9 @@ type CommandResult struct {
 	Result     string `json:"result"` // CmdResult name
 	ReasonCode int32  `json:"reason_code"`
 	Message    string `json:"message"` // plain words for the operator
+	// Blocking lists the devices behind an interlock refusal (e.g. the
+	// gas source already open), so the HMI can point at them.
+	Blocking []string `json:"blocking,omitempty"`
 }
 
 // operatorCodes are the commands operators may send. WriteParams goes
@@ -103,7 +106,7 @@ var sourceKinds = map[string]bool{
 
 // openSourcesText explains a sources interlock, naming the gas sources the
 // PLC reports open in the requested device's bank.
-func (s *Service) openSourcesText(deviceID string) string {
+func (s *Service) openSourcesText(deviceID string) (string, []string) {
 	d := s.cfg.Device(deviceID)
 	s.mu.Lock()
 	tags := s.tags
@@ -115,9 +118,9 @@ func (s *Service) openSourcesText(deviceID string) string {
 		}
 	}
 	if len(open) == 0 {
-		return ReasonText(contract.ResultRejectedPermissive, contract.ReasonInterlockSources)
+		return ReasonText(contract.ResultRejectedPermissive, contract.ReasonInterlockSources), nil
 	}
-	return fmt.Sprintf("Interlock: another gas source is already open into the sample line (%s). Close it first.", strings.Join(open, ", "))
+	return fmt.Sprintf("Interlock: another gas source is already open into the sample line (%s). Close it first.", strings.Join(open, ", ")), open
 }
 
 func onOffText(on bool) string {
@@ -237,7 +240,7 @@ func (s *Service) Operate(ctx context.Context, user *historian.User, oc Operator
 		res := contract.CmdResult(ack.Result)
 		out = CommandResult{Seq: ack.Seq, Accepted: res == contract.ResultOK, Result: res.String(), ReasonCode: ack.Reason, Message: ReasonText(res, ack.Reason)}
 		if ack.Reason == contract.ReasonInterlockSources && oc.Device != "" {
-			out.Message = s.openSourcesText(oc.Device)
+			out.Message, out.Blocking = s.openSourcesText(oc.Device)
 		}
 		entry.Detail["seq"] = ack.Seq
 		entry.Result = "accepted"
