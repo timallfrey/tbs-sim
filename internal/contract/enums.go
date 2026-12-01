@@ -81,6 +81,7 @@ const (
 	BankFaultValveNoFb     int32 = 1 << 2 // a valve commanded but no feedback
 	BankFaultAnalyser      int32 = 1 << 3 // at least one of the bank's analysers faulted
 	BankFaultNoAnalyser    int32 = 1 << 4 // no usable analyser in the bank
+	BankFaultDevice        int32 = 1 << 5 // a device in the bank disagrees with its command
 )
 
 // TubeFaultCode is Point.TubeFaultCode.
@@ -101,51 +102,129 @@ func (c TubeFaultCode) String() string { return enumName(tubeFaultNames[:], int3
 type DeviceKind int32
 
 const (
-	DeviceNone       DeviceKind = 0
-	DevicePointValve DeviceKind = 1 // manifold point-select valve
-	DeviceBagValve   DeviceKind = 2 // route to bag port
-	DeviceGCValve    DeviceKind = 3 // route to GC pod
-	DeviceCalZero    DeviceKind = 4 // zero gas solenoid
-	DeviceCalSpan    DeviceKind = 5 // span gas solenoid
-	DeviceSamplePump DeviceKind = 6
-	DevicePurgePump  DeviceKind = 7
+	DeviceNone           DeviceKind = 0
+	DevicePointValve     DeviceKind = 1 // manifold point-select valve
+	DeviceBagValve       DeviceKind = 2 // route to bag port
+	DeviceGCValve        DeviceKind = 3 // route to GC pod
+	DeviceCalZero        DeviceKind = 4 // zero gas solenoid
+	DeviceCalSpan        DeviceKind = 5 // span gas solenoid
+	DeviceSamplePump     DeviceKind = 6
+	DevicePurgePump      DeviceKind = 7  // serves a group of points (Device.Group)
+	DeviceSampleInlet    DeviceKind = 8  // admits the sample line to the gas-select manifold
+	DeviceRefAir         DeviceKind = 9  // reference/span air for O2 (Device.Gas: which room)
+	DeviceBagIn          DeviceKind = 10 // selects the bag-in port instead of the sample header
+	DeviceCrossover      DeviceKind = 11 // connects to the other system's sample header
+	DeviceAnalyserBypass DeviceKind = 12 // sends the sample around the analysers
+	DeviceCondensatePump DeviceKind = 13
+	DeviceCooler         DeviceKind = 14
 )
 
+// DeviceBagOut is DeviceBagValve (2): the bag-out valve.
+const DeviceBagOut = DeviceBagValve
+
 var deviceKindNames = [...]string{
-	"None", "PointValve", "BagValve", "GCValve", "CalZero", "CalSpan", "SamplePump", "PurgePump",
+	"None", "PointValve", "BagOut", "GCValve", "CalZero", "CalSpan", "SamplePump", "PurgePump",
+	"SampleInlet", "RefAir", "BagIn", "Crossover", "AnalyserBypass", "CondensatePump", "Cooler",
 }
 
 func (k DeviceKind) String() string { return enumName(deviceKindNames[:], int32(k), "DeviceKind") }
 
-// CalGas is the StartCalRoute argument.
+// CalGas is the StartCalRoute argument and a cal valve's Device.Gas.
 type CalGas int32
 
 const (
-	CalGasZero CalGas = 1
-	CalGasSpan CalGas = 2
+	CalGasZero          CalGas = 1
+	CalGasSpanCO        CalGas = 2
+	CalGasSpanCO2       CalGas = 3
+	CalGasSpanCH4       CalGas = 4
+	CalGasAirAnalyserRm CalGas = 5 // O2 span / reference: analyser-room air
+	CalGasAirPumpRm     CalGas = 6 // O2 span / reference: pump-room air
 )
+
+var calGasNames = [...]string{"None", "Zero", "SpanCO", "SpanCO2", "SpanCH4", "AirAnalyserRoom", "AirPumpRoom"}
+
+func (g CalGas) String() string { return enumName(calGasNames[:], int32(g), "CalGas") }
+
+// RouteKind is Bank.Route.
+type RouteKind int32
+
+const (
+	RouteNone   RouteKind = 0
+	RouteBagIn  RouteKind = 1 // bag-in port to the analysers
+	RouteBagOut RouteKind = 2 // a tube to the bag-out port (RouteArg = point)
+	RouteGC     RouteKind = 3 // a tube to the GC (RouteArg = point)
+	RouteCal    RouteKind = 4 // a cal gas to the analysers (RouteArg = CalGas)
+)
+
+var routeNames = [...]string{"None", "BagIn", "BagOut", "GC", "Cal"}
+
+func (r RouteKind) String() string { return enumName(routeNames[:], int32(r), "RouteKind") }
+
+// AnalogKind is Analog.Kind.
+type AnalogKind int32
+
+const (
+	AnalogNone        AnalogKind = 0
+	AnalogVacuum      AnalogKind = 1 // kPa below atmospheric
+	AnalogFlow        AnalogKind = 2 // L/min
+	AnalogMassFlow    AnalogKind = 3 // L/h
+	AnalogTemperature AnalogKind = 4 // °C
+)
+
+var analogKindNames = [...]string{"None", "Vacuum", "Flow", "MassFlow", "Temperature"}
+
+func (k AnalogKind) String() string { return enumName(analogKindNames[:], int32(k), "AnalogKind") }
+
+// Analog quality bits.
+const (
+	AnalogQualityBad       int32 = 1 << 0 // signal failed or out of the transmitter's range
+	AnalogQualityNotActive int32 = 1 << 1 // the plant it measures isn't running: value not meaningful
+)
+
+// AnalogAlarm is Analog.AlarmState.
+type AnalogAlarm int32
+
+const (
+	AnalogNormal      AnalogAlarm = 0
+	AnalogLowWarning  AnalogAlarm = 1
+	AnalogHighWarning AnalogAlarm = 2
+	AnalogLowAlarm    AnalogAlarm = 3
+	AnalogHighAlarm   AnalogAlarm = 4
+)
+
+var analogAlarmNames = [...]string{"Normal", "LowWarning", "HighWarning", "LowAlarm", "HighAlarm"}
+
+func (a AnalogAlarm) String() string { return enumName(analogAlarmNames[:], int32(a), "AnalogAlarm") }
 
 // CmdCode is Cmd.Code.
 type CmdCode int32
 
 const (
-	CmdNone           CmdCode = 0
-	CmdSetMode        CmdCode = 1
-	CmdSampleNow      CmdCode = 2
-	CmdHoldPoint      CmdCode = 3
-	CmdResume         CmdCode = 4
-	CmdSetDevice      CmdCode = 5
-	CmdRouteToBagPort CmdCode = 6
-	CmdRouteToGC      CmdCode = 7
-	CmdStartCalRoute  CmdCode = 8
-	CmdEndCalRoute    CmdCode = 9
-	CmdResetTubeFault CmdCode = 10
-	CmdWriteParams    CmdCode = 11
+	CmdNone               CmdCode = 0
+	CmdSetMode            CmdCode = 1
+	CmdSampleNow          CmdCode = 2
+	CmdHoldPoint          CmdCode = 3
+	CmdResume             CmdCode = 4
+	CmdSetDevice          CmdCode = 5
+	CmdRouteToBagPort     CmdCode = 6
+	CmdRouteToGC          CmdCode = 7
+	CmdStartCalRoute      CmdCode = 8
+	CmdEndCalRoute        CmdCode = 9
+	CmdResetTubeFault     CmdCode = 10
+	CmdWriteParams        CmdCode = 11
+	CmdSetInhibit         CmdCode = 12 // Device, Arg 1 = inhibit, 0 = return to service
+	CmdSetAnalyserInhibit CmdCode = 13 // Device = analyser number, Arg 1/0
+	CmdRouteBagIn         CmdCode = 14 // Bank
+	CmdEndRoute           CmdCode = 15 // Bank: end any route (EndCalRoute does the same)
 )
+
+// CmdRouteBagOut is CmdRouteToBagPort (6): route a tube to the bag-out port.
+const CmdRouteBagOut = CmdRouteToBagPort
 
 var cmdCodeNames = [...]string{
 	"None", "SetMode", "SampleNow", "HoldPoint", "Resume", "SetDevice", "RouteToBagPort",
 	"RouteToGC", "StartCalRoute", "EndCalRoute", "ResetTubeFault", "WriteParams",
+	"SetInhibit", "SetAnalyserInhibit", "RouteBagIn", "EndRoute",
 }
 
 func (c CmdCode) String() string { return enumName(cmdCodeNames[:], int32(c), "CmdCode") }
@@ -173,13 +252,18 @@ func (r CmdResult) String() string { return enumName(cmdResultNames[:], int32(r)
 // CmdAck.Reason values. For ResultRejectedParams, Reason is instead the
 // number of validation errors.
 const (
-	ReasonNone           int32 = 0
-	ReasonNotImplemented int32 = 1 // valid code the PLC does not support yet
-	ReasonHazPowerOff    int32 = 2 // bank is tripped
-	ReasonNoAppHeartbeat int32 = 3 // manual takeover needs a live app
-	ReasonPointDisabled  int32 = 4
-	ReasonNoPoint        int32 = 5 // bank has no current point
-	ReasonNotRunning     int32 = 6 // command arrived while the PLC was not running; not executed
+	ReasonNone             int32 = 0
+	ReasonNotImplemented   int32 = 1 // valid code the PLC does not support yet
+	ReasonHazPowerOff      int32 = 2 // bank is tripped
+	ReasonNoAppHeartbeat   int32 = 3 // manual takeover needs a live app
+	ReasonPointDisabled    int32 = 4
+	ReasonNoPoint          int32 = 5  // bank has no current point
+	ReasonNotRunning       int32 = 6  // command arrived while the PLC was not running; not executed
+	ReasonInterlockSources int32 = 7  // would open a second gas source into the sample line
+	ReasonNoRoute          int32 = 8  // a pump would run against a closed route (deadhead)
+	ReasonInhibited        int32 = 9  // the device is inhibited (out of service)
+	ReasonRouteActive      int32 = 10 // a route holds the bank; end it first
+	ReasonNotFitted        int32 = 11 // the bank has no such device (e.g. no GC)
 )
 
 // ParseCmdCode returns the code with the given name, as printed by String.

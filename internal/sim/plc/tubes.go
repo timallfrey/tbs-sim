@@ -45,9 +45,10 @@ func (p *PLC) tubeFaults() {
 		}
 		var running bool
 		if p.devCmd(p.dev.pointValve[n]) {
-			running = p.in.SamplePumpFb[bank-1]
+			d := &p.dev.bank[bank-1]
+			running = p.devOn(d.samplePump) && p.devOn(d.sampleInlet)
 		} else {
-			running = p.in.PurgePumpFb[bank-1]
+			running = p.devOn(p.dev.purgeFor[n])
 		}
 		if !running {
 			*rt = tubeRT{}

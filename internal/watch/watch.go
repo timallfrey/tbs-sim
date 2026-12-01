@@ -25,6 +25,10 @@ const (
 	KindTubeFault = "tube-fault"
 	KindAnalyser  = "analyser"
 	KindCmd       = "cmd"
+	KindDevice    = "device"
+	KindRoute     = "route"
+	KindMaint     = "maintenance"
+	KindAnalog    = "instrument"
 )
 
 // Event is one change seen in the PLC's tags.
@@ -48,6 +52,8 @@ type Watcher struct {
 	prev    contract.Tags
 	started bool
 
+	deviceID   [contract.MaxDevices]string
+	analogID   [contract.MaxAnalogs]string
 	bankID     [contract.MaxBanks]string
 	pointID    [contract.MaxPoints]string
 	analyserID [contract.MaxAnalysers]string
@@ -57,6 +63,12 @@ type Watcher struct {
 // records the baseline.
 func New(cfg *config.Config) *Watcher {
 	w := &Watcher{cfg: cfg}
+	for _, d := range cfg.PlantDevices() {
+		w.deviceID[d.Number-1] = d.ID
+	}
+	for _, in := range cfg.PlantInstruments() {
+		w.analogID[in.Number-1] = in.ID
+	}
 	for _, b := range cfg.Site.Banks {
 		w.bankID[b.Number-1] = b.ID
 		for _, a := range b.Analysers {
@@ -213,6 +225,76 @@ func (w *Watcher) Diff(now time.Time, cur contract.Tags) []Event {
 			Msg: fmt.Sprintf("analyser %s comms %v status %s", w.analyserID[i], ca.CommsOK, AnalyserStatusNames(ca.StatusWord))})
 	}
 
+	// Analyser inhibits.
+	for i := range cur.Analyser {
+		if pa, ca := &prev.Analyser[i], &cur.Analyser[i]; ca.Enabled && pa.Inhibited != ca.Inhibited {
+			what := "returned to service"
+			if ca.Inhibited {
+				what = "inhibited (out of service)"
+			}
+			add(Event{Kind: KindAnalyser, Level: level(ca.Inhibited), Bank: w.bankID[ca.Bank-1], Msg: "analyser " + w.analyserID[i] + " " + what})
+		}
+	}
+
+	// Devices: faults and inhibits (commands themselves are logged as commands).
+	for i := range cur.Device {
+		pd, cd := &prev.Device[i], &cur.Device[i]
+		if cd.Kind == 0 {
+			continue
+		}
+		bank := w.BankID(cd.Bank)
+		if pd.Fault != cd.Fault {
+			msg := fmt.Sprintf("device %s fault cleared", w.deviceID[i])
+			if cd.Fault {
+				msg = fmt.Sprintf("device %s fault: commanded %s, reports %s", w.deviceID[i], onOff(cd.Cmd), onOff(cd.Fb))
+			}
+			add(Event{Kind: KindDevice, Level: level(cd.Fault), Bank: bank, Msg: msg})
+		}
+		if pd.Inhibited != cd.Inhibited {
+			what := "returned to service"
+			if cd.Inhibited {
+				what = "inhibited (out of service)"
+			}
+			add(Event{Kind: KindDevice, Level: level(cd.Inhibited), Bank: bank, Msg: "device " + w.deviceID[i] + " " + what})
+		}
+	}
+
+	// Instruments: PLC-evaluated alarm states.
+	for i := range cur.Analog {
+		pa, ca := &prev.Analog[i], &cur.Analog[i]
+		if ca.Kind != 0 && (pa.AlarmState != ca.AlarmState || pa.Quality&contract.AnalogQualityBad != ca.Quality&contract.AnalogQualityBad) {
+			st := contract.AnalogAlarm(ca.AlarmState).String()
+			if ca.Quality&contract.AnalogQualityBad != 0 {
+				st = "bad signal"
+			}
+			add(Event{Kind: KindAnalog, Level: level(ca.AlarmState != 0 || ca.Quality&contract.AnalogQualityBad != 0), Bank: w.BankID(ca.Bank),
+				Msg: fmt.Sprintf("instrument %s %s (%.1f)", w.analogID[i], st, ca.Value)})
+		}
+	}
+
+	// Banks: routes and maintenance takeovers.
+	for i := range cur.Bank {
+		pb, cb := &prev.Bank[i], &cur.Bank[i]
+		if !cb.Enabled {
+			continue
+		}
+		bank := w.bankID[i]
+		if pb.Route != cb.Route || pb.RouteArg != cb.RouteArg {
+			msg := "route ended"
+			if cb.Route != 0 {
+				msg = "route " + w.RouteText(cb.Route, cb.RouteArg)
+			}
+			add(Event{Kind: KindRoute, Bank: bank, Msg: msg})
+		}
+		if pb.MaintUser != cb.MaintUser || pb.MaintSinceUs != cb.MaintSinceUs {
+			msg := "takeover ended"
+			if cb.MaintSinceUs != 0 {
+				msg = fmt.Sprintf("taken over by user %d", cb.MaintUser)
+			}
+			add(Event{Kind: KindMaint, Bank: bank, Msg: msg})
+		}
+	}
+
 	// Commands.
 	if prev.CmdAck != cur.CmdAck {
 		a := cur.CmdAck
@@ -341,4 +423,34 @@ func (w *Watcher) Summary(t contract.Tags) []string {
 		lines = append(lines, "tube faults: "+strings.Join(faults, " "))
 	}
 	return lines
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// RouteText describes a bank route.
+func (w *Watcher) RouteText(route, arg int32) string {
+	switch contract.RouteKind(route) {
+	case contract.RouteBagIn:
+		return "bag in → analysers"
+	case contract.RouteBagOut:
+		return w.PointID(arg) + " → bag out"
+	case contract.RouteGC:
+		return w.PointID(arg) + " → GC"
+	case contract.RouteCal:
+		return contract.CalGas(arg).String() + " → analysers"
+	}
+	return contract.RouteKind(route).String()
+}
+
+// DeviceID returns the config ID of device number n, or "".
+func (w *Watcher) DeviceID(n int32) string {
+	if n < 1 || n > contract.MaxDevices {
+		return ""
+	}
+	return w.deviceID[n-1]
 }

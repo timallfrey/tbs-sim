@@ -351,3 +351,69 @@ func TestRestartPurgeNoEnabledPoints(t *testing.T) {
 		t.Errorf("got %v, %v, %v; want 0, nil, nil", d, which, err)
 	}
 }
+
+func TestPlantDevices(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		devices, analogs int
+	}{
+		// per bank: point valves + sample pump + purge pumps + 13 others (no GC/crossover);
+		// analogs: per bank 2 + purge groups, plus 2 room temperatures.
+		{"1x40", 40 + 1 + 4 + 12, 2 + 4 + 2},
+		{"2x20", 2 * (20 + 1 + 2 + 12), 2*(2+2) + 2},
+		{"4x10", 4*(10+1+1+12) + 1, 4*(2+1) + 2}, // bank A has the GC
+	} {
+		cfg, err := Load(filepath.Join("..", "..", "configs", tc.name+".yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ds, as := cfg.PlantDevices(), cfg.PlantInstruments()
+		if len(ds) != tc.devices || len(as) != tc.analogs {
+			t.Errorf("%s: %d devices, %d instruments; want %d, %d", tc.name, len(ds), len(as), tc.devices, tc.analogs)
+		}
+		for i, d := range ds {
+			if d.Number != i+1 {
+				t.Fatalf("%s: device %s numbered %d at %d", tc.name, d.ID, d.Number, i)
+			}
+		}
+	}
+	cfg, _ := Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
+	g := cfg.PurgeGroups(cfg.Bank("A"))
+	if len(g) != 2 || g[0][0] != "P01" || g[0][9] != "P10" || g[1][0] != "P11" {
+		t.Errorf("default purge groups %v", g)
+	}
+	if d := cfg.Device("B-SPAN-CH4"); d == nil || d.Kind != DevCalSpan || d.Gas != CalSpanCH4 || !d.HasFb {
+		t.Errorf("B-SPAN-CH4: %+v", d)
+	}
+	if d := cfg.Device("PV-P05"); d == nil || d.HasFb {
+		t.Errorf("point valves have no feedback switches: %+v", d)
+	}
+	if cfg.Device("A-GC") != nil {
+		t.Error("2x20 has no GC pod but a GC valve exists")
+	}
+	if c, ok := cfg.CalGas(cfg.Bank("A"), CalSpanCH4); !ok || c[CH4] != 4.0 {
+		t.Errorf("span CH4 default %v", c)
+	}
+}
+
+func TestPlantValidation(t *testing.T) {
+	c := parseBase(t)
+	c.Site.Banks[0].Plant = &PlantSpec{Crossover: "A", PurgeGroups: [][]string{{"P1", "P2"}, {"P2", "PX"}}}
+	c.Site.Banks[0].CalGases = map[string]map[Gas]float64{"span_h2": {CO: 1}, "span_co": {CO: -5}}
+	err := c.prepare()
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err %v", err)
+	}
+	for _, want := range []string{"crossover", "P2 in two groups", `"PX" is not in bank`, "P4 has no purge pump", "cal_gases.span_h2", "cal_gases.span_co"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in:\n%v", want, err)
+		}
+	}
+	// A valid override changes the cylinder.
+	c = parseBase(t)
+	c.Site.Banks[0].CalGases = map[string]map[Gas]float64{CalSpanCO: {CO: 500}}
+	if g, _ := c.CalGas(&c.Site.Banks[0], CalSpanCO); g[CO] != 500 {
+		t.Errorf("override %v", g)
+	}
+}

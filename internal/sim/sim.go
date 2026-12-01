@@ -50,6 +50,7 @@ type Sim struct {
 
 	start, now time.Time
 	next       int // next scenario event
+	halted     bool
 	cmdSeq     int32
 	appHB      int32
 	appHBAcc   time.Duration
@@ -105,6 +106,12 @@ func New(o Options) (*Sim, error) {
 	return s, nil
 }
 
+// Halt stops (or resumes) PLC scanning, like a controller in program mode.
+func (s *Sim) Halt(h bool) { s.halted = h }
+
+// Plant returns the simulated plant, for bench tools and tests.
+func (s *Sim) Plant() *process.Plant { return s.plant }
+
 // PLC returns the sim PLC, e.g. for a tag server.
 func (s *Sim) PLC() *plc.PLC { return s.plc }
 
@@ -140,7 +147,9 @@ func (s *Sim) Step() error {
 			s.plc.WriteAppHeartbeat(s.appHB)
 		}
 	}
-	s.plc.Scan(s.now, dt, &s.img.In, &s.img.Out)
+	if !s.halted { // a halted PLC keeps its outputs and tags but doesn't scan
+		s.plc.Scan(s.now, dt, &s.img.In, &s.img.Out)
+	}
 	s.now = s.now.Add(dt)
 	for _, e := range s.watch.Diff(s.now, s.plc.Snapshot()) {
 		s.emit(Event{Event: e, Elapsed: s.Elapsed()})
@@ -157,6 +166,9 @@ func (s *Sim) fireEvents() error {
 		s.next++
 		if err := e.ApplyPlant(s.plant, s.now); err != nil {
 			return fmt.Errorf("scenario event at %v: %w", e.At.D(), err)
+		}
+		if e.PLC != nil {
+			s.halted = e.PLC.Halt
 		}
 		if e.Comms != nil && s.onComms != nil {
 			s.onComms(!e.Comms.Down)

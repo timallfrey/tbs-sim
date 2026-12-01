@@ -50,6 +50,26 @@ type Event struct {
 	UPS      *UPSEvent      `yaml:"ups"`
 	Cmd      *CmdEvent      `yaml:"cmd"`
 	Comms    *CommsEvent    `yaml:"comms"`
+	Device   *DeviceEvent   `yaml:"device"`
+	Bag      *BagEvent      `yaml:"bag"`
+	PLC      *PLCEvent      `yaml:"plc"`
+}
+
+// DeviceEvent sticks a device (seized valve, pump that won't run) or frees it.
+type DeviceEvent struct {
+	ID        string `yaml:"id"`
+	Condition string `yaml:"condition"` // stuck, normal
+}
+
+// BagEvent sets what's in the bag at a bank's bag-in port.
+type BagEvent struct {
+	Bank string            `yaml:"bank"`
+	Set  process.GasValues `yaml:"set"`
+}
+
+// PLCEvent halts the controller (program mode: no scans, no acks) or resumes it.
+type PLCEvent struct {
+	Halt bool `yaml:"halt"`
 }
 
 // CommsEvent takes the PLC's link to the app down or up (the tag server
@@ -172,13 +192,14 @@ func (s *Scenario) check() error {
 	for i, e := range s.Events {
 		p := fmt.Sprintf("events[%d]", i)
 		n := 0
-		for _, set := range []bool{e.Gas != nil, e.Tube != nil, e.Analyser != nil, e.Room != nil, e.UPS != nil, e.Cmd != nil, e.Comms != nil} {
+		for _, set := range []bool{e.Gas != nil, e.Tube != nil, e.Analyser != nil, e.Room != nil, e.UPS != nil, e.Cmd != nil, e.Comms != nil,
+			e.Device != nil, e.Bag != nil, e.PLC != nil} {
 			if set {
 				n++
 			}
 		}
 		if n != 1 {
-			bad("%s: exactly one of gas, tube, analyser, room, ups, cmd, comms is required", p)
+			bad("%s: exactly one of gas, tube, analyser, room, ups, cmd, comms, device, bag, plc is required", p)
 			continue
 		}
 		if e.At < 0 {
@@ -221,6 +242,10 @@ func (s *Scenario) check() error {
 					}
 				}
 			}
+		case e.Device != nil:
+			if e.Device.Condition != "stuck" && e.Device.Condition != "normal" {
+				bad("%s.device.condition %q: stuck or normal", p, e.Device.Condition)
+			}
 		case e.Cmd != nil:
 			if _, ok := contract.ParseCmdCode(e.Cmd.Code); !ok {
 				bad("%s.cmd.code: unknown command %q", p, e.Cmd.Code)
@@ -252,6 +277,14 @@ func (s *Scenario) Validate(cfg *config.Config) error {
 		case e.Analyser != nil:
 			if !hasAnalyser(cfg, e.Analyser.Analyser) {
 				errs = append(errs, fmt.Errorf("%s.analyser: unknown analyser %q", p, e.Analyser.Analyser))
+			}
+		case e.Device != nil:
+			if cfg.Device(e.Device.ID) == nil {
+				errs = append(errs, fmt.Errorf("%s.device: unknown device %q", p, e.Device.ID))
+			}
+		case e.Bag != nil:
+			if cfg.Bank(e.Bag.Bank) == nil {
+				errs = append(errs, fmt.Errorf("%s.bag: unknown bank %q", p, e.Bag.Bank))
 			}
 		case e.Cmd != nil:
 			if _, err := e.Cmd.Resolve(cfg); err != nil {
@@ -374,6 +407,10 @@ func (e *Event) ApplyPlant(p *process.Plant, now time.Time) error {
 				p.Room.Alarm |= alarmBits[a]
 			}
 		}
+	case e.Device != nil:
+		return p.SetDeviceStuck(e.Device.ID, e.Device.Condition == "stuck")
+	case e.Bag != nil:
+		return p.SetBagGas(e.Bag.Bank, e.Bag.Set)
 	case e.UPS != nil:
 		if e.UPS.Mains != nil {
 			p.UPS.MainsOK = *e.UPS.Mains
@@ -403,6 +440,15 @@ func (e *Event) Describe() string {
 		return "UPS change"
 	case e.Cmd != nil:
 		return "command " + e.Cmd.Code
+	case e.Device != nil:
+		return fmt.Sprintf("device %s → %s", e.Device.ID, e.Device.Condition)
+	case e.Bag != nil:
+		return "bag at bank " + e.Bag.Bank + " changed"
+	case e.PLC != nil:
+		if e.PLC.Halt {
+			return "PLC halted (program mode)"
+		}
+		return "PLC running"
 	case e.Comms != nil:
 		if e.Comms.Down {
 			return "PLC comms down"

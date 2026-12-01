@@ -44,6 +44,13 @@ type Plant struct {
 	tubes     [contract.MaxPoints]*tube
 	analysers [contract.MaxAnalysers]*analyser
 	lines     [contract.MaxBanks]*sampleLine
+
+	devs        [contract.MaxDevices]*device
+	pointValve  [contract.MaxPoints]int
+	purgeFor    [contract.MaxPoints]int
+	bankDev     [contract.MaxBanks]bankPlant
+	instruments []config.PlantInstrument
+	bagGas      [contract.MaxBanks]Composition
 }
 
 // New builds a plant for a site config. Every point starts with fresh air,
@@ -59,7 +66,11 @@ func New(cfg *config.Config, seed uint64, start time.Time) *Plant {
 		b := cfg.Bank(pt.Bank)
 		p.tubes[pt.Number-1] = newTube(b.Number-1, pt.Tube.LengthM, pt.Tube.BoreMM, pt.Tube.PurgeFlowLpm, NewSource(Air), start)
 	}
+	p.buildDevices()
+	p.instruments = cfg.PlantInstruments()
 	for _, b := range cfg.Site.Banks {
+		// A bag of return air from a goaf area, until a scenario says otherwise.
+		p.bagGas[b.Number-1] = Composition{COPpm: 25, CO2Pct: 0.8, CH4Pct: 1.2, O2Pct: 19.8}
 		p.lines[b.Number-1] = &sampleLine{out: Air}
 		for _, a := range b.Analysers {
 			p.analysers[a.Number-1] = &analyser{cfg: a, bank: b.Number - 1, cond: AnalyserNormal, cell: Air, powered: true}
@@ -171,15 +182,11 @@ func (p *Plant) Powered() bool { return p.UPS.MainsOK || p.UPS.RuntimeMin > 0 }
 func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *simio.Inputs) {
 	building := p.Powered()
 	powered := p.Room.HazPowerOK && building // K1/K2 follow the room system, which needs power too
-	var purgeOn, sampleOn [contract.MaxBanks]bool
-	for b := range contract.MaxBanks {
-		purgeOn[b] = powered && out.PurgePump[b]
-		sampleOn[b] = powered && p.Room.SamplePumpPermit && out.SamplePump[b]
-		in.PurgePumpFb[b] = purgeOn[b]
-		in.SamplePumpFb[b] = sampleOn[b]
-	}
+	permit := p.Room.SamplePumpPermit && building
+	p.stepDevices(dt, &out.Device, &in.DeviceFb, powered, permit)
 
-	// Tubes.
+	// Tubes: a selected tube is pulled by its bank's sample pump (through
+	// the sample inlet), the rest by their group's purge pump.
 	var selFlow, selVac [contract.MaxBanks]float64
 	var selGas [contract.MaxBanks]Composition
 	var anySel [contract.MaxBanks]bool
@@ -187,10 +194,11 @@ func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *
 		if t == nil {
 			continue
 		}
-		selected := out.PointValve[n]
-		running := purgeOn[t.bank]
+		bp := &p.bankDev[t.bank]
+		selected := p.on(p.pointValve[n])
+		running := p.on(p.purgeFor[n])
 		if selected {
-			running = sampleOn[t.bank]
+			running = p.on(bp.samplePump) && p.on(bp.inlet)
 		}
 		t.step(now, dt, running)
 		in.PurgeFlowLpm[n] = p.sensor(t.flow)
@@ -207,27 +215,87 @@ func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *
 		}
 	}
 
-	// Sample lines.
+	// Sample lines: what reaches each bank's analysers.
 	var lineOut [contract.MaxBanks]Composition
+	var massFlow [contract.MaxBanks]float64
 	for b, l := range p.lines {
 		if l == nil {
 			continue
 		}
-		gas, flow, vac := Air, 0.0, 0.0 // no flow: the analysers see room air
+		bp := &p.bankDev[b]
+		pump, inlet := p.on(bp.samplePump), p.on(bp.inlet)
+		hb := b // header feeding this bank's pump
+		if p.on(bp.crossover) && bp.crossTarget >= 0 {
+			hb = bp.crossTarget
+		}
+		gas, flow, vac := Air, 0.0, 0.0
 		switch {
-		case !sampleOn[b]:
-		case anySel[b]:
-			gas, flow, vac = selGas[b], selFlow[b], selVac[b]
-		case out.CalZero[b]:
-			gas, flow = zeroGas, calFlowLpm
-		case out.CalSpan[b]:
-			gas, flow = spanGas, calFlowLpm
-		default:
-			vac = deadheadVacKPa
+		case pump && inlet && p.on(bp.bagIn):
+			gas, flow, vac = p.bagGas[b], bagFlowLpm, 8
+		case pump && inlet && (p.on(bp.g(config.CalAirAR)) || p.on(bp.g(config.CalAirPR))):
+			name := config.CalAirAR
+			if !p.on(bp.g(config.CalAirAR)) {
+				name = config.CalAirPR
+			}
+			gas, flow, vac = p.calGas(b, name), airFlowLpm, 5
+		case pump && inlet && anySel[hb]:
+			gas, flow, vac = selGas[hb], selFlow[hb], selVac[hb]
+		case pump:
+			vac = deadheadVacKPa // pulling against a closed route
+		}
+		// Cylinders are pressurised: they flow with or without the pump.
+		for _, name := range []string{config.CalZero, config.CalSpanCO, config.CalSpanCO2, config.CalSpanCH4} {
+			if i := bp.g(name); p.on(i) {
+				c := p.calGas(b, name)
+				if flow > 0 {
+					gas = Mix(gas, c, calFlowLpm/(flow+calFlowLpm))
+				} else {
+					gas = c
+				}
+				flow += calFlowLpm
+			}
 		}
 		in.SampleFlowLpm[b] = p.sensor(flow)
 		in.SampleVacuumKPa[b] = p.sensor(vac)
+		massFlow[b] = flow * 60
+		// Bag out, the GC and the analyser bypass take the gas away from the
+		// analysers, which then see room air.
+		if flow == 0 || p.on(bp.bagOut) || p.on(bp.gc) || p.on(bp.bypass) {
+			gas = Air
+		}
 		lineOut[b] = l.step(now, gas)
+	}
+
+	// Equipment instruments.
+	for _, inst := range p.instruments {
+		i := inst.Number - 1
+		var v float64
+		switch inst.Role {
+		case "sample_line":
+			v = float64(in.SampleVacuumKPa[p.cfg.Bank(inst.Bank).Number-1])
+		case "mass_flow":
+			v = massFlow[p.cfg.Bank(inst.Bank).Number-1]
+		case "purge":
+			bp := &p.bankDev[p.cfg.Bank(inst.Bank).Number-1]
+			if inst.Group <= len(bp.purge) && p.on(bp.purge[inst.Group-1]) {
+				var sum float64
+				var n int
+				for pt, pump := range p.purgeFor {
+					if pump == bp.purge[inst.Group-1] && p.tubes[pt] != nil {
+						sum += p.tubes[pt].vac
+						n++
+					}
+				}
+				if n > 0 {
+					v = sum / float64(n)
+				}
+			}
+		case "analyser_room":
+			v = 24.9 + p.rng.NormFloat64()*0.05
+		case "electrical_room":
+			v = 23.7 + p.rng.NormFloat64()*0.05
+		}
+		in.Analog[i] = simio.AnalogIn{Value: float32(v)}
 	}
 
 	// Analysers.

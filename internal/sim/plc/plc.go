@@ -45,12 +45,6 @@ type PLC struct {
 	in  *simio.Inputs
 }
 
-// deviceMap gives the TBS_Device index of each physical device; -1 = none.
-type deviceMap struct {
-	pointValve                                            [contract.MaxPoints]int
-	samplePump, purgePump, bagValve, calZero, calSpan, gc [contract.MaxBanks]int
-}
-
 // New creates a PLC for a hardware build. retained is the parameter block
 // from retained memory; if it is nil or fails validation the PLC runs on
 // safe defaults. A warm start assumes the tubes are already purged and goes
@@ -86,39 +80,6 @@ func New(hw *Hardware, retained *contract.Params, warm bool) *PLC {
 		}
 	}
 	return p
-}
-
-func (p *PLC) buildDevices() {
-	d := &p.dev
-	for i := range d.pointValve {
-		d.pointValve[i] = -1
-	}
-	for i := range contract.MaxBanks {
-		d.samplePump[i], d.purgePump[i], d.bagValve[i], d.calZero[i], d.calSpan[i], d.gc[i] = -1, -1, -1, -1, -1, -1
-	}
-	next := 0
-	add := func(kind contract.DeviceKind, bank, point int32, hasFb bool) int {
-		p.tags.Device[next] = contract.Device{Kind: int32(kind), Bank: bank, Point: point, HasFb: hasFb}
-		next++
-		return next - 1
-	}
-	for i, fitted := range p.hw.Topology.BankFitted {
-		if !fitted {
-			continue
-		}
-		b := int32(i + 1)
-		for _, n := range p.hw.bankPoints(b) {
-			d.pointValve[n-1] = add(contract.DevicePointValve, b, n, false)
-		}
-		d.samplePump[i] = add(contract.DeviceSamplePump, b, 0, true)
-		d.purgePump[i] = add(contract.DevicePurgePump, b, 0, true)
-		d.bagValve[i] = add(contract.DeviceBagValve, b, 0, false)
-		d.calZero[i] = add(contract.DeviceCalZero, b, 0, false)
-		d.calSpan[i] = add(contract.DeviceCalSpan, b, 0, false)
-		if p.hw.GCBank[i] {
-			d.gc[i] = add(contract.DeviceGCValve, b, 0, false)
-		}
-	}
 }
 
 // PowerOff models the controller losing power (UPS exhausted): it stops
@@ -212,6 +173,7 @@ func (p *PLC) Scan(now time.Time, dt time.Duration, in *simio.Inputs, out *simio
 	}
 
 	p.appHeartbeat()
+	p.deviceFeedback()
 	p.commands()
 	p.tubeFaults()
 	for _, b := range p.bank {
@@ -221,6 +183,7 @@ func (p *PLC) Scan(now time.Time, dt time.Duration, in *simio.Inputs, out *simio
 		}
 	}
 	p.writeOutputs(out)
+	p.analogs()
 	p.writeStatus()
 }
 
@@ -251,63 +214,6 @@ func (p *PLC) hazOK() bool {
 	return p.in.Room.HazPowerOK && p.in.Room.HazVoltagePresent
 }
 
-func (p *PLC) setDev(idx int, on bool) {
-	if idx >= 0 {
-		p.tags.Device[idx].Cmd = on
-	}
-}
-
-func (p *PLC) devCmd(idx int) bool { return idx >= 0 && p.tags.Device[idx].Cmd }
-
-// autoOutputs drives a bank's devices for automatic operation: purge on,
-// only `point` routed to the sample header, sample pump as given, all
-// routes (bag, GC, cal) closed.
-func (p *PLC) autoOutputs(b *bankRT, point int32, samplePump bool) {
-	i := b.num - 1
-	for _, n := range b.pts {
-		p.setDev(p.dev.pointValve[n-1], n == point)
-	}
-	p.setDev(p.dev.samplePump[i], samplePump)
-	p.setDev(p.dev.purgePump[i], true)
-	for _, d := range []int{p.dev.bagValve[i], p.dev.calZero[i], p.dev.calSpan[i], p.dev.gc[i]} {
-		p.setDev(d, false)
-	}
-	p.clearOverrides(b)
-}
-
-// allOff de-energises every device in a bank (hazardous power lost).
-func (p *PLC) allOff(b *bankRT) {
-	for idx := range p.tags.Device {
-		if p.tags.Device[idx].Bank == b.num {
-			p.tags.Device[idx].Cmd = false
-		}
-	}
-	p.clearOverrides(b)
-}
-
-func (p *PLC) clearOverrides(b *bankRT) {
-	for idx := range p.tags.Device {
-		if p.tags.Device[idx].Bank == b.num {
-			p.tags.Device[idx].ManualOverride = false
-		}
-	}
-}
-
-func (p *PLC) writeOutputs(out *simio.Outputs) {
-	*out = simio.Outputs{}
-	for n, idx := range p.dev.pointValve {
-		out.PointValve[n] = p.devCmd(idx)
-	}
-	for i := range contract.MaxBanks {
-		out.SamplePump[i] = p.devCmd(p.dev.samplePump[i])
-		out.PurgePump[i] = p.devCmd(p.dev.purgePump[i])
-		out.BagValve[i] = p.devCmd(p.dev.bagValve[i])
-		out.CalZero[i] = p.devCmd(p.dev.calZero[i])
-		out.CalSpan[i] = p.devCmd(p.dev.calSpan[i])
-		out.GCValve[i] = p.devCmd(p.dev.gc[i])
-	}
-}
-
 func (p *PLC) writeStatus() {
 	in := p.in
 	s := &p.tags.System
@@ -329,16 +235,6 @@ func (p *PLC) writeStatus() {
 	s.UPSBypass = in.UPS.Bypass
 	s.UPSRuntimeMin = in.UPS.RuntimeMin
 
-	for i := range p.tags.Device {
-		d := &p.tags.Device[i]
-		switch contract.DeviceKind(d.Kind) {
-		case contract.DeviceSamplePump:
-			d.Fb = in.SamplePumpFb[d.Bank-1]
-		case contract.DevicePurgePump:
-			d.Fb = in.PurgePumpFb[d.Bank-1]
-		}
-	}
-
 	for i := range p.tags.Analyser {
 		a := &p.tags.Analyser[i]
 		if !a.Enabled {
@@ -348,7 +244,7 @@ func (p *PLC) writeStatus() {
 		a.CommsOK = ai.CommsOK
 		a.StatusWord = ai.StatusWord
 		a.InCal = ai.StatusWord&contract.AnalyserStatusMaintenance != 0
-		if ai.CommsOK {
+		if ai.CommsOK && !a.Inhibited {
 			a.Live = ai.Values
 		} else {
 			a.Live = contract.Gases{}
@@ -390,8 +286,8 @@ func (p *PLC) writeBankStatus(b *bankRT) {
 		copy(t.NextPoints[:], b.seq.preview(&p.tags.ParamActive, b.pts, b.current, contract.NextPointsLen))
 	}
 	t.StepTimerMs = int32(b.stepT / time.Millisecond)
-	t.SamplePumpRun = p.devCmd(p.dev.samplePump[i])
-	t.SamplePumpFb = p.in.SamplePumpFb[i]
+	t.SamplePumpRun = p.devCmd(p.dev.bank[i].samplePump)
+	t.SamplePumpFb = p.devOn(p.dev.bank[i].samplePump)
 	t.SampleFlowLpm = p.in.SampleFlowLpm[i]
 	t.SampleVacuumKPa = p.in.SampleVacuumKPa[i]
 	t.ReadingValid = b.readingValid
@@ -402,4 +298,9 @@ func (p *PLC) writeBankStatus(b *bankRT) {
 		t.ManualRemainingS = int32((b.manualLeft + time.Second - 1) / time.Second)
 	}
 	t.Result = b.result
+	t.Route, t.RouteArg = b.route, 0
+	if b.route != 0 {
+		t.RouteArg = b.routeArg
+	}
+	t.MaintUser, t.MaintSinceUs = b.maintUser, b.maintSinceUs
 }

@@ -25,7 +25,8 @@ const (
 	MaxAnalysersPerBank = 2
 	MaxAnalysers        = MaxBanks * MaxAnalysersPerBank
 	MaxPoints           = 40
-	MaxDevices          = 80
+	MaxDevices          = 128
+	MaxAnalogs          = 32
 	NextPointsLen       = 3
 )
 
@@ -36,6 +37,7 @@ const (
 	TagAnalyser     = "TBS_Analyser"     // [MaxAnalysers]Analyser, PLC → app
 	TagPoint        = "TBS_Point"        // [MaxPoints]Point, PLC → app
 	TagDevice       = "TBS_Device"       // [MaxDevices]Device, PLC → app
+	TagAnalog       = "TBS_Analog"       // [MaxAnalogs]Analog, PLC → app
 	TagCmd          = "TBS_Cmd"          // Cmd, app → PLC
 	TagCmdAck       = "TBS_CmdAck"       // CmdAck, PLC → app
 	TagAppHeartbeat = "TBS_AppHeartbeat" // DINT, app → PLC
@@ -51,6 +53,7 @@ type Tags struct {
 	Analyser     [MaxAnalysers]Analyser
 	Point        [MaxPoints]Point
 	Device       [MaxDevices]Device
+	Analog       [MaxAnalogs]Analog
 	Cmd          Cmd
 	CmdAck       CmdAck
 	AppHeartbeat int32
@@ -65,6 +68,7 @@ var TagNames = map[string]string{
 	TagAnalyser:     "Analyser",
 	TagPoint:        "Point",
 	TagDevice:       "Device",
+	TagAnalog:       "Analog",
 	TagCmd:          "Cmd",
 	TagCmdAck:       "CmdAck",
 	TagAppHeartbeat: "AppHeartbeat",

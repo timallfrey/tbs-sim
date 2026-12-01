@@ -12,16 +12,10 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/contract"
 )
 
-// Outputs are the PLC's digital outputs. Indexes are contract array indexes
-// (bank number - 1, point number - 1).
+// Outputs are the PLC's digital outputs: one per device, indexed like
+// TBS_Device (device number − 1). True = energised / running.
 type Outputs struct {
-	PointValve [contract.MaxPoints]bool // true = tube routed to its bank's sample header
-	SamplePump [contract.MaxBanks]bool
-	PurgePump  [contract.MaxBanks]bool
-	BagValve   [contract.MaxBanks]bool
-	GCValve    [contract.MaxBanks]bool
-	CalZero    [contract.MaxBanks]bool
-	CalSpan    [contract.MaxBanks]bool
+	Device [contract.MaxDevices]bool
 }
 
 // Inputs are the PLC's physical and comms inputs.
@@ -29,12 +23,13 @@ type Inputs struct {
 	PurgeFlowLpm   [contract.MaxPoints]float32 // tube flow, measured upstream of the point valve
 	PurgeVacuumKPa [contract.MaxPoints]float32
 
-	SamplePumpFb    [contract.MaxBanks]bool
-	PurgePumpFb     [contract.MaxBanks]bool
+	DeviceFb [contract.MaxDevices]bool // feedback per device (for devices that have it)
+
 	SampleFlowLpm   [contract.MaxBanks]float32
 	SampleVacuumKPa [contract.MaxBanks]float32
 
 	Analyser [contract.MaxAnalysers]AnalyserIn
+	Analog   [contract.MaxAnalogs]AnalogIn // indexed like TBS_Analog
 
 	Room Room
 	UPS  UPS
@@ -45,6 +40,12 @@ type AnalyserIn struct {
 	CommsOK    bool
 	StatusWord int32          // contract.AnalyserStatus… bits
 	Values     contract.Gases // scaled engineering values
+}
+
+// AnalogIn is an equipment instrument's signal.
+type AnalogIn struct {
+	Value float32
+	Bad   bool // signal failed
 }
 
 // Room is the room safety system's status, as dry contacts. Read only.

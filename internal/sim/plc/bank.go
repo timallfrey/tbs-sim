@@ -27,7 +27,14 @@ type bankRT struct {
 
 	// Manual / Maintenance.
 	manualLeft       time.Duration
-	purgeInterrupted bool // purge pump stopped during the takeover
+	purgeInterrupted bool  // purge pump stopped during the takeover
+	maintUser        int32 // Cmd.User that took the bank over
+	maintSinceUs     int64
+
+	// Route (bag in/out, GC, cal) holding the bank; 0 = none.
+	route    int32
+	routeArg int32
+	routeT   time.Duration
 
 	// Faults.
 	faultWord int32
@@ -79,6 +86,7 @@ func (p *PLC) runBank(b *bankRT) {
 	prm := &p.tags.ParamActive.Bank[i]
 
 	if !p.hazOK() {
+		b.route, b.routeArg = 0, 0 // a trip ends any route
 		if b.state != contract.StateHazTrip {
 			b.abortReading()
 			if b.mode == contract.ModeManual || b.mode == contract.ModeMaintenance {
@@ -118,6 +126,7 @@ func (p *PLC) runBank(b *bankRT) {
 	if !room.SamplePumpPermit && b.state != contract.StateRestartPurge {
 		// The room system has cut the sample pump; the analysers see room
 		// air. Hold position and keep commanding the pump.
+		b.route, b.routeArg = 0, 0 // and any route
 		if b.state != contract.StatePumpInhibited {
 			b.abortReading()
 			b.enter(contract.StatePumpInhibited)
@@ -131,6 +140,11 @@ func (p *PLC) runBank(b *bankRT) {
 		if b.current != 0 {
 			b.selectPoint(b.current)
 		}
+	}
+
+	if b.route != 0 {
+		p.runRoute(b)
+		return
 	}
 
 	switch b.state {
@@ -200,7 +214,7 @@ func (p *PLC) runCycle(b *bankRT) {
 // analyserUsable reports whether analyser index ai can be read from.
 func (p *PLC) analyserUsable(ai int) bool {
 	a := &p.in.Analyser[ai]
-	return a.CommsOK && a.StatusWord&(contract.AnalyserStatusFault|contract.AnalyserStatusMaintenance) == 0
+	return !p.tags.Analyser[ai].Inhibited && a.CommsOK && a.StatusWord&(contract.AnalyserStatusFault|contract.AnalyserStatusMaintenance) == 0
 }
 
 func (p *PLC) accumulate(b *bankRT) {
@@ -210,7 +224,7 @@ func (p *PLC) accumulate(b *bankRT) {
 		acc.started, acc.flowOK = true, true
 		acc.ok = [contract.MaxAnalysersPerBank]bool{true, true}
 	}
-	flowOK := p.in.SamplePumpFb[i] && p.in.SampleFlowLpm[i] >= b.timing.SampleFlowMinLpm
+	flowOK := p.devOn(p.bd(b).samplePump) && p.in.SampleFlowLpm[i] >= b.timing.SampleFlowMinLpm
 	acc.flowOK = acc.flowOK && flowOK
 
 	anyOK := false
@@ -264,8 +278,13 @@ func (p *PLC) runManual(b *bankRT) {
 		p.enterManual(b)
 	}
 	b.manualLeft -= p.dt
-	if !p.in.PurgePumpFb[b.num-1] {
-		b.purgeInterrupted = true
+	for _, i := range p.bd(b).purge {
+		if !p.devOn(i) {
+			b.purgeInterrupted = true
+		}
+	}
+	if b.route != 0 {
+		p.runRoute(b)
 	}
 	if b.manualLeft <= 0 || !p.tags.System.AppHeartbeatOK {
 		p.manualReturn(b)
@@ -285,6 +304,9 @@ func (p *PLC) enterManual(b *bankRT) {
 // full restart sequence runs; otherwise sampling resumes at the next point.
 func (p *PLC) manualReturn(b *bankRT) {
 	b.mode = contract.ModeAuto
+	b.maintUser, b.maintSinceUs = 0, 0
+	b.route, b.routeArg = 0, 0
+	p.clearInhibits(b)
 	b.abortReading()
 	b.current = 0
 	p.autoOutputs(b, 0, false)
@@ -305,8 +327,9 @@ func (p *PLC) bankFaults(b *bankRT) {
 	delay := secs(prm.SampleFlowDelayS)
 	var fw int32
 
-	pumpCmd := p.devCmd(p.dev.samplePump[i])
-	fb := p.in.SamplePumpFb[i]
+	d := p.bd(b)
+	pumpCmd := p.devCmd(d.samplePump)
+	fb := p.devOn(d.samplePump)
 	if permitted && pumpCmd && !fb {
 		b.pumpNoFbT += p.dt
 	} else {
@@ -316,10 +339,11 @@ func (p *PLC) bankFaults(b *bankRT) {
 		fw |= contract.BankFaultPumpNoFb
 	}
 
-	routeOpen := false
+	routeOpen := p.devCmd(d.bagIn) || p.devCmd(d.gasDev(contract.CalGasAirAnalyserRm)) || p.devCmd(d.gasDev(contract.CalGasAirPumpRm))
 	for _, n := range b.pts {
 		routeOpen = routeOpen || p.devCmd(p.dev.pointValve[n-1])
 	}
+	routeOpen = routeOpen && p.devCmd(d.sampleInlet)
 	// Low sample flow from a tube already latched as faulted is that tube's
 	// fault, not the bank's; the reading is still marked invalid.
 	knownTube := b.current != 0 && p.tags.Point[b.current-1].TubeFault
@@ -334,24 +358,79 @@ func (p *PLC) bankFaults(b *bankRT) {
 
 	// Analysers are unpowered in a trip and still booting during the restart purge.
 	if powered && b.state != contract.StateHazTrip && b.state != contract.StateRestartPurge {
-		fitted, healthy := 0, 0
+		// An inhibited analyser is out of service on purpose: not a fault,
+		// but not usable either.
+		fitted, inService, healthy := 0, 0, 0
 		for s := range int32(contract.MaxAnalysersPerBank) {
 			ai := p.hw.slotAnalyser(b.num, s+1)
 			if ai < 0 {
 				continue
 			}
 			fitted++
+			if p.tags.Analyser[ai].Inhibited {
+				continue
+			}
+			inService++
 			a := &p.in.Analyser[ai]
 			if a.CommsOK && a.StatusWord&contract.AnalyserStatusFault == 0 {
 				healthy++
 			}
 		}
-		if healthy < fitted {
+		if healthy < inService {
 			fw |= contract.BankFaultAnalyser
 		}
 		if fitted > 0 && healthy == 0 {
 			fw |= contract.BankFaultNoAnalyser
 		}
 	}
+	if powered && p.bankDeviceFault(b) {
+		fw |= contract.BankFaultDevice
+	}
 	b.faultWord = fw
+}
+
+// startRoute puts the bank on a route (bag in/out, GC, cal). In Auto the
+// sequence is held in the matching state; in Manual/Maintenance the route
+// drives the devices until it ends.
+func (p *PLC) startRoute(b *bankRT, kind contract.RouteKind, arg int32) {
+	b.abortReading()
+	b.route, b.routeArg, b.routeT = int32(kind), arg, 0
+	b.current = 0 // the bank reports the route's point, if it has one
+	if kind == contract.RouteBagOut || kind == contract.RouteGC {
+		b.current = arg
+	}
+	if b.mode == contract.ModeAuto {
+		switch kind {
+		case contract.RouteCal:
+			b.enter(contract.StateCalibrating)
+		case contract.RouteGC:
+			b.enter(contract.StateGCSampling)
+		default:
+			b.enter(contract.StateBagSampling)
+		}
+	}
+	p.routeOutputs(b)
+}
+
+// endRoute ends the bank's route: Auto resumes sampling at the next point;
+// Manual/Maintenance returns to a safe idle (nothing routed, pump off).
+func (p *PLC) endRoute(b *bankRT) {
+	b.route, b.routeArg, b.routeT = 0, 0, 0
+	b.abortReading()
+	if b.mode == contract.ModeAuto {
+		b.current = 0
+		b.enter(contract.StateSampling)
+		return
+	}
+	p.autoOutputs(b, 0, false)
+}
+
+// runRoute holds a route, ending it after the manual timeout.
+func (p *PLC) runRoute(b *bankRT) {
+	b.routeT += p.dt
+	if b.routeT >= secs(p.tags.ParamActive.Bank[b.num-1].ManualTimeoutS) {
+		p.endRoute(b)
+		return
+	}
+	p.routeOutputs(b)
 }

@@ -74,8 +74,29 @@ func (p *PLC) exec(c contract.Cmd) (contract.CmdResult, int32) {
 		p.tags.ParamActive = p.tags.ParamStage
 		p.tags.System.RunningDefaults = false
 		return ok, reasonNone
-	case contract.CmdRouteToBagPort, contract.CmdRouteToGC, contract.CmdStartCalRoute, contract.CmdEndCalRoute:
-		return rejCode, contract.ReasonNotImplemented // M5/M6
+	case contract.CmdRouteBagIn, contract.CmdRouteBagOut, contract.CmdRouteToGC, contract.CmdStartCalRoute:
+		return p.cmdRoute(c)
+	case contract.CmdEndRoute, contract.CmdEndCalRoute:
+		b, res := p.cmdBank(c)
+		if b == nil {
+			return res, reasonNone
+		}
+		if b.route == 0 {
+			return rejMode, reasonNone
+		}
+		p.endRoute(b)
+		return ok, reasonNone
+	case contract.CmdSetInhibit:
+		return p.cmdSetInhibit(c)
+	case contract.CmdSetAnalyserInhibit:
+		if c.Device < 1 || c.Device > contract.MaxAnalysers || !p.hw.Analysers[c.Device-1].Fitted {
+			return rejTarget, reasonNone
+		}
+		if c.Arg != 0 && c.Arg != 1 {
+			return rejRange, reasonNone
+		}
+		p.tags.Analyser[c.Device-1].Inhibited = c.Arg == 1
+		return ok, reasonNone
 	default:
 		return rejCode, reasonNone
 	}
@@ -110,6 +131,7 @@ func (p *PLC) cmdSetMode(c contract.Cmd) (contract.CmdResult, int32) {
 		}
 		if !manual(b.mode) {
 			p.enterManual(b)
+			b.maintUser, b.maintSinceUs = c.User, p.now.UnixMicro()
 		}
 		b.mode = mode
 	case mode == contract.ModeAuto && manual(b.mode):
@@ -144,17 +166,39 @@ func (p *PLC) cmdSampleNow(c contract.Cmd) (contract.CmdResult, int32) {
 	return ok, reasonNone
 }
 
-func (p *PLC) cmdSetDevice(c contract.Cmd) (contract.CmdResult, int32) {
+// deviceForCmd returns the fitted device a command targets, and its bank.
+func (p *PLC) deviceForCmd(c contract.Cmd) (*contract.Device, *bankRT, contract.CmdResult) {
 	if c.Device < 1 || c.Device > contract.MaxDevices {
-		return rejTarget, reasonNone
+		return nil, nil, rejTarget
 	}
 	d := &p.tags.Device[c.Device-1]
 	if d.Kind == int32(contract.DeviceNone) {
-		return rejTarget, reasonNone
+		return nil, nil, rejTarget
 	}
-	b := p.bank[d.Bank-1]
-	if b.mode != contract.ModeManual && b.mode != contract.ModeMaintenance {
+	return d, p.bank[d.Bank-1], ok
+}
+
+func manualMode(b *bankRT) bool {
+	return b.mode == contract.ModeManual || b.mode == contract.ModeMaintenance
+}
+
+// cmdSetDevice operates one device in Manual/Maintenance, subject to the
+// interlocks:
+//   - only one gas source into the sample line at a time (tubes, cal gases,
+//     reference air, bag in, crossover);
+//   - the sample pump only runs with a route open through the sample inlet;
+//   - an inhibited device can't be energised;
+//   - nothing operates while the bank is tripped or on a route.
+func (p *PLC) cmdSetDevice(c contract.Cmd) (contract.CmdResult, int32) {
+	d, b, res := p.deviceForCmd(c)
+	if d == nil {
+		return res, reasonNone
+	}
+	if !manualMode(b) {
 		return rejMode, reasonNone
+	}
+	if b.route != 0 {
+		return rejMode, contract.ReasonRouteActive
 	}
 	if !p.hazOK() {
 		return rejPermissive, contract.ReasonHazPowerOff
@@ -162,7 +206,127 @@ func (p *PLC) cmdSetDevice(c contract.Cmd) (contract.CmdResult, int32) {
 	if c.Arg != 0 && c.Arg != 1 {
 		return rejRange, reasonNone
 	}
-	d.Cmd = c.Arg == 1
+	on := c.Arg == 1
+	if on && d.Inhibited {
+		return rejPermissive, contract.ReasonInhibited
+	}
+	if on {
+		if reason := p.interlock(b, int(c.Device-1)); reason != 0 {
+			return rejPermissive, reason
+		}
+	}
+	d.Cmd = on
 	d.ManualOverride = true
+	return ok, reasonNone
+}
+
+// interlock checks energising device idx in bank b against the interlocks,
+// returning the refusal reason or 0.
+func (p *PLC) interlock(b *bankRT, idx int) int32 {
+	bd := p.bd(b)
+	cmd := func(i int) bool { return i == idx || p.devCmd(i) }
+	isSource := func(i int) bool {
+		k := contract.DeviceKind(p.tags.Device[i].Kind)
+		return k == contract.DevicePointValve || k == contract.DeviceCalZero || k == contract.DeviceCalSpan ||
+			k == contract.DeviceRefAir || k == contract.DeviceBagIn || k == contract.DeviceCrossover
+	}
+	if isSource(idx) {
+		sources := 0
+		for i := range p.tags.Device {
+			if p.tags.Device[i].Bank == b.num && isSource(i) && cmd(i) {
+				sources++
+			}
+		}
+		if sources > 1 {
+			return contract.ReasonInterlockSources
+		}
+	}
+	if idx == bd.samplePump {
+		open := cmd(bd.bagIn) || cmd(bd.crossover) || cmd(bd.gasDev(contract.CalGasAirAnalyserRm)) || cmd(bd.gasDev(contract.CalGasAirPumpRm))
+		for _, n := range b.pts {
+			open = open || cmd(p.dev.pointValve[n-1])
+		}
+		if !open || !cmd(bd.sampleInlet) {
+			return contract.ReasonNoRoute
+		}
+	}
+	return 0
+}
+
+// cmdSetInhibit takes a device out of service (Arg 1) or returns it (0).
+// Only in Manual/Maintenance; leaving maintenance returns every device.
+func (p *PLC) cmdSetInhibit(c contract.Cmd) (contract.CmdResult, int32) {
+	d, b, res := p.deviceForCmd(c)
+	if d == nil {
+		return res, reasonNone
+	}
+	if !manualMode(b) {
+		return rejMode, reasonNone
+	}
+	if c.Arg != 0 && c.Arg != 1 {
+		return rejRange, reasonNone
+	}
+	d.Inhibited = c.Arg == 1
+	if d.Inhibited {
+		d.Cmd = false
+	}
+	return ok, reasonNone
+}
+
+// cmdRoute starts a bag-in, bag-out, GC or cal route.
+func (p *PLC) cmdRoute(c contract.Cmd) (contract.CmdResult, int32) {
+	b, res := p.cmdBank(c)
+	if b == nil {
+		return res, reasonNone
+	}
+	if !p.hazOK() {
+		return rejPermissive, contract.ReasonHazPowerOff
+	}
+	if b.route != 0 {
+		return rejMode, contract.ReasonRouteActive
+	}
+	if !manualMode(b) && b.state != contract.StateSampling && b.state != contract.StateHolding {
+		return rejMode, reasonNone
+	}
+	bd := p.bd(b)
+	pointOK := func() bool {
+		return c.Point >= 1 && c.Point <= contract.MaxPoints && p.hw.Topology.PointBank[c.Point-1] == b.num
+	}
+	switch contract.CmdCode(c.Code) {
+	case contract.CmdRouteBagIn:
+		if bd.bagIn < 0 {
+			return rejTarget, contract.ReasonNotFitted
+		}
+		p.startRoute(b, contract.RouteBagIn, 0)
+	case contract.CmdRouteBagOut:
+		if bd.bagOut < 0 {
+			return rejTarget, contract.ReasonNotFitted
+		}
+		if !pointOK() {
+			return rejTarget, reasonNone
+		}
+		p.startRoute(b, contract.RouteBagOut, c.Point)
+	case contract.CmdRouteToGC:
+		if bd.gc < 0 {
+			return rejTarget, contract.ReasonNotFitted
+		}
+		if !pointOK() {
+			return rejTarget, reasonNone
+		}
+		p.startRoute(b, contract.RouteGC, c.Point)
+	case contract.CmdStartCalRoute:
+		gas := contract.CalGas(c.Arg)
+		if float32(gas) != c.Arg || gas < contract.CalGasZero || gas > contract.CalGasAirPumpRm {
+			return rejRange, reasonNone
+		}
+		i := bd.gasDev(gas)
+		if i < 0 {
+			return rejTarget, contract.ReasonNotFitted
+		}
+		if p.tags.Device[i].Inhibited {
+			return rejPermissive, contract.ReasonInhibited
+		}
+		p.startRoute(b, contract.RouteCal, int32(gas))
+	}
 	return ok, reasonNone
 }

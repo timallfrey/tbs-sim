@@ -21,6 +21,7 @@ var conditionKinds = []string{
 	alarms.KindComms, alarms.KindRoomTrip, alarms.KindPumpInhibit, alarms.KindRoomAlarm, alarms.KindRoomFan,
 	alarms.KindUPS, alarms.KindUPSBypass, alarms.KindConfig, alarms.KindHeartbeat, alarms.KindHistorian,
 	alarms.KindBankFault, alarms.KindTube, alarms.KindStale,
+	alarms.KindDevice, alarms.KindInstrument, alarms.KindInhibit,
 }
 
 // bankKnockOn are the alarm kinds a bank state can explain.
@@ -162,6 +163,39 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 			}
 			add("bank:"+b.ID+":"+f, alarms.KindBankFault, sev, b.ID, "", fmt.Sprintf("Bank %s: %s", b.ID, bankFaultText[f]))
 		}
+	}
+	for _, d := range s.cfg.PlantDevices() {
+		td := &s.tags.Device[d.Number-1]
+		if td.Fault {
+			add("device:"+d.ID, alarms.KindDevice, alarms.Warning, d.Bank, "",
+				fmt.Sprintf("%s (%s) not responding: commanded %s, reports %s", d.Label, d.ID, onOff(td.Cmd), onOff(td.Fb)))
+		}
+		if td.Inhibited {
+			add("inhibit:"+d.ID, alarms.KindInhibit, alarms.Warning, d.Bank, "", fmt.Sprintf("%s (%s) inhibited: out of service", d.Label, d.ID))
+		}
+	}
+	for _, b := range s.cfg.Site.Banks {
+		for _, a := range b.Analysers {
+			if s.tags.Analyser[a.Number-1].Inhibited {
+				add("inhibit:"+a.ID, alarms.KindInhibit, alarms.Warning, b.ID, "", fmt.Sprintf("Analyser %s inhibited: out of service, bank %s running without it", a.ID, b.ID))
+			}
+		}
+	}
+	for _, in := range s.cfg.PlantInstruments() {
+		ta := &s.tags.Analog[in.Number-1]
+		st := contract.AnalogAlarm(ta.AlarmState)
+		if st == contract.AnalogNormal || ta.Quality != 0 {
+			continue
+		}
+		sev := alarms.Warning
+		if st == contract.AnalogHighAlarm || st == contract.AnalogLowAlarm {
+			sev = alarms.Alarm
+		}
+		dir := "high"
+		if st == contract.AnalogLowAlarm || st == contract.AnalogLowWarning {
+			dir = "low"
+		}
+		add("instrument:"+in.ID, alarms.KindInstrument, sev, in.Bank, "", fmt.Sprintf("%s %s: %.1f %s", in.Label, dir, ta.Value, in.Unit))
 	}
 	for _, p := range s.cfg.Site.Points {
 		tp := &s.tags.Point[p.Number-1]
@@ -398,4 +432,11 @@ func humanDur(d time.Duration) string {
 		return fmt.Sprintf("%d min", m)
 	}
 	return fmt.Sprintf("%d h %02d min", m/60, m%60)
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
 }

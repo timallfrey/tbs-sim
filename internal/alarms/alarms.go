@@ -61,6 +61,9 @@ const (
 	KindConfig      = "config"
 	KindHeartbeat   = "app-heartbeat"
 	KindHistorian   = "historian"
+	KindDevice      = "device"
+	KindInstrument  = "instrument"
+	KindInhibit     = "inhibit"
 )
 
 // MaxShelve is the longest an alarm may be shelved.

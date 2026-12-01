@@ -23,6 +23,7 @@ type rig struct {
 	room       simio.Room
 	flow, vac  [contract.MaxPoints]float32 // 0 = nominal
 	analyserNG [contract.MaxAnalysers]bool // comms lost
+	stuck      [contract.MaxDevices]bool   // feedback frozen
 }
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -50,21 +51,59 @@ func testParams(hw *Hardware) contract.Params {
 	return p
 }
 
-// testHardware: banks × points, two analysers per bank.
+// testHardware: banks × points, two analysers per bank, and each bank's
+// standard plant (as config.PlantDevices builds it): point valves, sample
+// pump, one purge pump for all points, inlet, zero, spans, reference air,
+// bag in/out, GC, bypass, condensate pump, cooler.
 func testHardware(banks, points int) *Hardware {
 	hw := &Hardware{}
-	a := 0
+	a, d := 0, 0
+	add := func(h DeviceHW) {
+		hw.Devices[d] = h
+		d++
+	}
 	for b := range banks {
+		bank := int32(b + 1)
 		hw.Topology.BankFitted[b] = true
+		var pts []int32
 		for i := range points {
-			hw.Topology.PointBank[b*points+i] = int32(b + 1)
+			n := int32(b*points + i + 1)
+			hw.Topology.PointBank[n-1] = bank
+			pts = append(pts, n)
+			add(DeviceHW{Kind: contract.DevicePointValve, Bank: bank, Point: n})
 		}
 		for s := range 2 {
-			hw.Analysers[a] = AnalyserHW{Fitted: true, Bank: int32(b + 1), Slot: int32(s + 1)}
+			hw.Analysers[a] = AnalyserHW{Fitted: true, Bank: bank, Slot: int32(s + 1)}
 			a++
 		}
+		add(DeviceHW{Kind: contract.DeviceSamplePump, Bank: bank, HasFb: true})
+		add(DeviceHW{Kind: contract.DevicePurgePump, Bank: bank, Group: 1, Points: pts, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceSampleInlet, Bank: bank, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceCalZero, Bank: bank, Gas: contract.CalGasZero, HasFb: true})
+		for _, g := range []contract.CalGas{contract.CalGasSpanCO, contract.CalGasSpanCO2, contract.CalGasSpanCH4} {
+			add(DeviceHW{Kind: contract.DeviceCalSpan, Bank: bank, Gas: g, HasFb: true})
+		}
+		add(DeviceHW{Kind: contract.DeviceRefAir, Bank: bank, Gas: contract.CalGasAirAnalyserRm, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceRefAir, Bank: bank, Gas: contract.CalGasAirPumpRm, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceBagIn, Bank: bank, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceBagOut, Bank: bank, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceGCValve, Bank: bank, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceAnalyserBypass, Bank: bank, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceCondensatePump, Bank: bank, HasFb: true})
+		add(DeviceHW{Kind: contract.DeviceCooler, Bank: bank, HasFb: true})
 	}
 	return hw
+}
+
+// dev returns the device index of a kind (and cal gas) in a bank.
+func (r *rig) dev(bank int32, kind contract.DeviceKind, gas contract.CalGas) int {
+	for i, d := range r.hw.Devices {
+		if d.Bank == bank && d.Kind == kind && d.Gas == gas {
+			return i
+		}
+	}
+	r.t.Fatalf("no %v in bank %d", kind, bank)
+	return -1
 }
 
 func newRig(t *testing.T, banks, points int, warm bool, mutate func(*contract.Params)) *rig {
@@ -84,17 +123,32 @@ func (r *rig) plant() {
 	in.Room = r.room
 	haz := r.room.HazPowerOK && r.room.HazVoltagePresent
 	var selected [contract.MaxBanks]int32
-	for b := range contract.MaxBanks {
-		in.PurgePumpFb[b] = haz && out.PurgePump[b]
-		in.SamplePumpFb[b] = haz && r.room.SamplePumpPermit && out.SamplePump[b]
+	var sampleOn, purgeOn [contract.MaxBanks]bool
+	for i, d := range r.hw.Devices {
+		if d.Kind == contract.DeviceNone || r.stuck[i] {
+			continue
+		}
+		on := haz && out.Device[i]
+		if d.Kind == contract.DeviceSamplePump {
+			on = on && r.room.SamplePumpPermit
+		}
+		in.DeviceFb[i] = on
+	}
+	for i, d := range r.hw.Devices {
+		switch d.Kind {
+		case contract.DeviceSamplePump:
+			sampleOn[d.Bank-1] = in.DeviceFb[i]
+		case contract.DevicePurgePump:
+			purgeOn[d.Bank-1] = in.DeviceFb[i]
+		}
 	}
 	for n, bank := range r.hw.Topology.PointBank {
 		if bank == 0 {
 			continue
 		}
-		running := in.PurgePumpFb[bank-1]
-		if out.PointValve[n] {
-			running = in.SamplePumpFb[bank-1]
+		running := purgeOn[bank-1]
+		if out.Device[r.p.dev.pointValve[n]] {
+			running = sampleOn[bank-1]
 			selected[bank-1] = int32(n + 1)
 		}
 		in.PurgeFlowLpm[n], in.PurgeVacuumKPa[n] = 0, 0
@@ -110,7 +164,7 @@ func (r *rig) plant() {
 	}
 	for b := range contract.MaxBanks {
 		in.SampleFlowLpm[b] = 0
-		if in.SamplePumpFb[b] && selected[b] != 0 {
+		if sampleOn[b] && selected[b] != 0 {
 			in.SampleFlowLpm[b] = 2
 		}
 	}
@@ -327,7 +381,7 @@ func TestHazTripAndRestart(t *testing.T) {
 			t.Errorf("trip raised a tube fault on point %d", n+1)
 		}
 	}
-	if r.out.PurgePump[0] || r.out.SamplePump[0] {
+	if r.out.Device[r.dev(1, contract.DevicePurgePump, 0)] || r.out.Device[r.dev(1, contract.DeviceSamplePump, 0)] {
 		t.Error("outputs should be de-energised in a trip")
 	}
 
@@ -453,7 +507,7 @@ func TestHandshake(t *testing.T) {
 
 	cmdSeq = 100
 	r.wantAck(r.cmd(contract.Cmd{Code: 99, Bank: 1}), contract.ResultRejectedCode, 0)
-	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdStartCalRoute), Bank: 1}), contract.ResultRejectedCode, contract.ReasonNotImplemented)
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdStartCalRoute), Bank: 1, Arg: 0}), contract.ResultRejectedRange, 0)
 	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetMode), Bank: 3}), contract.ResultRejectedTarget, 0)
 	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetMode), Bank: 1, Arg: 1.5}), contract.ResultRejectedRange, 0)
 }
@@ -487,7 +541,7 @@ func TestManualMode(t *testing.T) {
 		}
 	}
 	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetDevice), Device: bag, Arg: 1}), contract.ResultOK, 0)
-	if !r.out.BagValve[0] || !r.tags().Device[bag-1].ManualOverride {
+	if !r.out.Device[bag-1] || !r.tags().Device[bag-1].ManualOverride {
 		t.Error("SetDevice did not open the bag valve")
 	}
 	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetDevice), Device: bag, Arg: 2}), contract.ResultRejectedRange, 0)
@@ -499,7 +553,7 @@ func TestManualMode(t *testing.T) {
 		t.Errorf("after timeout mode %v state %v, want Auto/Sampling",
 			contract.BankMode(tg.Bank[0].Mode), contract.BankState(tg.Bank[0].State))
 	}
-	if r.out.BagValve[0] {
+	if r.out.Device[bag-1] {
 		t.Error("bag valve left open after auto-return")
 	}
 
@@ -576,7 +630,7 @@ func TestPowerCycleColdStart(t *testing.T) {
 	if got := r.tags().System.Heartbeat; got != hb {
 		t.Errorf("heartbeat moved while powered off: %d → %d", hb, got)
 	}
-	if r.out.PurgePump[0] || r.out.SamplePump[0] {
+	if r.out.Device[r.dev(1, contract.DevicePurgePump, 0)] || r.out.Device[r.dev(1, contract.DeviceSamplePump, 0)] {
 		t.Error("outputs on while powered off")
 	}
 	r.p.PowerOn()
@@ -590,5 +644,171 @@ func TestPowerCycleColdStart(t *testing.T) {
 	}
 	if tg.System.Heartbeat <= hb {
 		t.Error("heartbeat not running after power on")
+	}
+}
+
+// on reports whether the bank-1 device of a kind (and gas) is energised.
+func (r *rig) on(kind contract.DeviceKind, gas contract.CalGas) bool {
+	return r.out.Device[r.dev(1, kind, gas)]
+}
+
+func (r *rig) beatFor(d time.Duration) {
+	for end := r.now.Add(d); r.now.Before(end); {
+		r.p.WriteAppHeartbeat(int32(r.now.Unix()))
+		r.run(time.Second)
+	}
+}
+
+func TestRoutesInAuto(t *testing.T) {
+	r := newRig(t, 1, 4, true, nil)
+	r.run(dwell + time.Second) // on point 2
+	cal := func(g contract.CalGas) contract.CmdAck {
+		return r.cmd(contract.Cmd{Code: int32(contract.CmdStartCalRoute), Bank: 1, Arg: float32(g)})
+	}
+	r.wantAck(cal(contract.CalGasSpanCH4), contract.ResultOK, 0)
+	r.run(time.Second)
+	tg := r.tags()
+	if contract.BankState(tg.Bank[0].State) != contract.StateCalibrating || contract.RouteKind(tg.Bank[0].Route) != contract.RouteCal ||
+		contract.CalGas(tg.Bank[0].RouteArg) != contract.CalGasSpanCH4 {
+		t.Fatalf("cal route: state %v route %v arg %d", contract.BankState(tg.Bank[0].State), contract.RouteKind(tg.Bank[0].Route), tg.Bank[0].RouteArg)
+	}
+	// Cylinder gas: span valve open, sample pump off, inlet shut, no tube selected.
+	if !r.on(contract.DeviceCalSpan, contract.CalGasSpanCH4) || r.on(contract.DeviceSamplePump, 0) || r.on(contract.DeviceSampleInlet, 0) ||
+		r.on(contract.DeviceCalZero, contract.CalGasZero) || tg.Bank[0].CurrentPoint != 0 {
+		t.Errorf("span CH4 route outputs wrong")
+	}
+	seq := tg.Bank[0].Result.Seq
+	r.run(time.Minute)
+	if r.tags().Bank[0].Result.Seq != seq {
+		t.Error("readings published during a cal route")
+	}
+	r.wantAck(cal(contract.CalGasZero), contract.ResultRejectedMode, contract.ReasonRouteActive)
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdEndRoute), Bank: 1}), contract.ResultOK, 0)
+	r.run(dwell + time.Second)
+	if tg = r.tags(); contract.BankState(tg.Bank[0].State) != contract.StateSampling || tg.Bank[0].Route != 0 || r.on(contract.DeviceCalSpan, contract.CalGasSpanCH4) {
+		t.Errorf("after end: state %v route %d", contract.BankState(tg.Bank[0].State), tg.Bank[0].Route)
+	}
+
+	// Reference air is drawn by the sample pump through the inlet.
+	r.wantAck(cal(contract.CalGasAirPumpRm), contract.ResultOK, 0)
+	r.run(time.Second)
+	if !r.on(contract.DeviceRefAir, contract.CalGasAirPumpRm) || !r.on(contract.DeviceSamplePump, 0) || !r.on(contract.DeviceSampleInlet, 0) {
+		t.Error("air route outputs wrong")
+	}
+	r.cmd(contract.Cmd{Code: int32(contract.CmdEndCalRoute), Bank: 1})
+
+	// Bag out from point 3 and the GC from point 4.
+	r.run(time.Second)
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdRouteBagOut), Bank: 1, Point: 3}), contract.ResultOK, 0)
+	r.run(time.Second)
+	if tg = r.tags(); !r.on(contract.DeviceBagOut, 0) || !tg.Point[2].Selected || contract.BankState(tg.Bank[0].State) != contract.StateBagSampling {
+		t.Error("bag out route wrong")
+	}
+	r.cmd(contract.Cmd{Code: int32(contract.CmdEndRoute), Bank: 1})
+	r.run(time.Second)
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdRouteToGC), Bank: 1, Point: 9}), contract.ResultRejectedTarget, 0)
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdRouteToGC), Bank: 1, Point: 4}), contract.ResultOK, 0)
+	r.run(time.Second)
+	if !r.on(contract.DeviceGCValve, 0) || contract.BankState(r.tags().Bank[0].State) != contract.StateGCSampling {
+		t.Error("GC route wrong")
+	}
+	// Routes time out (manual timeout, 120 s here).
+	r.run(121 * time.Second)
+	if r.tags().Bank[0].Route != 0 {
+		t.Error("route did not time out")
+	}
+}
+
+func TestMaintenanceControlAndInterlocks(t *testing.T) {
+	r := newRig(t, 1, 3, true, nil)
+	r.beatFor(2 * time.Second)
+	set := func(i int, on bool) contract.CmdAck {
+		arg := float32(0)
+		if on {
+			arg = 1
+		}
+		return r.cmd(contract.Cmd{Code: int32(contract.CmdSetDevice), Device: int32(i + 1), Arg: arg})
+	}
+	zero := r.dev(1, contract.DeviceCalZero, contract.CalGasZero)
+	span := r.dev(1, contract.DeviceCalSpan, contract.CalGasSpanCO)
+	pump := r.dev(1, contract.DeviceSamplePump, 0)
+	inlet := r.dev(1, contract.DeviceSampleInlet, 0)
+
+	r.wantAck(set(zero, true), contract.ResultRejectedMode, 0) // not in maintenance
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetMode), Bank: 1, Arg: float32(contract.ModeMaintenance), User: 42}), contract.ResultOK, 0)
+	if b := r.tags().Bank[0]; b.MaintUser != 42 || b.MaintSinceUs == 0 {
+		t.Errorf("maintenance user %d since %d", b.MaintUser, b.MaintSinceUs)
+	}
+	// Bumpless takeover leaves a point valve open: close it first.
+	for _, n := range []int32{1, 2, 3} {
+		set(r.p.dev.pointValve[n-1], false)
+	}
+	set(pump, false)
+	r.wantAck(set(zero, true), contract.ResultOK, 0)
+	r.wantAck(set(span, true), contract.ResultRejectedPermissive, contract.ReasonInterlockSources)
+	r.wantAck(set(r.p.dev.pointValve[0], true), contract.ResultRejectedPermissive, contract.ReasonInterlockSources)
+	set(zero, false)
+	set(inlet, false)
+	r.wantAck(set(pump, true), contract.ResultRejectedPermissive, contract.ReasonNoRoute)
+	set(inlet, true)
+	r.wantAck(set(pump, true), contract.ResultRejectedPermissive, contract.ReasonNoRoute) // inlet open but nothing behind it
+	set(r.p.dev.pointValve[0], true)
+	r.wantAck(set(pump, true), contract.ResultOK, 0)
+
+	// Inhibit: the device drops and can't be energised until returned.
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetInhibit), Device: int32(zero + 1), Arg: 1}), contract.ResultOK, 0)
+	set(r.p.dev.pointValve[0], false)
+	set(pump, false)
+	r.wantAck(set(zero, true), contract.ResultRejectedPermissive, contract.ReasonInhibited)
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdStartCalRoute), Bank: 1, Arg: float32(contract.CalGasZero)}), contract.ResultRejectedPermissive, contract.ReasonInhibited)
+	if !r.tags().Device[zero].Inhibited {
+		t.Fatal("not inhibited")
+	}
+	// Leaving maintenance returns every device to service.
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetMode), Bank: 1, Arg: float32(contract.ModeAuto)}), contract.ResultOK, 0)
+	if tg := r.tags(); tg.Device[zero].Inhibited || tg.Bank[0].MaintUser != 0 {
+		t.Error("inhibit or maintenance user survived the return to Auto")
+	}
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetInhibit), Device: int32(zero + 1), Arg: 1}), contract.ResultRejectedMode, 0)
+}
+
+func TestDeviceFaultAndAnalyserInhibit(t *testing.T) {
+	r := newRig(t, 1, 3, true, nil)
+	r.run(time.Second)
+	cooler := r.dev(1, contract.DeviceCooler, 0)
+	r.stuck[cooler] = true
+	r.in.DeviceFb[cooler] = false // stuck off
+	r.run(DeviceFaultDelay - time.Second)
+	if r.tags().Device[cooler].Fault {
+		t.Fatal("faulted before the delay")
+	}
+	r.run(2 * time.Second)
+	tg := r.tags()
+	if !tg.Device[cooler].Fault || tg.Bank[0].FaultWord&contract.BankFaultDevice == 0 {
+		t.Fatalf("stuck cooler: fault %v, bank faults %b", tg.Device[cooler].Fault, tg.Bank[0].FaultWord)
+	}
+	// A trip explains every mismatch.
+	r.room.HazPowerOK, r.room.HazVoltagePresent = false, false
+	r.run(10 * time.Second)
+	if tg = r.tags(); tg.Device[cooler].Fault || tg.Bank[0].FaultWord != 0 {
+		t.Errorf("faults during a trip: %v %b", tg.Device[cooler].Fault, tg.Bank[0].FaultWord)
+	}
+	r.room.HazPowerOK, r.room.HazVoltagePresent = true, true
+	r.stuck[cooler] = false
+
+	// An inhibited analyser is no fault and is left out of readings.
+	r.wantAck(r.cmd(contract.Cmd{Code: int32(contract.CmdSetAnalyserInhibit), Device: 1, Arg: 1}), contract.ResultOK, 0)
+	r.p.mu.Lock()
+	r.p.bank[0].enter(contract.StateSampling)
+	r.p.bank[0].current = 0
+	r.p.mu.Unlock()
+	rs := r.readings(0, 2*dwell+time.Second)
+	if tg = r.tags(); tg.Bank[0].FaultWord != 0 || !tg.Analyser[0].Inhibited {
+		t.Errorf("inhibited analyser: faults %b", tg.Bank[0].FaultWord)
+	}
+	for _, res := range rs {
+		if res.AnalyserOK[0] || !res.AnalyserOK[1] || !res.Valid {
+			t.Errorf("reading %+v: want slot 2 only", res)
+		}
 	}
 }

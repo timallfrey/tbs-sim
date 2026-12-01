@@ -9,7 +9,7 @@ import (
 // Every contract type must map onto Logix atomic types.
 func TestLogixKinds(t *testing.T) {
 	types := []any{
-		System{}, Bank{}, Reading{}, Gases{}, Analyser{}, Point{}, Device{},
+		System{}, Bank{}, Reading{}, Gases{}, Analyser{}, Point{}, Device{}, Analog{}, Tags{},
 		Cmd{}, CmdAck{}, Params{}, BankParams{}, PointParams{},
 	}
 	for _, v := range types {
@@ -193,8 +193,10 @@ func TestEnumStrings(t *testing.T) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}
-	if len(bankStateNames) != int(StatePowerLost)+1 || len(cmdCodeNames) != int(CmdWriteParams)+1 ||
-		len(cmdResultNames) != int(ResultRejectedParams)+1 || len(deviceKindNames) != int(DevicePurgePump)+1 {
+	if len(bankStateNames) != int(StatePowerLost)+1 || len(cmdCodeNames) != int(CmdEndRoute)+1 ||
+		len(cmdResultNames) != int(ResultRejectedParams)+1 || len(deviceKindNames) != int(DeviceCooler)+1 ||
+		len(calGasNames) != int(CalGasAirPumpRm)+1 || len(routeNames) != int(RouteCal)+1 ||
+		len(analogKindNames) != int(AnalogTemperature)+1 || len(analogAlarmNames) != int(AnalogHighAlarm)+1 {
 		t.Error("enum name table out of step with constants")
 	}
 }

@@ -42,6 +42,10 @@ type Bank struct {
 	CycleCount       int32
 	ManualRemainingS int32 // time left before auto-return from Manual/Maintenance
 	Result           Reading
+	Route            int32 // RouteKind: a special route holding the bank (bag, GC, cal); 0 = none
+	RouteArg         int32 // point number (bag out, GC) or CalGas (cal)
+	MaintUser        int32 // Cmd.User that took the bank into Manual/Maintenance; 0 = none
+	MaintSinceUs     int64 // PLC time the takeover started
 }
 
 // Reading is the latched result of the bank's last completed read window.
@@ -73,6 +77,7 @@ type Analyser struct {
 	StatusWord int32 // analyser status / maintenance / fault bits (device specific)
 	InCal      bool
 	Live       Gases // scaled live values, unaveraged
+	Inhibited  bool  // taken out of service (component maintenance): never read
 }
 
 // Point is one element of TBS_Point, PLC → app.
@@ -92,9 +97,23 @@ type Device struct {
 	Kind           int32 // DeviceKind; 0 = not fitted
 	Bank           int32 // bank number; 0 = shared
 	Point          int32 // point number for point-select valves; 0 otherwise
-	Cmd            bool
-	Fb             bool
-	HasFb          bool // device has a feedback input
-	Fault          bool
-	ManualOverride bool // last commanded by a manual SetDevice
+	Gas            int32 // CalGas for cal and reference-air valves; 0 otherwise
+	Group          int32 // purge pump group (1-based) for purge pumps; 0 otherwise
+	Cmd            bool  // commanded (energised / running / open)
+	Fb             bool  // feedback: actually energised / running
+	HasFb          bool  // device has a feedback input
+	Fault          bool  // feedback disagrees with command beyond the fault delay
+	ManualOverride bool  // last commanded by a manual SetDevice
+	Inhibited      bool  // taken out of service: never energised
+}
+
+// Analog is one element of TBS_Analog: an equipment instrument (vacuum,
+// flow, temperature), PLC → app. The PLC evaluates its alarm limits.
+type Analog struct {
+	Kind       int32   // AnalogKind; 0 = not fitted
+	Bank       int32   // bank number; 0 = site-wide
+	Group      int32   // purge pump group for purge vacuum; 0 otherwise
+	Value      float32 // engineering units for the kind
+	Quality    int32   // AnalogQuality… bits; 0 = good
+	AlarmState int32   // AnalogAlarm: PLC-evaluated
 }

@@ -52,6 +52,14 @@ type Bank struct {
 	Timing Timing     `yaml:"timing" json:"timing"`
 	Faults BankFaults `yaml:"faults" json:"faults"`
 
+	// Plant adjusts the bank's standard analyser-room plant (see plant.go).
+	Plant *PlantSpec `yaml:"plant" json:"plant"`
+	// CalGases overrides cylinder compositions by cal gas name
+	// (zero, span_co, span_co2, span_ch4).
+	CalGases map[string]map[Gas]float64 `yaml:"cal_gases" json:"cal_gases"`
+	// Layout names the System Maintenance mimic layout (layouts/<name>.yaml); default "standard".
+	Layout string `yaml:"layout" json:"layout"`
+
 	Number int `yaml:"-" json:"-"` // 1-based bank number in the tag contract
 }
 
