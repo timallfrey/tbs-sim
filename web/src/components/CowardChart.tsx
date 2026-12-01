@@ -39,6 +39,7 @@ export function CowardChart({
   height = 460,
   selected,
   onSelect,
+  maxHeight = 600,
 }: {
   info: CowardInfo;
   trails: Trail[];
@@ -47,6 +48,7 @@ export function CowardChart({
   height?: number;
   selected?: string | null;
   onSelect?: (id: string) => void;
+  maxHeight?: number;
 }) {
   const o2Max = 22;
   const s = cowardScale(width, height, ch4Max, o2Max);
@@ -54,7 +56,20 @@ export function CowardChart({
   const clip = `coward-clip-${ch4Max}`;
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label="Coward explosibility diagram">
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      width="100%"
+      // Scale with the panel, but never taller than the screen allows (or so
+      // large the text balloons on wide monitors); centred when capped.
+      style={{
+        display: "block",
+        margin: "0 auto",
+        maxHeight: `min(${maxHeight}px, 70vh)`,
+        maxWidth: `calc(min(${maxHeight}px, 70vh) * ${(width / height).toFixed(4)})`,
+      }}
+      role="img"
+      aria-label="Coward explosibility diagram"
+    >
       <defs>
         <clipPath id={clip}>
           <rect x={M.l} y={M.t} width={width - M.l - M.r} height={height - M.t - M.b} />
