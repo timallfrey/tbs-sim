@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useFitHeight, useSize } from "../lib/useFit";
 import { CowardChart, type Trail } from "../components/CowardChart";
 import { Segmented, usePointParam, ZoneChip } from "../components/ui";
 import { fmtGas, ZONE_COLOR, ZONE_HELP, ZONE_LABEL } from "../lib/format";
@@ -32,6 +33,11 @@ export function Explosibility() {
   const [scale, setScale] = useState(20);
   const [hideAir, setHideAir] = useState(true);
   const { values, error } = useValues(undefined, windowS);
+  // Fit the page to the window: the chart takes whatever height is left.
+  const [page, setPage] = useState<HTMLDivElement | null>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const fit = useFitHeight(page);
+  const size = useSize(box);
   const projections = live.state?.points.filter((p) => p.trajectory?.enters_explosive) ?? [];
   const trails = useMemo(() => {
     const ts = buildTrails(values);
@@ -57,8 +63,8 @@ export function Explosibility() {
   const pointsByZone = live.state.points.filter((p) => p.enabled && p.latest);
 
   return (
-    <div className="split">
-      <div className="panel">
+    <div className={`split ${fit ? "fit" : ""}`} ref={setPage} style={fit ? { height: fit } : undefined}>
+      <div className="panel fit-col">
         <div className="panel-head">
           Coward diagram (methane in air)
           <Segmented options={WINDOWS} value={windowS} onChange={setWindowS} />
@@ -74,9 +80,23 @@ export function Explosibility() {
             <input type="checkbox" checked={hideAir} onChange={(e) => setHideAir(e.target.checked)} /> hide fresh-air points
           </label>
         </div>
-        <div className="panel-body">
+        <div className="panel-body fit-col">
           {error && <div style={{ color: "var(--bad)" }}>{error}</div>}
-          <CowardChart info={live.coward} trails={shown} ch4Max={scale} selected={selected} onSelect={openPoint} />
+          <div className="fit-box" ref={setBox}>
+            {size && size.w > 0 && (
+              <CowardChart
+                info={live.coward}
+                trails={shown}
+                ch4Max={scale}
+                selected={selected}
+                onSelect={openPoint}
+                // Fill the box: never taller than square, never wider than 2.2:1.
+                height={Math.min(size.h, size.w)}
+                width={Math.min(size.w, Math.min(size.h, size.w) * 2.2)}
+                fill
+              />
+            )}
+          </div>
           <div className="legend" style={{ marginTop: 8 }}>
             {live.coward.zones
               .filter((z) => z.id !== "unknown")
@@ -100,7 +120,7 @@ export function Explosibility() {
           </p>
         </div>
       </div>
-      <div className="panel">
+      <div className="panel fit-scroll">
         <h2>Points by zone</h2>
         <table className="list">
           <thead>

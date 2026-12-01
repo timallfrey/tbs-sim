@@ -42,6 +42,7 @@ export function CowardChart({
   selected,
   onSelect,
   maxHeight = 600,
+  fill = false,
 }: {
   info: CowardInfo;
   trails: Trail[];
@@ -51,6 +52,8 @@ export function CowardChart({
   selected?: string | null;
   onSelect?: (id: string) => void;
   maxHeight?: number;
+  /** Drawn at exactly width × height pixels (the caller sized it to fit). */
+  fill?: boolean;
 }) {
   const o2Max = 22;
   const s = cowardScale(width, height, ch4Max, o2Max);
@@ -72,12 +75,16 @@ export function CowardChart({
       width="100%"
       // Scale with the panel, but never taller than the screen allows (or so
       // large the text balloons on wide monitors); centred when capped.
-      style={{
-        display: "block",
-        margin: "0 auto",
-        maxHeight: `min(${maxHeight}px, 70vh)`,
-        maxWidth: `calc(min(${maxHeight}px, 70vh) * ${(width / height).toFixed(4)})`,
-      }}
+      style={
+        fill
+          ? { display: "block", width, height, margin: "0 auto" }
+          : {
+              display: "block",
+              margin: "0 auto",
+              maxHeight: `min(${maxHeight}px, 70vh)`,
+              maxWidth: `calc(min(${maxHeight}px, 70vh) * ${(width / height).toFixed(4)})`,
+            }
+      }
       role="img"
       aria-label="Coward explosibility diagram"
     >

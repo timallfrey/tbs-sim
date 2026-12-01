@@ -276,3 +276,16 @@ svg .gridline { stroke: #1f2833; }
 .mimic .blocker-ring { fill: none; stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: none; animation: dash 0.8s linear infinite; }
 .legend-open { border: 2px solid #5aa9e6; background: none !important; border-radius: 50% !important; }
 a.device-link { color: inherit; font-weight: 700; text-decoration: underline dotted; }
+
+/* Pages fitted to the window (useFitHeight): the main panel fills it, side panels scroll. */
+.split.fit { align-items: stretch; }
+.split.fit > * { min-height: 0; }
+.fit-col { display: flex; flex-direction: column; min-height: 0; }
+.panel.fit-col > .panel-body { flex: 1; }
+.fit-box { flex: 1; min-height: 0; overflow: hidden; }
+.split:not(.fit) .fit-box { height: min(600px, 70vh); }
+.fit-scroll { overflow: auto; }
+.split.fit > .col { overflow: auto; }
+.split.fit .mimic-panel, .split.fit .mimic { height: 100%; }
+.split.fit .mimic svg.mimic-svg { height: 100%; min-height: 0; }
+.split.fit.mimic-split { align-items: stretch; }

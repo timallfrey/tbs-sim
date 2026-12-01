@@ -10,6 +10,7 @@ import type { FlowKind } from "../lib/flow";
 import { useAuth } from "../live/AuthContext";
 import { useLive } from "../live/LiveContext";
 import { useCommands } from "../live/useCommands";
+import { useFitHeight } from "../lib/useFit";
 
 /**
  * System Maintenance: one bank's pneumatics as the PLC reports them, with
@@ -25,6 +26,8 @@ export function Mimic() {
   const [layout, setLayout] = useState<Layout | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Selection>(null);
+  const [split, setSplit] = useState<HTMLDivElement | null>(null);
+  const fit = useFitHeight(split);
 
   const s = live.state;
   const bank = s?.banks.find((b) => b.id === bankId);
@@ -62,7 +65,7 @@ export function Mimic() {
           {bank.route ? ` Route: ${bank.route.text}.` : ""}
         </div>
       )}
-      <div className="split mimic-split">
+      <div className={`split mimic-split ${fit ? "fit" : ""}`} ref={setSplit} style={fit ? { height: fit } : undefined}>
         <div className="panel mimic-panel">
           {error ? (
             <div className="empty">Layout: {error}</div>
