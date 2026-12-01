@@ -299,3 +299,44 @@ func TestScenarioSealedArea(t *testing.T) {
 	t.Logf("trajectory warning at %v, explosive at %v", traj[0].at.Round(time.Minute), zone[0].at.Round(time.Minute))
 	r.expectOnlyAnnunciated(alarms.PointID("P23", "trajectory"), alarms.PointID("P23", "coward"))
 }
+
+// The demo scenario raises every kind of gas alarm on bank A, and nothing
+// else.
+func TestScenarioExplosiveDemo(t *testing.T) {
+	t.Parallel()
+	r := playScenario(t, "explosive-demo", 2400, time.Second)
+	want := []struct {
+		point, metric string
+		severity      alarms.Severity
+	}{
+		{"P05", "coward", alarms.Alarm},  // seal breach
+		{"P06", "coward", alarms.Alarm},  // seal drifting in
+		{"P02", "ch4_pct", alarms.Alarm}, // methane build-up
+		{"P03", "co_ppm", alarms.Alarm},  // heating
+		{"P03", "graham", alarms.Alarm},
+	}
+	var ids []string
+	for _, w := range want {
+		id := alarms.PointID(w.point, w.metric)
+		ids = append(ids, id)
+		var top alarms.Severity
+		var at time.Duration
+		for _, e := range r.log() {
+			if e.AlarmID != id {
+				continue
+			}
+			if top != alarms.Alarm {
+				top, at = e.rec.Severity, e.at
+			}
+		}
+		if top != w.severity {
+			t.Errorf("%s: reached %q, want %q", id, top, w.severity)
+		} else {
+			t.Logf("%s %s at %v", id, top, at.Round(time.Minute))
+		}
+	}
+	// Related alarms on the same points are fine: CO2 with the heating,
+	// zone and trajectory warnings as the mixtures move.
+	ids = append(ids, alarms.PointID("P03", "co2_pct"), alarms.PointID("P02", "coward"), alarms.PointID("P06", "trajectory"), alarms.PointID("P05", "trajectory"), alarms.PointID("P02", "trajectory"))
+	r.expectOnlyAnnunciated(ids...)
+}

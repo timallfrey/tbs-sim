@@ -50,6 +50,7 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 ```
 make sim                         # tbs-sim on configs/2x20.yaml, tag server :8091 (CONFIG=…, SPEED=…)
 make scenario S=tube-blockage SPEED=600   # SPEED=0 = flat out
+make scenario S=explosive-demo SPEED=20   # gas alarms (explosive, CH4, CO, Graham's) within minutes
 make server                      # tbs-server on :8090 following the sim (DB=memory: no Postgres)
 make db-setup                    # one-time local Postgres/TimescaleDB setup (sudo)
 make test                        # go test ./... (configs load, scenarios play, app end-to-end)

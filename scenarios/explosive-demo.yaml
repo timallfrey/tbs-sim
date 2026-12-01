@@ -1,0 +1,49 @@
+# Demo: gas alarms within a couple of hours of plant time (a few minutes
+# at the default SPEED=60). Not a PLAN.md §8 scenario; it exists to show the
+# HMI's gas alarms, Coward zones and fire indicators without waiting.
+#
+# All on bank A of 2x20 (each point is revisited about every 30 min, and
+# tube transit is about 16 min per km at 2 L/min purge):
+# - P05 (101 Goaf Seal 1, ~1.9 km): the seal is breached at 2 min and air
+#   rushes in: a step straight into the explosive triangle. Explosive alarm
+#   once that gas reaches the analysers.
+# - P06 (101 Goaf Seal 2, ~2.3 km): air ingress over 40 min takes it from
+#   fuel-rich through to explosive (it crosses the triangle about 60 % of
+#   the way along).
+# - P02 (Main Return, ~0.7 km): methane builds over 40 min: CH4 warning,
+#   then alarm.
+# - P03 (MG 101 Return, ~1.1 km): a heating develops over 60 min: CO rises
+#   with CO2, O2 falls. CO warning then alarm; Graham's ratio climbs past
+#   its alarm level.
+#
+# Roughly when the alarms reach the HMI (plant time): P05 explosive ~40 min;
+# P02 CH4, P03 CO and Graham's ratio, P06 explosive ~1 h 20 min - 1 h 30 min.
+# At SPEED=20 that's about 2 and 4-5 minutes of real time.
+#
+# Gas values are illustrative demo data, not reference values.
+
+name: explosive-demo
+description: Seal breach to explosive, a seal drifting explosive, a methane build-up and a heating.
+config: ../configs/2x20.yaml
+duration: 3h
+seed: 12
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}   # Main Return
+  P03: {co_ppm: 4,  co2_pct: 0.15, ch4_pct: 0.40, o2_pct: 20.7}   # MG 101 Return
+  P05: {co_ppm: 15, co2_pct: 2.5,  ch4_pct: 35,   o2_pct: 5.0}    # 101 Goaf Seal 1
+  P06: {co_ppm: 8,  co2_pct: 1.2,  ch4_pct: 12,   o2_pct: 11.0}   # 101 Goaf Seal 2
+
+events:
+  - at: 2m
+    note: Seal 1 breached; air rushes in
+    gas: {point: P05, set: {co_ppm: 10, co2_pct: 0.8, ch4_pct: 9, o2_pct: 17.5}}
+  - at: 2m
+    note: Seal 2 starts drawing air
+    gas: {point: P06, ramp: {co_ppm: 6, co2_pct: 0.6, ch4_pct: 8, o2_pct: 17}, over: 40m}
+  - at: 2m
+    note: Methane building in the main return
+    gas: {point: P02, ramp: {ch4_pct: 2.6}, over: 40m}
+  - at: 2m
+    note: Heating in the MG 101 return
+    gas: {point: P03, ramp: {co_ppm: 90, co2_pct: 0.6, o2_pct: 20.1}, over: 60m}
