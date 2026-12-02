@@ -106,6 +106,7 @@ func (c *Config) validate() error {
 
 	c.validateMap(v)
 	c.validateAlarms(v)
+	c.validateLastResort(v)
 	c.validatePlant(v)
 
 	if len(v.issues) > 0 {

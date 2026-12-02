@@ -15,20 +15,21 @@ import (
 
 // Event kinds.
 const (
-	KindScenario  = "scenario"
-	KindSystem    = "system"
-	KindState     = "state"
-	KindMode      = "mode"
-	KindPoint     = "point"
-	KindReading   = "reading"
-	KindBankFault = "bank-fault"
-	KindTubeFault = "tube-fault"
-	KindAnalyser  = "analyser"
-	KindCmd       = "cmd"
-	KindDevice    = "device"
-	KindRoute     = "route"
-	KindMaint     = "maintenance"
-	KindAnalog    = "instrument"
+	KindScenario   = "scenario"
+	KindSystem     = "system"
+	KindState      = "state"
+	KindMode       = "mode"
+	KindPoint      = "point"
+	KindReading    = "reading"
+	KindBankFault  = "bank-fault"
+	KindTubeFault  = "tube-fault"
+	KindAnalyser   = "analyser"
+	KindCmd        = "cmd"
+	KindDevice     = "device"
+	KindRoute      = "route"
+	KindMaint      = "maintenance"
+	KindAnalog     = "instrument"
+	KindLastResort = "last-resort"
 )
 
 // Event is one change seen in the PLC's tags.
@@ -145,6 +146,13 @@ func (w *Watcher) Diff(now time.Time, cur contract.Tags) []Event {
 		add(Event{Kind: KindSystem, Level: slog.LevelWarn, Msg: "PLC topology changed: all banks restarting"})
 	}
 	flag("AppHeartbeatOK", ps.AppHeartbeatOK, cs.AppHeartbeatOK, true)
+	if ps.ServerAlarmingLost != cs.ServerAlarmingLost {
+		msg := "ServerAlarmingLost false: the server is alarming again"
+		if cs.ServerAlarmingLost {
+			msg = "ServerAlarmingLost true: the site PLC is told only last-resort limits are active"
+		}
+		add(Event{Kind: KindSystem, Level: level(cs.ServerAlarmingLost), Msg: msg})
+	}
 	flag("RoomHazPowerOK", ps.RoomHazPowerOK, cs.RoomHazPowerOK, true)
 	flag("RoomSamplePumpPermit", ps.RoomSamplePumpPermit, cs.RoomSamplePumpPermit, true)
 	flag("RoomFanOK", ps.RoomFanOK, cs.RoomFanOK, true)
@@ -195,6 +203,27 @@ func (w *Watcher) Diff(now time.Time, cur contract.Tags) []Event {
 		if pb.FaultWord != cb.FaultWord {
 			add(Event{Kind: KindBankFault, Level: level(cb.FaultWord != 0), Bank: bank,
 				Msg: "faults " + BankFaultNames(cb.FaultWord)})
+		}
+	}
+
+	// Last-resort limits (PLAN.md §19).
+	for n := range cur.Point {
+		pp, cp := &prev.Point[n], &cur.Point[n]
+		if pp.LRActive == cp.LRActive && pp.LRTripCount == cp.LRTripCount {
+			continue
+		}
+		pt := w.pointID[n]
+		bank := ""
+		if cp.Bank > 0 {
+			bank = w.bankID[cp.Bank-1]
+		}
+		if cp.LRTripCount != pp.LRTripCount {
+			v := cp.LRTripValue
+			add(Event{Kind: KindLastResort, Level: slog.LevelError, Bank: bank, Point: pt,
+				Msg: fmt.Sprintf("LAST-RESORT %s %s tripped (CO %.0f ppm, CH4 %.2f %%, O2 %.2f %%)", pt, LRGasNames(cp.LRTripBits), v.COPpm, v.CH4Pct, v.O2Pct)})
+		}
+		if cleared := pp.LRActive &^ cp.LRActive; cleared != 0 {
+			add(Event{Kind: KindLastResort, Bank: bank, Point: pt, Msg: fmt.Sprintf("last-resort %s %s cleared", pt, LRGasNames(cleared))})
 		}
 	}
 
@@ -457,4 +486,21 @@ func (w *Watcher) DeviceID(n int32) string {
 		return ""
 	}
 	return w.deviceID[n-1]
+}
+
+// LRGasNames names LRGas bits, e.g. "CO high-high, O2 low-low".
+func LRGasNames(bits int32) string {
+	var out []string
+	for _, b := range []struct {
+		bit  int32
+		name string
+	}{{contract.LRCO, "CO high-high"}, {contract.LRCH4, "CH4 high-high"}, {contract.LRO2, "O2 low-low"}} {
+		if bits&b.bit != 0 {
+			out = append(out, b.name)
+		}
+	}
+	if len(out) == 0 {
+		return "none"
+	}
+	return strings.Join(out, ", ")
 }

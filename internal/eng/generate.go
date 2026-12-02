@@ -28,6 +28,7 @@ func Generate(s *Spec, d *design.Design) (*config.Config, []byte, error) {
 	site := &c.Site
 	site.ID, site.Name, site.Cabinets, site.InterfaceConsumers = s.Site.ID, s.Site.Name, s.Site.Cabinets, s.Site.InterfaceConsumers
 	site.AlarmProfiles, site.Map, site.PID = s.AlarmProfiles, s.Map, s.PID
+	site.LastResort = s.lastResort(d)
 
 	details := map[int]SpecPoint{}
 	for _, p := range s.Points {
@@ -76,7 +77,7 @@ func Generate(s *Spec, d *design.Design) (*config.Config, []byte, error) {
 			site.Points = append(site.Points, config.Point{
 				ID: pointID(sp), Name: sp.Name, Description: sp.Description, Bank: b.ID, ManifoldPort: port,
 				Tube: sp.Tube, TubeFaults: sp.TubeFaults, Map: sp.Map, Route: sp.Route, Enabled: sp.Enabled,
-				Priority: sp.Priority, AlarmProfile: sp.AlarmProfile,
+				Priority: sp.Priority, AlarmProfile: sp.AlarmProfile, Class: sp.Class, LastResort: sp.LastResort,
 			})
 		}
 		if b.PurgePumps > 0 || b.Crossover != "" {
@@ -160,6 +161,18 @@ func SpecFromConfig(c *config.Config, d *design.Design) (*Spec, error) {
 	s := &Spec{Design: d.Ref(), Version: c.Version, AlarmProfiles: c.Site.AlarmProfiles, Map: c.Site.Map, PID: c.Site.PID,
 		Site: SpecSite{ID: c.Site.ID, Name: c.Site.Name, Cabinets: c.Site.Cabinets, InterfaceConsumers: c.Site.InterfaceConsumers}}
 	var errs []error
+	if lr := c.Site.LastResort; lr != nil {
+		s.LRBeacon = lr.Beacon
+		if d.LastResort == nil {
+			errs = append(errs, fmt.Errorf("%s has no last-resort limits; use a later revision", d.Ref()))
+		} else {
+			x, y := *lr, *d.LastResort
+			x.Beacon, y.Beacon = false, false
+			if !reflect.DeepEqual(x, y) {
+				s.LastResort = &x
+			}
+		}
+	}
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
 		pts := c.BankPoints(b)
@@ -220,7 +233,7 @@ func SpecFromConfig(c *config.Config, d *design.Design) (*Spec, error) {
 		s.Banks = append(s.Banks, sb)
 		for _, p := range pts {
 			sp := SpecPoint{Number: p.Number, Name: p.Name, Description: p.Description, Tube: p.Tube, TubeFaults: p.TubeFaults,
-				Map: p.Map, Route: p.Route, Enabled: p.Enabled, AlarmProfile: p.AlarmProfile}
+				Map: p.Map, Route: p.Route, Enabled: p.Enabled, AlarmProfile: p.AlarmProfile, Class: p.Class, LastResort: p.LastResort}
 			if p.Priority != 1 {
 				sp.Priority = p.Priority
 			}

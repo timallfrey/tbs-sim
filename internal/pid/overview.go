@@ -7,7 +7,8 @@ import (
 )
 
 // OverviewSheet generates the site overview: status tiles for the
-// site-wide states (PLC comms, room safety system, power and UPS, purge)
+// site-wide states (PLC comms, room safety system, power and UPS, purge,
+// last-resort limits), the last-resort beacon if fitted,
 // above one block per bank module, each fed by its tube bundle. A bank
 // block links to that bank's sheet.
 func OverviewSheet(cfg *config.Config) (*Sheet, error) {
@@ -18,13 +19,21 @@ func OverviewSheet(cfg *config.Config) (*Sheet, error) {
 		left         = 140.0
 	)
 	n := len(cfg.Site.Banks)
-	width := max(left+float64(n)*(blockW+gap)+40, 4*tileW+120)
+	tiles := []struct{ id, label string }{
+		{"plc", "PLC comms"}, {"room", "Room safety system"}, {"power", "Power and UPS"}, {"purge", "Tube purge"},
+		{"lastresort", "Last-resort limits"},
+	}
+	width := max(left+float64(n)*(blockW+gap)+40, float64(len(tiles))*(tileW+20)+120)
 	b := newBuilder("overview", "Site overview", "", width, 520)
 	b.node("lbl-site", "label", 20, 22, 0, cfg.Site.Name, nil)
-	for i, t := range []struct{ id, label string }{
-		{"plc", "PLC comms"}, {"room", "Room safety system"}, {"power", "Power and UPS"}, {"purge", "Tube purge"},
-	} {
+	for i, t := range tiles {
 		b.node("st-"+t.id, "status_tile", 20+tileW/2+float64(i)*(tileW+20), tileY+32, 0, t.label, &Bind{"system", t.id})
+	}
+	// Site devices beside the tiles: the last-resort beacon, when fitted.
+	for _, d := range cfg.PlantDevices() {
+		if d.Kind == config.DevLRBeacon {
+			b.node("beacon", "beacon", 20+float64(len(tiles))*(tileW+20)+30, tileY+32, 0, d.Label, &Bind{"device", d.ID})
+		}
 	}
 	b.node("lbl-banks", "label", 20, blockY-120, 0, "Banks", nil)
 	for i := range cfg.Site.Banks {

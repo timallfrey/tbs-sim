@@ -140,6 +140,10 @@ var Catalogue = func() map[string]*Symbol {
 	st := sym("status_tile", 190, 64, map[string]Pt{})
 	st.Binds = []string{"system"}
 	add(st)
+	// The last-resort beacon/siren: a site device with no gas path.
+	bc := sym("beacon", 40, 40, map[string]Pt{})
+	bc.Binds = []string{"device"}
+	add(bc)
 	bundle := sym("tube_bundle", 60, 26, map[string]Pt{"out": {30, 0}})
 	bundle.Binds = []string{"bank"}
 	add(bundle)

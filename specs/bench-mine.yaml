@@ -1,7 +1,7 @@
 # Engineering Tool spec for Bench Mine (2x20) (2×20), from configs/2x20.yaml.
 design:
   name: TBS-STD
-  revision: 1
+  revision: 2
 version: 1
 site:
   id: bench-mine
@@ -65,6 +65,7 @@ points:
         "y": 200
       - x: 100
         "y": 200
+    class: working
   - "n": 2
     name: Main Return
     tube:
@@ -81,6 +82,7 @@ points:
         "y": 200
       - x: 550
         "y": 200
+    class: return
   - "n": 3
     name: MG 101 Return
     tube:
@@ -97,6 +99,7 @@ points:
         "y": 200
       - x: 1000
         "y": 200
+    class: return
   - "n": 4
     name: TG 101 Intake
     tube:
@@ -113,6 +116,7 @@ points:
         "y": 200
       - x: 1450
         "y": 200
+    class: working
   - "n": 5
     name: 101 Goaf Seal 1
     tube:
@@ -131,6 +135,7 @@ points:
         "y": 200
     priority: 4
     alarm_profile: seal
+    class: seal_goaf
   - "n": 6
     name: 101 Goaf Seal 2
     tube:
@@ -148,6 +153,7 @@ points:
       - x: 2350
         "y": 200
     alarm_profile: seal
+    class: seal_goaf
   - "n": 7
     name: MG 102 Return
     tube:
@@ -164,6 +170,7 @@ points:
         "y": 200
       - x: 2800
         "y": 200
+    class: return
   - "n": 8
     name: TG 102 Intake
     tube:
@@ -180,6 +187,7 @@ points:
         "y": 200
       - x: 3250
         "y": 200
+    class: working
   - "n": 9
     name: 102 Goaf Seal
     tube:
@@ -197,6 +205,7 @@ points:
       - x: 100
         "y": 580
     alarm_profile: seal
+    class: seal_goaf
   - "n": 10
     name: Panel 1 Bleeder
     tube:
@@ -213,6 +222,7 @@ points:
         "y": 580
       - x: 550
         "y": 580
+    class: return
   - "n": 11
     name: Belt Road Drive
     tube:
@@ -229,6 +239,7 @@ points:
         "y": 580
       - x: 1000
         "y": 580
+    class: working
   - "n": 12
     name: Belt Road Tail
     tube:
@@ -245,6 +256,7 @@ points:
         "y": 580
       - x: 1450
         "y": 580
+    class: working
   - "n": 13
     name: Workshop
     tube:
@@ -261,6 +273,7 @@ points:
         "y": 580
       - x: 1900
         "y": 580
+    class: working
   - "n": 14
     name: Fuel Bay
     tube:
@@ -277,6 +290,7 @@ points:
         "y": 580
       - x: 2350
         "y": 580
+    class: working
   - "n": 15
     name: Crib Room
     tube:
@@ -293,6 +307,7 @@ points:
         "y": 580
       - x: 2800
         "y": 580
+    class: working
   - "n": 16
     name: Upcast Shaft
     tube:
@@ -309,6 +324,7 @@ points:
         "y": 580
       - x: 3250
         "y": 580
+    class: return
   - "n": 17
     name: Downcast Shaft
     tube:
@@ -325,6 +341,7 @@ points:
         "y": 960
       - x: 100
         "y": 960
+    class: working
   - "n": 18
     name: Fan Drift
     tube:
@@ -341,6 +358,7 @@ points:
         "y": 960
       - x: 550
         "y": 960
+    class: return
   - "n": 19
     name: North Mains Return
     tube:
@@ -357,6 +375,7 @@ points:
         "y": 960
       - x: 1000
         "y": 960
+    class: return
   - "n": 20
     name: South Mains Return
     tube:
@@ -373,6 +392,7 @@ points:
         "y": 960
       - x: 1450
         "y": 960
+    class: return
   - "n": 21
     name: West Mains Intake
     tube:
@@ -389,6 +409,7 @@ points:
         "y": 960
       - x: 1900
         "y": 960
+    class: working
   - "n": 22
     name: East Mains Intake
     tube:
@@ -405,6 +426,7 @@ points:
         "y": 960
       - x: 2350
         "y": 960
+    class: working
   - "n": 23
     name: Seal 4A
     tube:
@@ -422,6 +444,7 @@ points:
       - x: 2800
         "y": 960
     alarm_profile: seal
+    class: seal_goaf
   - "n": 24
     name: Seal 4B
     tube:
@@ -439,6 +462,7 @@ points:
       - x: 3250
         "y": 960
     alarm_profile: seal
+    class: seal_goaf
   - "n": 25
     name: Seal 5
     tube:
@@ -456,6 +480,7 @@ points:
       - x: 100
         "y": 1340
     alarm_profile: seal
+    class: seal_goaf
   - "n": 26
     name: Old Workings Seal
     tube:
@@ -475,6 +500,7 @@ points:
       - x: 550
         "y": 1340
     alarm_profile: seal
+    class: seal_goaf
   - "n": 27
     name: Dev Heading 1
     tube:
@@ -491,6 +517,7 @@ points:
         "y": 1340
       - x: 1000
         "y": 1340
+    class: working
   - "n": 28
     name: Dev Heading 2
     tube:
@@ -507,6 +534,7 @@ points:
         "y": 1340
       - x: 1450
         "y": 1340
+    class: working
   - "n": 29
     name: Dev Heading 3
     tube:
@@ -523,6 +551,7 @@ points:
         "y": 1340
       - x: 1900
         "y": 1340
+    class: working
   - "n": 30
     name: Longwall Face Return
     tube:
@@ -539,6 +568,7 @@ points:
         "y": 1340
       - x: 2350
         "y": 1340
+    class: return
   - "n": 31
     name: Longwall TG Corner
     tube:
@@ -556,6 +586,7 @@ points:
       - x: 2800
         "y": 1340
     priority: 4
+    class: working
   - "n": 32
     name: Longwall MG Corner
     tube:
@@ -572,6 +603,7 @@ points:
         "y": 1340
       - x: 3250
         "y": 1340
+    class: working
   - "n": 33
     name: Pump Station
     tube:
@@ -588,6 +620,7 @@ points:
         "y": 1720
       - x: 100
         "y": 1720
+    class: working
   - "n": 34
     name: Substation 3
     tube:
@@ -604,6 +637,7 @@ points:
         "y": 1720
       - x: 550
         "y": 1720
+    class: working
   - "n": 35
     name: Substation 4
     tube:
@@ -620,6 +654,7 @@ points:
         "y": 1720
       - x: 1000
         "y": 1720
+    class: working
   - "n": 36
     name: Drift Bottom
     tube:
@@ -636,6 +671,7 @@ points:
         "y": 1720
       - x: 1450
         "y": 1720
+    class: working
   - "n": 37
     name: Panel 2 Bleeder
     tube:
@@ -652,6 +688,7 @@ points:
         "y": 1720
       - x: 1900
         "y": 1720
+    class: return
   - "n": 38
     name: Panel 3 Return
     tube:
@@ -668,6 +705,7 @@ points:
         "y": 1720
       - x: 2350
         "y": 1720
+    class: return
   - "n": 39
     name: Sump Area
     tube:
@@ -684,6 +722,7 @@ points:
         "y": 1720
       - x: 2800
         "y": 1720
+    class: working
   - "n": 40
     name: Spare Seal Monitor
     tube:
@@ -702,6 +741,7 @@ points:
         "y": 1720
     enabled: false
     alarm_profile: seal
+    class: seal_goaf
 alarm_profiles:
   default:
     levels:

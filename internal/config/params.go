@@ -21,6 +21,16 @@ func (c *Config) Topology() *contract.Topology {
 	return &t
 }
 
+func f32(v *float64) float32 {
+	if v == nil {
+		return 0
+	}
+	return float32(*v)
+}
+
+// HasLRBeacon reports whether the last-resort beacon/siren is fitted.
+func (c *Config) HasLRBeacon() bool { return c.Site.LastResort != nil && c.Site.LastResort.Beacon }
+
 // BankOptionBits returns a bank's contract BankOption bits.
 func (c *Config) BankOptionBits(b *Bank) int32 {
 	var o int32
@@ -77,7 +87,19 @@ func (c *Config) Params() (*contract.Params, error) {
 			pp.PurgeVacMinKPa = float32(tf.PurgeVacuumMinKPa)
 			pp.PurgeVacMaxKPa = float32(tf.PurgeVacuumMaxKPa)
 			pp.TubeFaultDelayS = int32(tf.DelayS)
+			if lr := c.PointLastResort(pt); lr.Enabled {
+				pp.LREnabled, pp.LRApply = true, lr.Limits.Apply()
+				pp.LRCOHiHiPpm = f32(lr.Limits.COPpm)
+				pp.LRCH4HiHiPct = f32(lr.Limits.CH4Pct)
+				pp.LRO2LoLoPct = f32(lr.Limits.O2Pct)
+			}
 		}
+	}
+	if lr := c.Site.LastResort; lr != nil {
+		p.Site.LRHystCOPpm = float32(lr.Hysteresis.COPpm)
+		p.Site.LRHystCH4Pct = float32(lr.Hysteresis.CH4Pct)
+		p.Site.LRHystO2Pct = float32(lr.Hysteresis.O2Pct)
+		p.Site.LRMinOnS = int32(lr.MinOnS)
 	}
 
 	if errs := p.Validate(); len(errs) > 0 {

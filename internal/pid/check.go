@@ -115,7 +115,7 @@ func Check(cfg *config.Config, sheets []*Sheet) []Problem {
 					bad(s.ID, "node %s: bank has no %s inlet", n.ID, n.Bind.ID)
 				}
 			case "system":
-				if !slices.Contains([]string{"plc", "room", "power", "purge"}, n.Bind.ID) {
+				if !slices.Contains([]string{"plc", "room", "power", "purge", "lastresort"}, n.Bind.ID) {
 					bad(s.ID, "node %s: unknown system status %q", n.ID, n.Bind.ID)
 				}
 			default:

@@ -1,0 +1,81 @@
+# Norditech standard tube bundle system, design revision 2 (PLAN.md §16).
+# Revision 2: standard PLC program v3, with last-resort limits by point
+# class and the optional last-resort beacon/siren (PLAN.md §19).
+#
+# A design revision is what the Engineering Tool specs systems from: the
+# standard hardware's limits, its optional equipment, the defaults a new
+# bank starts with, and the envelope every site value must fall in.
+# Published revisions are never edited: make a new revision.
+#
+# VERIFY: every default and envelope bound here is a placeholder taken from
+# the bench example configs (PLAN.md §12). The domain team must sign them off.
+
+name: TBS-STD
+revision: 2
+description: Standard TBS, 1–4 banks, up to 40 points, S715 analysers, PLC last-resort limits
+program_version: 3          # the standard PLC program it is built for
+
+max_banks: 4
+max_points: 40
+points_per_io_module: 8     # IO layout rule: points 1–8, 9–16, … on fixed modules
+points_per_purge_pump: 10   # default purge grouping
+
+analyser_model: S715
+analysers:
+  low:
+    CO:  {min: 0, max: 1000,  unit: ppm}
+    CO2: {min: 0, max: 2,     unit: "%"}
+    CH4: {min: 0, max: 5,     unit: "%"}
+    O2:  {min: 0, max: 25,    unit: "%"}
+  high:
+    CO:  {min: 0, max: 10000, unit: ppm}
+    CO2: {min: 0, max: 20,    unit: "%"}
+    CH4: {min: 0, max: 100,   unit: "%"}
+    O2:  {min: 0, max: 25,    unit: "%"}
+  single:
+    CO:  {min: 0, max: 5000,  unit: ppm}
+    CO2: {min: 0, max: 20,    unit: "%"}
+    CH4: {min: 0, max: 100,   unit: "%"}
+    O2:  {min: 0, max: 25,    unit: "%"}
+range_switch:               # two-analyser banks
+  CO:  {to_high: 900, to_low: 800}
+  CO2: {to_high: 1.8, to_low: 1.6}
+  CH4: {to_high: 4.5, to_low: 4.0}
+  O2:  {use: low}
+
+timing:
+  flush_s: 60
+  stabilise_s: 20
+  read_window_s: 10
+  restart_stabilise_s: 300
+  manual_timeout_s: 1800
+faults:
+  sample_flow_min_lpm: 1.0
+  sample_flow_delay_s: 15
+  tube:
+    purge_flow_min_lpm: 0.5
+    purge_flow_max_lpm: 5.0
+    purge_vacuum_min_kpa: 5
+    purge_vacuum_max_kpa: 80
+    delay_s: 120
+
+# PLC last-resort limits (PLAN.md §19): a new spec starts with these. Every
+# point needs a class. VERIFY: placeholders until the domain team and the
+# mine's trigger-action response plan supply real classes and levels.
+last_resort:
+  beacon: false               # optional beacon/siren output
+  hysteresis: {co_ppm: 20, ch4_pct: 0.2, o2_pct: 0.5}
+  min_on_s: 300
+  classes:
+    working:   {co_ppm: 200, ch4_pct: 3.0, o2_pct: 17.0}
+    return:    {co_ppm: 200, ch4_pct: 3.0}
+    seal_goaf: {co_ppm: 500}
+
+# Site values must fall inside these (the Engineering Tool's validation).
+envelope:
+  tube_length_m:   [10, 8000]
+  tube_bore_mm:    [3, 12]
+  purge_flow_lpm:  [0.5, 10]
+  flush_s:         [10, 600]
+  stabilise_s:     [0, 600]
+  read_window_s:   [5, 120]

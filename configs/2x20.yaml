@@ -105,6 +105,7 @@ site:
       tube: {length_m: 300, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 100, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 100, y: 200}]
+      class: working
     - id: P02
       name: "Main Return"
       bank: A
@@ -112,6 +113,7 @@ site:
       tube: {length_m: 697, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 550, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 550, y: 200}]
+      class: return
     - id: P03
       name: "MG 101 Return"
       bank: A
@@ -119,6 +121,7 @@ site:
       tube: {length_m: 1094, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1000, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 1000, y: 200}]
+      class: return
     - id: P04
       name: "TG 101 Intake"
       bank: A
@@ -126,6 +129,7 @@ site:
       tube: {length_m: 1491, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1450, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 1450, y: 200}]
+      class: working
     - id: P05
       name: "101 Goaf Seal 1"
       bank: A
@@ -135,6 +139,7 @@ site:
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 1900, y: 200}]
       priority: 4
       alarm_profile: seal
+      class: seal_goaf
     - id: P06
       name: "101 Goaf Seal 2"
       bank: A
@@ -143,6 +148,7 @@ site:
       map: {x: 2350, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 2350, y: 200}]
       alarm_profile: seal
+      class: seal_goaf
     - id: P07
       name: "MG 102 Return"
       bank: A
@@ -150,6 +156,7 @@ site:
       tube: {length_m: 2682, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2800, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 2800, y: 200}]
+      class: return
     - id: P08
       name: "TG 102 Intake"
       bank: A
@@ -157,6 +164,7 @@ site:
       tube: {length_m: 3079, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 3250, y: 200}
       route: [{x: 1675, y: 40}, {x: 1675, y: 200}, {x: 3250, y: 200}]
+      class: working
     - id: P09
       name: "102 Goaf Seal"
       bank: A
@@ -165,6 +173,7 @@ site:
       map: {x: 100, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 100, y: 580}]
       alarm_profile: seal
+      class: seal_goaf
     - id: P10
       name: "Panel 1 Bleeder"
       bank: A
@@ -172,6 +181,7 @@ site:
       tube: {length_m: 3873, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 550, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 550, y: 580}]
+      class: return
     - id: P11
       name: "Belt Road Drive"
       bank: A
@@ -179,6 +189,7 @@ site:
       tube: {length_m: 4270, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1000, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 1000, y: 580}]
+      class: working
     - id: P12
       name: "Belt Road Tail"
       bank: A
@@ -186,6 +197,7 @@ site:
       tube: {length_m: 4667, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1450, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 1450, y: 580}]
+      class: working
     - id: P13
       name: "Workshop"
       bank: A
@@ -193,6 +205,7 @@ site:
       tube: {length_m: 5064, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1900, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 1900, y: 580}]
+      class: working
     - id: P14
       name: "Fuel Bay"
       bank: A
@@ -200,6 +213,7 @@ site:
       tube: {length_m: 5461, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2350, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 2350, y: 580}]
+      class: working
     - id: P15
       name: "Crib Room"
       bank: A
@@ -207,6 +221,7 @@ site:
       tube: {length_m: 358, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2800, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 2800, y: 580}]
+      class: working
     - id: P16
       name: "Upcast Shaft"
       bank: A
@@ -214,6 +229,7 @@ site:
       tube: {length_m: 755, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 3250, y: 580}
       route: [{x: 1675, y: 40}, {x: 1675, y: 580}, {x: 3250, y: 580}]
+      class: return
     - id: P17
       name: "Downcast Shaft"
       bank: A
@@ -221,6 +237,7 @@ site:
       tube: {length_m: 1152, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 100, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 100, y: 960}]
+      class: working
     - id: P18
       name: "Fan Drift"
       bank: A
@@ -228,6 +245,7 @@ site:
       tube: {length_m: 1549, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 550, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 550, y: 960}]
+      class: return
     - id: P19
       name: "North Mains Return"
       bank: A
@@ -235,6 +253,7 @@ site:
       tube: {length_m: 1946, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1000, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 1000, y: 960}]
+      class: return
     - id: P20
       name: "South Mains Return"
       bank: A
@@ -242,6 +261,7 @@ site:
       tube: {length_m: 2343, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1450, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 1450, y: 960}]
+      class: return
     - id: P21
       name: "West Mains Intake"
       bank: B
@@ -249,6 +269,7 @@ site:
       tube: {length_m: 2740, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1900, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 1900, y: 960}]
+      class: working
     - id: P22
       name: "East Mains Intake"
       bank: B
@@ -256,6 +277,7 @@ site:
       tube: {length_m: 3137, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2350, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 2350, y: 960}]
+      class: working
     - id: P23
       name: "Seal 4A"
       bank: B
@@ -264,6 +286,7 @@ site:
       map: {x: 2800, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 2800, y: 960}]
       alarm_profile: seal
+      class: seal_goaf
     - id: P24
       name: "Seal 4B"
       bank: B
@@ -272,6 +295,7 @@ site:
       map: {x: 3250, y: 960}
       route: [{x: 1675, y: 40}, {x: 1675, y: 960}, {x: 3250, y: 960}]
       alarm_profile: seal
+      class: seal_goaf
     - id: P25
       name: "Seal 5"
       bank: B
@@ -280,6 +304,7 @@ site:
       map: {x: 100, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 100, y: 1340}]
       alarm_profile: seal
+      class: seal_goaf
     - id: P26
       name: "Old Workings Seal"
       bank: B
@@ -288,6 +313,7 @@ site:
       map: {x: 550, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 550, y: 1340}]
       alarm_profile: seal
+      class: seal_goaf
       tube_faults: {purge_vacuum_max_kpa: 90}
     - id: P27
       name: "Dev Heading 1"
@@ -296,6 +322,7 @@ site:
       tube: {length_m: 5122, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1000, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 1000, y: 1340}]
+      class: working
     - id: P28
       name: "Dev Heading 2"
       bank: B
@@ -303,6 +330,7 @@ site:
       tube: {length_m: 5519, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1450, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 1450, y: 1340}]
+      class: working
     - id: P29
       name: "Dev Heading 3"
       bank: B
@@ -310,6 +338,7 @@ site:
       tube: {length_m: 416, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1900, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 1900, y: 1340}]
+      class: working
     - id: P30
       name: "Longwall Face Return"
       bank: B
@@ -317,6 +346,7 @@ site:
       tube: {length_m: 813, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2350, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 2350, y: 1340}]
+      class: return
     - id: P31
       name: "Longwall TG Corner"
       bank: B
@@ -325,6 +355,7 @@ site:
       map: {x: 2800, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 2800, y: 1340}]
       priority: 4
+      class: working
     - id: P32
       name: "Longwall MG Corner"
       bank: B
@@ -332,6 +363,7 @@ site:
       tube: {length_m: 1607, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 3250, y: 1340}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1340}, {x: 3250, y: 1340}]
+      class: working
     - id: P33
       name: "Pump Station"
       bank: B
@@ -339,6 +371,7 @@ site:
       tube: {length_m: 2004, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 100, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 100, y: 1720}]
+      class: working
     - id: P34
       name: "Substation 3"
       bank: B
@@ -346,6 +379,7 @@ site:
       tube: {length_m: 2401, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 550, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 550, y: 1720}]
+      class: working
     - id: P35
       name: "Substation 4"
       bank: B
@@ -353,6 +387,7 @@ site:
       tube: {length_m: 2798, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1000, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 1000, y: 1720}]
+      class: working
     - id: P36
       name: "Drift Bottom"
       bank: B
@@ -360,6 +395,7 @@ site:
       tube: {length_m: 3195, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1450, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 1450, y: 1720}]
+      class: working
     - id: P37
       name: "Panel 2 Bleeder"
       bank: B
@@ -367,6 +403,7 @@ site:
       tube: {length_m: 3592, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 1900, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 1900, y: 1720}]
+      class: return
     - id: P38
       name: "Panel 3 Return"
       bank: B
@@ -374,6 +411,7 @@ site:
       tube: {length_m: 3989, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2350, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 2350, y: 1720}]
+      class: return
     - id: P39
       name: "Sump Area"
       bank: B
@@ -381,6 +419,7 @@ site:
       tube: {length_m: 4386, bore_mm: 6.35, purge_flow_lpm: 2.0}
       map: {x: 2800, y: 1720}
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 2800, y: 1720}]
+      class: working
     - id: P40
       name: "Spare Seal Monitor"
       bank: B
@@ -390,6 +429,7 @@ site:
       route: [{x: 1675, y: 40}, {x: 1675, y: 1720}, {x: 3250, y: 1720}]
       enabled: false
       alarm_profile: seal
+      class: seal_goaf
   interface_consumers:
     - id: SITE1
       name: "Site PLC 1"
@@ -414,6 +454,17 @@ site:
         graham:  {warning: {above: 0.5},                 alarm: {above: 1.0}}
       coward: {alarm: [explosive]}
       trajectory: {horizon_h: 24}
+  last_resort:                  # PLC last-resort limits by point class (PLAN.md §19)
+    # VERIFY: placeholders. Real classes and levels come from the domain team
+    # and the mine's trigger-action response plan (PLAN.md §12). Each limit
+    # sits outside its profile's normal alarm levels and their adjust range.
+    beacon: false
+    hysteresis: {co_ppm: 20, ch4_pct: 0.2, o2_pct: 0.5}
+    min_on_s: 300
+    classes:
+      working:   {co_ppm: 200, ch4_pct: 3.0, o2_pct: 17.0}   # roadways, faces, workshops
+      return:    {co_ppm: 200, ch4_pct: 3.0}                 # returns, bleeders, shafts
+      seal_goaf: {co_ppm: 500}                               # high CH4 and low O2 are normal
   map:
     width: 3500
     height: 1900

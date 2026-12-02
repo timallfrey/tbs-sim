@@ -29,6 +29,10 @@ type Site struct {
 	// its alarm_profile, or the profile named "default".
 	AlarmProfiles map[string]AlarmProfile `yaml:"alarm_profiles" json:"alarm_profiles"`
 
+	// LastResort is the PLC's last-resort limits by point class (PLAN.md
+	// §19). Optional; without it the PLC has none.
+	LastResort *LastResort `yaml:"last_resort" json:"last_resort,omitempty"`
+
 	// PID holds an engineer's tweaks to the generated P&ID screens (PLAN.md
 	// §17). Optional; bindings are never part of it.
 	PID *PIDOverrides `yaml:"pid" json:"pid,omitempty"`
@@ -213,6 +217,10 @@ type Point struct {
 	Enabled      *bool               `yaml:"enabled" json:"enabled"`             // default true
 	Priority     int                 `yaml:"priority" json:"priority"`           // default 1 (base order); N ≥ 2 = every N slots instead
 	AlarmProfile string              `yaml:"alarm_profile" json:"alarm_profile"` // default: the "default" profile, if any
+	// Class is the point's kind (e.g. working, return, seal_goaf): it sets
+	// its last-resort limits (site.last_resort.classes).
+	Class      string      `yaml:"class" json:"class,omitempty"`
+	LastResort *LROverride `yaml:"last_resort" json:"last_resort,omitempty"`
 
 	Number int `yaml:"-" json:"-"` // 1-based point number in the tag contract
 }

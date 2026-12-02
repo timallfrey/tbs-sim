@@ -11,7 +11,7 @@ import (
 // Change is one difference between two configs, in words a reviewer can
 // check (PLAN.md §15.2 step 4).
 type Change struct {
-	Section string `json:"section"` // Site, Topology, Points, Analysers, Timing and faults, Alarms, Map, P&ID
+	Section string `json:"section"` // Site, Topology, Points, Analysers, Timing and faults, Alarms, Last resort, Map, P&ID
 	Item    string `json:"item"`
 	From    string `json:"from,omitempty"`
 	To      string `json:"to,omitempty"`
@@ -81,6 +81,8 @@ func Diff(a, b *Config) []Change {
 		add("Points", id+" enabled", x.IsEnabled(), y.IsEnabled())
 		add("Points", id+" priority", x.Priority, y.Priority)
 		add("Alarms", id+" alarm profile", profileName(x), profileName(y))
+		add("Last resort", id+" class", x.Class, y.Class)
+		add("Last resort", id+" limits", lrSummary(a.PointLastResort(x)), lrSummary(b.PointLastResort(y)))
 		add("Map", id+" position", x.Map, y.Map)
 		add("Map", id+" tube route", x.Route, y.Route)
 	}
@@ -95,6 +97,28 @@ func Diff(a, b *Config) []Change {
 			add("Alarms", "Profile "+name, "removed", "")
 		default:
 			add("Alarms", "Profile "+name, x, y)
+		}
+	}
+	la, lb := a.Site.LastResort, b.Site.LastResort
+	if la == nil {
+		la = &LastResort{}
+	}
+	if lb == nil {
+		lb = &LastResort{}
+	}
+	add("Topology", "Last-resort beacon", la.Beacon, lb.Beacon)
+	add("Last resort", "Hysteresis", la.Hysteresis, lb.Hysteresis)
+	add("Last resort", "Minimum on-time (s)", la.MinOnS, lb.MinOnS)
+	for _, name := range unionIDs(slices.Collect(maps.Keys(la.Classes)), slices.Collect(maps.Keys(lb.Classes))) {
+		x, okx := la.Classes[name]
+		y, oky := lb.Classes[name]
+		switch {
+		case !okx:
+			add("Last resort", "Class "+name, "", "added: "+lrLimits(y))
+		case !oky:
+			add("Last resort", "Class "+name, "removed: "+lrLimits(x), "")
+		default:
+			add("Last resort", "Class "+name, lrLimits(x), lrLimits(y))
 		}
 	}
 	add("Map", "Mine plan", a.Site.Map, b.Site.Map)
@@ -194,4 +218,29 @@ func profileName(p *Point) string {
 		return "default"
 	}
 	return p.AlarmProfile
+}
+
+// lrSummary is a point's effective last-resort limits in words.
+func lrSummary(r PointLR) string {
+	if !r.Enabled {
+		return "none"
+	}
+	return lrLimits(r.Limits)
+}
+
+func lrLimits(l LRLimits) string {
+	var s []string
+	if l.COPpm != nil {
+		s = append(s, fmt.Sprintf("CO ≥ %g ppm", *l.COPpm))
+	}
+	if l.CH4Pct != nil {
+		s = append(s, fmt.Sprintf("CH4 ≥ %g %%", *l.CH4Pct))
+	}
+	if l.O2Pct != nil {
+		s = append(s, fmt.Sprintf("O2 ≤ %g %%", *l.O2Pct))
+	}
+	if len(s) == 0 {
+		return "none"
+	}
+	return strings.Join(s, ", ")
 }

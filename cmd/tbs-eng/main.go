@@ -247,13 +247,16 @@ func simtest(args []string) error {
 func specFromConfig(args []string) error {
 	fs := flag.NewFlagSet("spec-from-config", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "engineering config (YAML)")
-	rev := fs.Int("design", 1, "TBS-STD design revision")
+	rev := fs.Int("design", 0, "TBS-STD design revision (default: the latest)")
 	fs.Parse(args)
 	c, err := config.Load(*cfgPath)
 	if err != nil {
 		return err
 	}
-	d, err := design.Get(design.Ref{Name: "TBS-STD", Revision: *rev})
+	d, err := design.Latest("TBS-STD")
+	if *rev > 0 {
+		d, err = design.Get(design.Ref{Name: "TBS-STD", Revision: *rev})
+	}
 	if err != nil {
 		return err
 	}

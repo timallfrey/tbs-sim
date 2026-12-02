@@ -123,6 +123,14 @@ func IOList(c *config.Config, d *design.Design) []IORow {
 		in := instByNum[num]
 		rows = append(rows, IORow{"SITE-AI", num - contract.MaxBanks*contract.AnalogsPerBank, "AI", fmt.Sprintf("TBS_Analog[%d].Value", num-1), in.ID, in.Label, IOInUse})
 	}
+	// Site outputs: the last-resort beacon/siren (an option).
+	b := IORow{"SITE-DO", 1, "DO", fmt.Sprintf("TBS_Device[%d].Cmd", contract.DeviceLRBeaconNumber-1), "", "last-resort beacon/siren (not fitted: spare)", IOSpare}
+	if dv, ok := devByNum[contract.DeviceLRBeaconNumber]; ok {
+		b.Device, b.Desc, b.Status = dv.ID, dv.Label, IOInUse
+	}
+	rows = append(rows, b)
+	// The site PLC reads TBS_SiteIF (produced tag, not IO).
+	rows = append(rows, IORow{"SITE-IF", 1, "COMMS", "TBS_SiteIF", "", "site PLC data set: server alarming lost, last-resort states", IOInUse})
 	return rows
 }
 

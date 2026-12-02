@@ -37,6 +37,9 @@ type Design struct {
 	Timing             config.Timing                                   `yaml:"timing" json:"timing"`
 	Faults             config.BankFaults                               `yaml:"faults" json:"faults"`
 	Envelope           Envelope                                        `yaml:"envelope" json:"envelope"`
+	// LastResort is the starting last-resort limits by point class (from
+	// revision 2; nil before).
+	LastResort *config.LastResort `yaml:"last_resort" json:"last_resort,omitempty"`
 }
 
 // Envelope bounds site values ([min, max], inclusive).
@@ -92,6 +95,24 @@ func compare(a, b string) int {
 		return 1
 	}
 	return 0
+}
+
+// Latest returns the newest revision of a design.
+func Latest(name string) (*Design, error) {
+	all, err := All()
+	if err != nil {
+		return nil, err
+	}
+	var d *Design
+	for _, x := range all {
+		if x.Name == name {
+			d = x
+		}
+	}
+	if d == nil {
+		return nil, fmt.Errorf("no design %s", name)
+	}
+	return d, nil
 }
 
 // Get returns a design revision.

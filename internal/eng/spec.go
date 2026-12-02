@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/contract"
 	"github.com/timallfrey/tbs-sim/internal/design"
 )
 
@@ -32,8 +34,12 @@ type Spec struct {
 	// consecutive through the banks in order (the IO layout rule).
 	Points        []SpecPoint                    `yaml:"points" json:"points"`
 	AlarmProfiles map[string]config.AlarmProfile `yaml:"alarm_profiles,omitempty" json:"alarm_profiles,omitempty"`
-	Map           *config.SiteMap                `yaml:"map,omitempty" json:"map,omitempty"`
-	PID           *config.PIDOverrides           `yaml:"pid,omitempty" json:"pid,omitempty"`
+	// LastResort replaces the design's last-resort hysteresis, minimum
+	// on-time and classes (omit to use them). LRBeacon fits the beacon/siren.
+	LastResort *config.LastResort   `yaml:"last_resort,omitempty" json:"last_resort,omitempty"`
+	LRBeacon   bool                 `yaml:"lr_beacon,omitempty" json:"lr_beacon,omitempty"`
+	Map        *config.SiteMap      `yaml:"map,omitempty" json:"map,omitempty"`
+	PID        *config.PIDOverrides `yaml:"pid,omitempty" json:"pid,omitempty"`
 }
 
 // SpecSite is the installation.
@@ -82,6 +88,8 @@ type SpecPoint struct {
 	Enabled      *bool                      `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	Priority     int                        `yaml:"priority,omitempty" json:"priority,omitempty"`
 	AlarmProfile string                     `yaml:"alarm_profile,omitempty" json:"alarm_profile,omitempty"`
+	Class        string                     `yaml:"class,omitempty" json:"class,omitempty"` // last-resort point class
+	LastResort   *config.LROverride         `yaml:"last_resort,omitempty" json:"last_resort,omitempty"`
 }
 
 // ParseSpec decodes a spec strictly.
@@ -120,6 +128,13 @@ func (s *Spec) Validate(d *design.Design) []Problem {
 	bad := func(path, f string, a ...any) { out = append(out, Problem{path, fmt.Sprintf(f, a...)}) }
 	if s.Version < 1 {
 		bad("version", "must be at least 1")
+	}
+	if d.ProgramVersion != contract.ProgramVersion {
+		bad("design", "%s is for PLC program v%d; this tool builds packages for program v%d: move the spec to the latest revision", d.Ref(), d.ProgramVersion, contract.ProgramVersion)
+	}
+	lr := s.lastResort(d)
+	if lr == nil && (s.LRBeacon || slices.ContainsFunc(s.Points, func(p SpecPoint) bool { return p.Class != "" })) {
+		bad("last_resort", "%s has no last-resort limits", d.Ref())
 	}
 	if s.Site.Name == "" {
 		bad("site.name", "is required")
@@ -193,6 +208,11 @@ func (s *Spec) Validate(d *design.Design) []Problem {
 		if pt.Name == "" {
 			bad(p+".name", "point %d needs a name", pt.Number)
 		}
+		if lr != nil {
+			if _, ok := lr.Classes[pt.Class]; !ok {
+				bad(p+".class", "point %d needs a class (one of %v)", pt.Number, slices.Sorted(maps.Keys(lr.Classes)))
+			}
+		}
 		env := d.Envelope
 		if !design.Within(pt.Tube.LengthM, env.TubeLengthM) {
 			bad(p+".tube.length_m", "%g m outside the design envelope %v", pt.Tube.LengthM, env.TubeLengthM)
@@ -210,6 +230,23 @@ func (s *Spec) Validate(d *design.Design) []Problem {
 		}
 	}
 	return out
+}
+
+// lastResort is the spec's last-resort section: its own, or the design's.
+// nil when neither has one.
+func (s *Spec) lastResort(d *design.Design) *config.LastResort {
+	var lr config.LastResort
+	switch {
+	case s.LastResort != nil:
+		lr = *s.LastResort
+	case d.LastResort != nil:
+		lr = *d.LastResort
+		lr.Classes = maps.Clone(d.LastResort.Classes)
+	default:
+		return nil
+	}
+	lr.Beacon = s.LRBeacon
+	return &lr
 }
 
 func pointID(p SpecPoint) string {

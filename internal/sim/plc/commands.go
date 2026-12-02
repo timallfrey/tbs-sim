@@ -98,6 +98,8 @@ func (p *PLC) exec(c contract.Cmd) (contract.CmdResult, int32) {
 		}
 		p.endRoute(b)
 		return ok, reasonNone
+	case contract.CmdClearLastResort:
+		return p.cmdClearLastResort(c)
 	case contract.CmdSetInhibit:
 		return p.cmdSetInhibit(c)
 	case contract.CmdSetAnalyserInhibit:
@@ -184,7 +186,7 @@ func (p *PLC) deviceForCmd(c contract.Cmd) (*contract.Device, *bankRT, contract.
 		return nil, nil, rejTarget
 	}
 	d := &p.tags.Device[c.Device-1]
-	if d.Kind == int32(contract.DeviceNone) {
+	if d.Kind == int32(contract.DeviceNone) || d.Bank < 1 { // site devices aren't operated by hand
 		return nil, nil, rejTarget
 	}
 	return d, p.bank[d.Bank-1], ok

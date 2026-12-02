@@ -43,9 +43,12 @@ var defaultTube = contract.PointParams{
 
 // defaultParams keeps a block's topology and replaces everything else with
 // safe defaults: every fitted point enabled in point-number order, default
-// timings and bands. ConfigVersion 0 means "no app config".
+// timings and bands. ConfigVersion 0 means "no app config". Last-resort
+// limits are off: the PLC has no limits of its own to fall back on
+// (PLAN.md §12).
 func defaultParams(topo *contract.Params) contract.Params {
 	var p contract.Params
+	p.Site.Options = topo.Site.Options
 	for i := range topo.Bank {
 		t := &topo.Bank[i]
 		if !t.Fitted {

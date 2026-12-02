@@ -172,10 +172,10 @@ func TestChecksumGolden(t *testing.T) {
 }
 
 // Cross-checked against Python zlib.crc32 over the same word encoding
-// (program version 2: topology members included).
+// (program version 3: topology, site and last-resort members included).
 const (
-	goldenZero   uint32 = 0x96f36275
-	goldenSample uint32 = 0x1751083b
+	goldenZero   uint32 = 0xb7e82561
+	goldenSample uint32 = 0x2786ca9
 )
 
 func TestChecksumIgnoresVersionTracksContent(t *testing.T) {

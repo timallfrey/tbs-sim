@@ -42,6 +42,7 @@ const (
 	DevAnalyserBypass = "analyser_bypass"
 	DevCondensate     = "condensate_pump"
 	DevCooler         = "cooler"
+	DevLRBeacon       = "lr_beacon" // site device: last-resort beacon/siren
 )
 
 // Cal gas names (also the CalGases keys).
@@ -203,16 +204,23 @@ func (c *Config) PlantDevices() []PlantDevice {
 			out = append(out, d)
 		}
 	}
+	if c.HasLRBeacon() {
+		out = append(out, PlantDevice{Number: contract.DeviceLRBeaconNumber, ID: "LR-BEACON", Kind: DevLRBeacon, Label: "Last-resort beacon/siren"})
+	}
 	slices.SortFunc(out, func(a, b PlantDevice) int { return a.Number - b.Number })
 	return out
 }
 
 // TopologyParams returns a parameter block holding only the config's
 // topology members (PLAN.md §6.5): banks and analysers fitted, options,
-// crossovers, purge pumps, and each point's bank and purge group. Params
+// crossovers, purge pumps, each point's bank and purge group, and the site
+// options (the last-resort beacon). Params
 // fills in the rest.
 func (c *Config) TopologyParams() *contract.Params {
 	var p contract.Params
+	if c.HasLRBeacon() {
+		p.Site.Options |= contract.SiteOptionLRBeacon
+	}
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
 		groups := c.PurgeGroups(b)

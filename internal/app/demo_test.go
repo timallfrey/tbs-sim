@@ -40,7 +40,7 @@ func TestDemoStory(t *testing.T) {
 	t.Cleanup(cancel)
 	pub, key, _ := ed25519.GenerateKey(rand.Reader)
 	trust := cfgpkg.Trust{cfgpkg.KeyID(pub): pub}
-	d, err := design.Get(design.Ref{Name: "TBS-STD", Revision: 1})
+	d, err := design.Latest("TBS-STD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestDemoStory(t *testing.T) {
 	b := &bench{t: t, store: store, app: a}
 	b.waitFor("in sync on the 2×20 package", 5*time.Second, func() bool {
 		st := a.State()
-		return st.Config.InSync && st.PLC.AppHeartbeatOK && st.Config.Package != nil && st.Config.Package.Design == "TBS-STD rev 1"
+		return st.Config.InSync && st.PLC.AppHeartbeatOK && st.Config.Package != nil && st.Config.Package.Design == "TBS-STD rev 2"
 	})
 	b.waitFor("P31 read on bank B", 15*time.Second, func() bool { return strings.HasPrefix(analyserOf(store, "P31"), "B-") })
 

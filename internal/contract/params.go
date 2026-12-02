@@ -44,8 +44,8 @@ func (t *Topology) BankPoints(b int32) []int32 {
 }
 
 // SameTopology reports whether two blocks describe the same plant: the
-// same fitted banks, analysers, options, crossovers, purge pumps, and point
-// assignments. Changing the topology of a running PLC has its own rule
+// same fitted banks, analysers, options, crossovers, purge pumps, point
+// assignments and site options. Changing the topology of a running PLC has its own rule
 // (PLAN.md §12): every bank in Auto, then a full restart.
 func (p *Params) SameTopology(q *Params) bool {
 	for i := range p.Bank {
@@ -61,7 +61,7 @@ func (p *Params) SameTopology(q *Params) bool {
 			return false
 		}
 	}
-	return true
+	return p.Site.Options == q.Site.Options
 }
 
 // HasOption reports whether bank number b has an optional item fitted.
@@ -96,6 +96,20 @@ var (
 	LimitVacuumKPa         = Limit{0, 101}
 	LimitFaultDelayS       = Limit{0, 3600}
 	LimitPriority          = Limit{1, MaxPoints}
+	// Last-resort limits (PLAN.md §19): bounds a limit can be set to at all.
+	LimitLRCOPpm   = Limit{1, 10000}
+	LimitLRCH4Pct  = Limit{0.1, 100}
+	LimitLRO2Pct   = Limit{1, 20.9}
+	LimitLRHystCO  = Limit{0, 1000}
+	LimitLRHystCH4 = Limit{0, 10}
+	LimitLRHystO2  = Limit{0, 5}
+	LimitLRMinOnS  = Limit{0, 3600}
+)
+
+// AllLRGases is every LRGas bit; AllSiteOptions every SiteOption bit.
+const (
+	AllLRGases     = LRCO | LRCH4 | LRO2
+	AllSiteOptions = SiteOptionLRBeacon
 )
 
 // AllOptions is every BankOption bit.
@@ -215,8 +229,43 @@ func (p *Params) Validate() []ParamError {
 			bad(f+"PurgeVacMinKPa", "greater than PurgeVacMaxKPa")
 		}
 		check(f+"TubeFaultDelayS", float64(pt.TubeFaultDelayS), LimitFaultDelayS)
+		if pt.LREnabled {
+			if pt.LRApply == 0 || pt.LRApply&^AllLRGases != 0 {
+				bad(f+"LRApply", "%#x: last-resort limits enabled with no (or unknown) gases", pt.LRApply)
+			}
+			if pt.LRApply&LRCO != 0 {
+				check(f+"LRCOHiHiPpm", float64(pt.LRCOHiHiPpm), LimitLRCOPpm)
+			}
+			if pt.LRApply&LRCH4 != 0 {
+				check(f+"LRCH4HiHiPct", float64(pt.LRCH4HiHiPct), LimitLRCH4Pct)
+			}
+			if pt.LRApply&LRO2 != 0 {
+				check(f+"LRO2LoLoPct", float64(pt.LRO2LoLoPct), LimitLRO2Pct)
+			}
+		}
 	}
+
+	st := &p.Site
+	if st.Options&^AllSiteOptions != 0 {
+		bad("Site.Options", "unknown option bits %#x", st.Options&^AllSiteOptions)
+	}
+	check("Site.LRHystCOPpm", float64(st.LRHystCOPpm), LimitLRHystCO)
+	check("Site.LRHystCH4Pct", float64(st.LRHystCH4Pct), LimitLRHystCH4)
+	check("Site.LRHystO2Pct", float64(st.LRHystO2Pct), LimitLRHystO2)
+	check("Site.LRMinOnS", float64(st.LRMinOnS), LimitLRMinOnS)
 	return errs
+}
+
+// LRApplies returns the last-resort limits that apply to point n (1-based).
+func (p *Params) LRApplies(n int32) int32 {
+	if n < 1 || n > MaxPoints {
+		return 0
+	}
+	pt := &p.Point[n-1]
+	if !pt.Fitted || !pt.LREnabled {
+		return 0
+	}
+	return pt.LRApply & AllLRGases
 }
 
 // ValidTopology reports whether the block's topology alone is usable: the
@@ -230,6 +279,7 @@ func (p *Params) ValidTopology() bool {
 			q.Bank[i] = withTopology(defaultBankValues, &q.Bank[i])
 		}
 	}
+	q.Site = SiteParams{Options: p.Site.Options}
 	var order [MaxBanks + 1]int32
 	for i := range q.Point {
 		if pt := q.Point[i]; pt.Fitted {

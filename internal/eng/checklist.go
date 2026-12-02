@@ -74,7 +74,19 @@ func Checklist(s *Spec, c *config.Config, d *design.Design, paramsChecksum strin
 		box("Room trip and pump inhibit: one state on the HMI, no tube faults; restart sequence on reset.")
 	}
 	p("")
-	p("## 4. HMI")
+	p("## 4. Last-resort limits (PLC)")
+	if lr := c.Site.LastResort; lr != nil {
+		box("Every point's class reviewed against the mine's trigger-action response plan (VERIFY placeholders replaced).")
+		box("Trip test: a test gas beyond a point's limit latches it in the PLC (HMI shows a last-resort alarm; site PLC sees it); clears only past the hysteresis after %d s, or by the HMI clear command.", lr.MinOnS)
+		if lr.Beacon {
+			box("Beacon/siren LR-BEACON sounds on a trip and stops when every limit clears.")
+		}
+	} else {
+		box("No last-resort limits configured: confirm with the site that this is intended.")
+	}
+	box("Stop the server: the site PLC sees ServerAlarmingLost once the PLC's app-heartbeat timeout runs out; restart it and the flag clears.")
+	p("")
+	p("## 5. HMI")
 	box("P&ID sheets match the plant as built (overview and one sheet per bank).")
 	box("Point names and map positions checked with the mine's survey.")
 	box("Alarm levels and profiles reviewed with the site (VERIFY placeholders replaced).")

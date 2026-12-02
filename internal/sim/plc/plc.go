@@ -28,6 +28,8 @@ type PLC struct {
 	tube [contract.MaxPoints]tubeRT
 	dev  deviceMap
 
+	lrSince [contract.MaxPoints][len(lrGases)]time.Time // when each latched limit tripped
+
 	firstScan  bool
 	poweredOff bool
 	lastCmdSeq int32
@@ -236,9 +238,11 @@ func (p *PLC) Scan(now time.Time, dt time.Duration, in *simio.Inputs, out *simio
 			p.runBank(b)
 		}
 	}
+	p.lastResortStatus()
 	p.writeOutputs(out)
 	p.analogs()
 	p.writeStatus()
+	p.siteInterface()
 }
 
 // UseWallClockWatchdog times the app heartbeat on the given clock instead

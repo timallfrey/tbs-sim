@@ -12,8 +12,13 @@ const (
 	LastBankDevice  = MaxPoints + MaxBanks*BankDeviceBlock
 )
 
-// Compile-time check: the bank blocks fit in TBS_Device.
-const _ uint = MaxDevices - LastBankDevice
+// Site devices follow the bank blocks, each at a fixed number.
+const (
+	DeviceLRBeaconNumber = LastBankDevice + 1 // last-resort beacon/siren (SiteOptionLRBeacon)
+)
+
+// Compile-time check: the bank blocks and site devices fit in TBS_Device.
+const _ uint = MaxDevices - DeviceLRBeaconNumber
 
 // BankDevice is a device's position in its bank slot's block.
 type BankDevice int32

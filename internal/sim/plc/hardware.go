@@ -101,6 +101,9 @@ func HardwareFromParams(prm *contract.Params) *Hardware {
 			hw.Devices[contract.PointValveDevice(int32(n+1))-1] = DeviceHW{Kind: contract.DevicePointValve, Bank: pp.Bank, Point: int32(n + 1)}
 		}
 	}
+	if prm.Site.Options&contract.SiteOptionLRBeacon != 0 {
+		hw.Devices[contract.DeviceLRBeaconNumber-1] = DeviceHW{Kind: contract.DeviceLRBeacon}
+	}
 	if prm.ValidTopology() {
 		// Site-wide instruments are always there once the PLC is configured.
 		hw.Analogs[contract.AnalogAnalyserRoomTemp-1] = AnalogHW{Kind: contract.AnalogTemperature, Role: "analyser_room", Limits: defaultLimits["analyser_room"]}

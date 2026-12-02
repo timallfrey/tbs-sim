@@ -15,7 +15,7 @@ import (
 
 func std(t *testing.T) *design.Design {
 	t.Helper()
-	d, err := design.Get(design.Ref{Name: "TBS-STD", Revision: 1})
+	d, err := design.Latest("TBS-STD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestBuildAndExport(t *testing.T) {
 	if _, err := cfgpkg.Validate(p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Manifest.Design.String() != "TBS-STD rev 1" || p.File(cfgpkg.SpecFile) == nil || p.File(cfgpkg.IOListFile) == nil || p.File(cfgpkg.ChecklistFile) == nil {
+	if p.Manifest.Design.String() != "TBS-STD rev 2" || p.File(cfgpkg.SpecFile) == nil || p.File(cfgpkg.IOListFile) == nil || p.File(cfgpkg.ChecklistFile) == nil {
 		t.Errorf("manifest %+v, files %v", p.Manifest, len(p.Files))
 	}
 	if !strings.Contains(o.Checklist, "Point 10 P10") || !strings.Contains(o.Checklist, "Cal inlet air_analyser_room") || strings.Contains(o.Checklist, "air_pump_room") {

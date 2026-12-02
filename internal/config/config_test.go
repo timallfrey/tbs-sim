@@ -305,6 +305,51 @@ func TestValidation(t *testing.T) {
 			"site.alarm_profiles.default.levels.o2_pct.warning", "site.alarm_profiles.default.coward",
 			"site.alarm_profiles.default.trajectory.horizon_h", "site.points[0].alarm_profile"}},
 	}
+	// Last-resort limits (PLAN.md §19): classes, overrides, and outside the
+	// normal alarm levels including their adjust range.
+	lr := func(c *Config) {
+		c.Site.AlarmProfiles = map[string]AlarmProfile{"default": {Levels: map[string]MetricLevels{
+			"co_ppm": {Alarm: &Limit{Above: ptr(50.0)}, Adjust: &[2]float64{10, 100}},
+			"o2_pct": {Alarm: &Limit{Below: ptr(19.0)}},
+		}}}
+		c.Site.LastResort = &LastResort{Hysteresis: LRHysteresis{20, 0.2, 0.5}, MinOnS: 300, Classes: map[string]LRLimits{
+			"working": {COPpm: ptr(200.0), O2Pct: ptr(17.0)}, "seal_goaf": {COPpm: ptr(500.0)},
+		}}
+		for i := range c.Site.Points {
+			c.Site.Points[i].Class = "working"
+		}
+	}
+	tests = append(tests, []struct {
+		name   string
+		mutate func(*Config)
+		want   []string
+	}{
+		{"last resort ok", lr, nil},
+		{"last resort class missing or unknown", func(c *Config) {
+			lr(c)
+			c.Site.Points[0].Class = ""
+			c.Site.Points[1].Class = "office"
+		}, []string{"site.points[0].class", "site.points[1].class"}},
+		{"last resort inside the normal levels", func(c *Config) {
+			lr(c)
+			c.Site.LastResort.Classes["working"] = LRLimits{COPpm: ptr(80.0), O2Pct: ptr(19.5)} // CO adjustable to 100; O2 alarm at 19
+		}, []string{"site.points[0].last_resort", "site.points[0].last_resort", "site.points[1].last_resort",
+			"site.points[1].last_resort", "site.points[2].last_resort", "site.points[2].last_resort"}},
+		{"last resort override", func(c *Config) {
+			lr(c)
+			c.Site.Points[0].LastResort = &LROverride{CH4Pct: ptr(3.0)}    // class has no CH4 limit
+			c.Site.Points[1].LastResort = &LROverride{COPpm: ptr(90000.0)} // beyond the write guard
+			c.Site.Points[2].LastResort = &LROverride{Enabled: ptr(false), COPpm: ptr(20.0)}
+		}, []string{"site.points[0].last_resort.ch4_pct", "site.points[1].last_resort.co_ppm"}},
+		{"last resort settings", func(c *Config) {
+			lr(c)
+			c.Site.LastResort.Hysteresis.COPpm = -1
+			c.Site.LastResort.MinOnS = 99999
+			c.Site.LastResort.Classes["empty"] = LRLimits{O2Pct: ptr(25.0)}
+		}, []string{"site.last_resort.hysteresis.co_ppm", "site.last_resort.min_on_s", "site.last_resort.classes.empty.o2_pct"}},
+		{"point last resort without the section", func(c *Config) { c.Site.Points[0].LastResort = &LROverride{} },
+			[]string{"site.points[0].last_resort"}},
+	}...)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			c := parseBase(t)
@@ -365,7 +410,7 @@ func TestPlantDevices(t *testing.T) {
 		{"1x10", 10 + 1 + 1 + 11, 2 + 1 + 2}, // no pump-room air
 		{"1x40", 40 + 1 + 4 + 12, 2 + 4 + 2},
 		{"2x20", 2 * (20 + 1 + 2 + 12), 2*(2+2) + 2},
-		{"4x10", 4*(10+1+1+12) + 1, 4*(2+1) + 2}, // bank A has the GC
+		{"4x10", 4*(10+1+1+12) + 1 + 1, 4*(2+1) + 2}, // bank A has the GC; the beacon
 	} {
 		cfg, err := Load(filepath.Join("..", "..", "configs", tc.name+".yaml"))
 		if err != nil {
@@ -502,5 +547,42 @@ func TestDiff(t *testing.T) {
 		if c.Section == "" || c.Item == "" || c.From == c.To {
 			t.Errorf("bad change %+v", c)
 		}
+	}
+}
+
+// A point's class limits, its overrides, and what reaches the PLC.
+func TestLastResortParams(t *testing.T) {
+	c, err := Load(filepath.Join("..", "..", "configs", "4x10.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.Params()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Site.Options != contract.SiteOptionLRBeacon || p.Site.LRMinOnS != 300 || p.Site.LRHystCOPpm != 20 {
+		t.Errorf("site params %+v", p.Site)
+	}
+	for _, tc := range []struct {
+		id    string
+		apply int32
+		co    float32
+	}{
+		{"P01", contract.AllLRGases, 200},            // Main Intake: working
+		{"P02", contract.LRCO | contract.LRCH4, 200}, // Main Return
+		{"P09", contract.LRCO, 500},                  // 102 Goaf Seal
+	} {
+		pt := c.Point(tc.id)
+		pp := p.Point[pt.Number-1]
+		if !pp.LREnabled || pp.LRApply != tc.apply || pp.LRCOHiHiPpm != tc.co {
+			t.Errorf("%s: %+v", tc.id, pp)
+		}
+	}
+	off := false
+	c.Point("P01").LastResort = &LROverride{Enabled: &off}
+	c.Point("P02").LastResort = &LROverride{COPpm: ptr(300.0)}
+	p, _ = c.Params()
+	if p.Point[0].LREnabled || p.Point[1].LRCOHiHiPpm != 300 || p.Point[1].LRCH4HiHiPct != 3 {
+		t.Errorf("overrides: %+v / %+v", p.Point[0], p.Point[1])
 	}
 }

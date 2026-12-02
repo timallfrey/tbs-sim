@@ -14,7 +14,7 @@
 
 # The standard PLC program version this contract describes. The PLC reports
 # it in TBS_System.ProgramVersion; config packages name the one they need.
-program_version: 2
+program_version: 3
 
 constants:
   - {name: MaxBanks, value: 4, doc: "bank slots"}
@@ -47,7 +47,8 @@ udts:
       - {name: UPSLowBattery, type: BOOL}
       - {name: UPSBypass, type: BOOL}
       - {name: UPSRuntimeMin, type: REAL}
-      - {name: LocalAlarm, type: DINT, doc: "last-resort PLC alarms (decision pending, PLAN.md §12)"}
+      - {name: LRAnyActive, type: BOOL, doc: "a last-resort limit is latched on some point (PLAN.md §19)"}
+      - {name: ServerAlarmingLost, type: BOOL, doc: "the app heartbeat has stopped: full alarm processing is down, only last-resort limits are active"}
 
   - name: Bank
     doc: "Bank is one element of TBS_Bank: per-bank sequencer status, PLC → app."
@@ -117,6 +118,23 @@ udts:
       - {name: TubeFaultCode, type: DINT, doc: "TubeFaultCode"}
       - {name: LastSampledUs, type: LINT, doc: "PLC time of the last valid reading"}
       - {name: Selected, type: BOOL, doc: "currently switched to its bank's analysers"}
+      - {name: LRActive, type: DINT, doc: "LRGas bits: last-resort limits latched on this point"}
+      - {name: LRTripCount, type: DINT, doc: "last-resort trips since the PLC started (each gas tripping counts once)"}
+      - {name: LRTripUs, type: LINT, doc: "PLC time of the latest trip; 0 = none"}
+      - {name: LRTripBits, type: DINT, doc: "LRGas bits that tripped at LRTripUs"}
+      - {name: LRTripValue, type: Gases, doc: "the reading that tripped (highest CO/CH4, lowest O2 of the bank's analysers)"}
+      - {name: LRClearUs, type: LINT, doc: "PLC time every limit on this point last cleared; 0 = never"}
+
+  - name: SiteIF
+    doc: |-
+      SiteIF is TBS_SiteIF: the data set the TBS PLC publishes to the site PLC
+      (PLAN.md §19 layer 1). It comes from the PLC alone, so it keeps working
+      when the server is down.
+    members:
+      - {name: Heartbeat, type: DINT, doc: "System.Heartbeat"}
+      - {name: ServerAlarmingLost, type: BOOL, doc: "System.ServerAlarmingLost"}
+      - {name: LRAnyActive, type: BOOL, doc: "System.LRAnyActive"}
+      - {name: LRActive, type: DINT, dim: MaxPoints, doc: "Point[n].LRActive, by point number"}
 
   - name: Device
     doc: "Device is one element of TBS_Device: a valve or pump, numbered by the IO layout rule (§6.6)."
@@ -177,6 +195,16 @@ udts:
       - {name: ConfigVersion, type: DINT, words: false, doc: "master config version; not covered by Checksum"}
       - {name: Bank, type: BankParams, dim: MaxBanks}
       - {name: Point, type: PointParams, dim: MaxPoints}
+      - {name: Site, type: SiteParams}
+
+  - name: SiteParams
+    doc: "SiteParams are site-wide options and the last-resort limits' shared settings."
+    members:
+      - {name: Options, type: DINT, doc: "topology: SiteOption bits"}
+      - {name: LRHystCOPpm, type: REAL, doc: "last-resort CO clears below its limit minus this"}
+      - {name: LRHystCH4Pct, type: REAL, doc: "last-resort CH4 clears below its limit minus this"}
+      - {name: LRHystO2Pct, type: REAL, doc: "last-resort O2 clears above its limit plus this"}
+      - {name: LRMinOnS, type: DINT, doc: "a last-resort limit stays latched at least this long"}
 
   - name: BankParams
     doc: "BankParams are a bank slot's topology, sequencing and fault parameters."
@@ -209,12 +237,18 @@ udts:
       - {name: Fitted, type: BOOL, doc: "topology: a tube is connected to this point number"}
       - {name: Bank, type: DINT, doc: "topology: bank number; each bank's points are one consecutive block"}
       - {name: PurgeGroup, type: DINT, doc: "topology: purge pump 1..PurgePumps of its bank"}
+      - {name: LREnabled, type: BOOL, doc: "last-resort limits evaluated for this point"}
+      - {name: LRApply, type: DINT, doc: "LRGas bits: which last-resort limits apply (from the point's class)"}
+      - {name: LRCOHiHiPpm, type: REAL, doc: "trips at or above"}
+      - {name: LRCH4HiHiPct, type: REAL, doc: "trips at or above"}
+      - {name: LRO2LoLoPct, type: REAL, doc: "trips at or below"}
 
 tags:
   - {name: TBS_System, const: TagSystem, field: System, type: System, dir: in, doc: "PLC → app"}
   - {name: TBS_Bank, const: TagBank, field: Bank, type: Bank, dim: MaxBanks, dir: in}
   - {name: TBS_Analyser, const: TagAnalyser, field: Analyser, type: Analyser, dim: MaxAnalysers, dir: in}
   - {name: TBS_Point, const: TagPoint, field: Point, type: Point, dim: MaxPoints, dir: in}
+  - {name: TBS_SiteIF, const: TagSiteIF, field: SiteIF, type: SiteIF, dir: in, doc: "PLC → site PLC (the app reads it too)"}
   - {name: TBS_Device, const: TagDevice, field: Device, type: Device, dim: MaxDevices, dir: in}
   - {name: TBS_Analog, const: TagAnalog, field: Analog, type: Analog, dim: MaxAnalogs, dir: in}
   - {name: TBS_Cmd, const: TagCmd, field: Cmd, type: Cmd, dir: out, doc: "app → PLC"}
@@ -283,6 +317,7 @@ enums:
       - {const: DeviceAnalyserBypass, value: 12, name: AnalyserBypass, doc: "sends the sample around the analysers"}
       - {const: DeviceCondensatePump, value: 13, name: CondensatePump}
       - {const: DeviceCooler, value: 14, name: Cooler}
+      - {const: DeviceLRBeacon, value: 15, name: LRBeacon, doc: "last-resort beacon/siren (site device, Bank 0)"}
 
   - name: CalGas
     doc: "CalGas is the StartCalRoute argument and a cal valve's Device.Gas."
@@ -342,6 +377,7 @@ enums:
       - {const: CmdSetAnalyserInhibit, value: 13, name: SetAnalyserInhibit, doc: "Device = analyser number, Arg 1/0"}
       - {const: CmdRouteBagIn, value: 14, name: RouteBagIn, doc: "Bank"}
       - {const: CmdEndRoute, value: 15, name: EndRoute, doc: "Bank: end any route (EndCalRoute does the same)"}
+      - {const: CmdClearLastResort, value: 16, name: ClearLastResort, doc: "Point: clear its latched last-resort limits; 0 = every point"}
 
   - name: CmdResult
     doc: "CmdResult is CmdAck.Result."
@@ -423,3 +459,15 @@ bits:
       - {const: OptionSpanCH4, bit: 7}
       - {const: OptionAirAnalyserRm, bit: 8}
       - {const: OptionAirPumpRm, bit: 9}
+
+  - name: LRGas
+    doc: "LRGas bits in PointParams.LRApply, Point.LRActive and Point.LRTripBits."
+    values:
+      - {const: LRCO, bit: 0, doc: "CO high-high"}
+      - {const: LRCH4, bit: 1, doc: "CH4 high-high"}
+      - {const: LRO2, bit: 2, doc: "O2 low-low"}
+
+  - name: SiteOption
+    doc: "SiteOption bits in SiteParams.Options: optional site-wide equipment."
+    values:
+      - {const: SiteOptionLRBeacon, bit: 0, doc: "last-resort beacon/siren output"}

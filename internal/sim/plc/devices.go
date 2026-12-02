@@ -28,6 +28,7 @@ type deviceMap struct {
 	pointValve [contract.MaxPoints]int // -1 = none
 	purgeFor   [contract.MaxPoints]int // purge pump serving each point; -1 = none
 	bank       [contract.MaxBanks]bankDevs
+	beacon     int // last-resort beacon; -1 = none
 	faultT     [contract.MaxDevices]time.Duration
 	analogPend [contract.MaxAnalogs]contract.AnalogAlarm // limit state waiting out the on-delay
 	analogT    [contract.MaxAnalogs]time.Duration
@@ -35,6 +36,7 @@ type deviceMap struct {
 
 func (p *PLC) buildDevices() {
 	d := &p.dev
+	d.beacon = -1
 	for i := range d.pointValve {
 		d.pointValve[i], d.purgeFor[i] = -1, -1
 	}
@@ -47,6 +49,12 @@ func (p *PLC) buildDevices() {
 			continue
 		}
 		p.tags.Device[i] = contract.Device{Kind: int32(h.Kind), Bank: h.Bank, Point: h.Point, Gas: int32(h.Gas), Group: h.Group, HasFb: h.HasFb}
+		if h.Bank == 0 { // site devices
+			if h.Kind == contract.DeviceLRBeacon {
+				d.beacon = i
+			}
+			continue
+		}
 		bd := &d.bank[h.Bank-1]
 		switch h.Kind {
 		case contract.DevicePointValve:

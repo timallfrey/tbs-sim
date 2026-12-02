@@ -115,6 +115,29 @@ ALARM_PROFILES = """\
 """
 
 
+LAST_RESORT = """\
+  last_resort:                  # PLC last-resort limits by point class (PLAN.md §19)
+    # VERIFY: placeholders. Real classes and levels come from the domain team
+    # and the mine's trigger-action response plan (PLAN.md §12). Each limit
+    # sits outside its profile's normal alarm levels and their adjust range.
+    beacon: {beacon}
+    hysteresis: {{co_ppm: 20, ch4_pct: 0.2, o2_pct: 0.5}}
+    min_on_s: 300
+    classes:
+      working:   {{co_ppm: 200, ch4_pct: 3.0, o2_pct: 17.0}}   # roadways, faces, workshops
+      return:    {{co_ppm: 200, ch4_pct: 3.0}}                 # returns, bleeders, shafts
+      seal_goaf: {{co_ppm: 500}}                               # high CH4 and low O2 are normal
+"""
+
+
+def point_class(name):
+    if "Seal" in name or "Goaf" in name:
+        return "seal_goaf"
+    if any(w in name for w in ("Return", "Bleeder", "Upcast", "Fan Drift")):
+        return "return"
+    return "working"
+
+
 def tube_length(i):
     return 300 + (i * 397) % 5500
 
@@ -136,13 +159,14 @@ def point(i, bank, port):
         lines.append("      enabled: false")
     if "Seal" in name or "Goaf" in name:
         lines.append("      alarm_profile: seal")
+    lines.append(f"      class: {point_class(name)}")
     if name == "Old Workings Seal":
         # Long tube into old workings: wider vacuum band.
         lines.append("      tube_faults: {purge_vacuum_max_kpa: 90}")
     return "\n".join(lines)
 
 
-def build(layout, site, cabinets, banks, consumers, gc_pod):
+def build(layout, site, cabinets, banks, consumers, gc_pod, beacon=False):
     out = [HEADER.format(layout=layout), "version: 1", "site:", "  id: bench-mine", f'  name: "{site}"', "  cabinets:"]
     for cid, cname in cabinets:
         out += [f"    - id: {cid}", f'      name: "{cname}"']
@@ -171,6 +195,7 @@ def build(layout, site, cabinets, banks, consumers, gc_pod):
         out += [f"    - id: {cid}", f'      name: "{cname}"', "      kind: stub"]
     out.append(f"  gc_pod: {gc_pod}")
     out.append(ALARM_PROFILES.rstrip("\n"))
+    out.append(LAST_RESORT.format(beacon="true" if beacon else "false").rstrip("\n"))
     out += [
         "  map:",
         f"    width: {MAP_W}",
@@ -234,4 +259,5 @@ write("4x10.yaml", build(
     ],
     [("SITE1", "Site PLC 1")],
     "{banks: [A]}",
+    beacon=True,  # the optional last-resort beacon/siren
 ))

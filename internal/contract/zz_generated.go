@@ -10,7 +10,7 @@ import (
 
 // ProgramVersion is the standard PLC program version this contract describes.
 // The PLC reports it in System.ProgramVersion; packages name the one they need.
-const ProgramVersion = 2
+const ProgramVersion = 3
 
 // Topology maxima. Nothing else in the code base may assume a smaller system.
 const (
@@ -30,6 +30,7 @@ const (
 	TagBank         = "TBS_Bank"
 	TagAnalyser     = "TBS_Analyser"
 	TagPoint        = "TBS_Point"
+	TagSiteIF       = "TBS_SiteIF" // PLC → site PLC (the app reads it too)
 	TagDevice       = "TBS_Device"
 	TagAnalog       = "TBS_Analog"
 	TagCmd          = "TBS_Cmd" // app → PLC
@@ -46,6 +47,7 @@ type Tags struct {
 	Bank         [MaxBanks]Bank
 	Analyser     [MaxAnalysers]Analyser
 	Point        [MaxPoints]Point
+	SiteIF       SiteIF
 	Device       [MaxDevices]Device
 	Analog       [MaxAnalogs]Analog
 	Cmd          Cmd
@@ -61,6 +63,7 @@ var TagNames = map[string]string{
 	TagBank:         "Bank",
 	TagAnalyser:     "Analyser",
 	TagPoint:        "Point",
+	TagSiteIF:       "SiteIF",
 	TagDevice:       "Device",
 	TagAnalog:       "Analog",
 	TagCmd:          "Cmd",
@@ -96,7 +99,8 @@ type System struct {
 	UPSLowBattery        bool
 	UPSBypass            bool
 	UPSRuntimeMin        float32
-	LocalAlarm           int32 // last-resort PLC alarms (decision pending, PLAN.md §12)
+	LRAnyActive          bool // a last-resort limit is latched on some point (PLAN.md §19)
+	ServerAlarmingLost   bool // the app heartbeat has stopped: full alarm processing is down, only last-resort limits are active
 }
 
 // Bank is one element of TBS_Bank: per-bank sequencer status, PLC → app.
@@ -165,6 +169,22 @@ type Point struct {
 	TubeFaultCode  int32 // TubeFaultCode
 	LastSampledUs  int64 // PLC time of the last valid reading
 	Selected       bool  // currently switched to its bank's analysers
+	LRActive       int32 // LRGas bits: last-resort limits latched on this point
+	LRTripCount    int32 // last-resort trips since the PLC started (each gas tripping counts once)
+	LRTripUs       int64 // PLC time of the latest trip; 0 = none
+	LRTripBits     int32 // LRGas bits that tripped at LRTripUs
+	LRTripValue    Gases // the reading that tripped (highest CO/CH4, lowest O2 of the bank's analysers)
+	LRClearUs      int64 // PLC time every limit on this point last cleared; 0 = never
+}
+
+// SiteIF is TBS_SiteIF: the data set the TBS PLC publishes to the site PLC
+// (PLAN.md §19 layer 1). It comes from the PLC alone, so it keeps working
+// when the server is down.
+type SiteIF struct {
+	Heartbeat          int32            // System.Heartbeat
+	ServerAlarmingLost bool             // System.ServerAlarmingLost
+	LRAnyActive        bool             // System.LRAnyActive
+	LRActive           [MaxPoints]int32 // Point[n].LRActive, by point number
 }
 
 // Device is one element of TBS_Device: a valve or pump, numbered by the IO layout rule (§6.6).
@@ -221,6 +241,16 @@ type Params struct {
 	ConfigVersion int32 // master config version; not covered by Checksum
 	Bank          [MaxBanks]BankParams
 	Point         [MaxPoints]PointParams
+	Site          SiteParams
+}
+
+// SiteParams are site-wide options and the last-resort limits' shared settings.
+type SiteParams struct {
+	Options      int32   // topology: SiteOption bits
+	LRHystCOPpm  float32 // last-resort CO clears below its limit minus this
+	LRHystCH4Pct float32 // last-resort CH4 clears below its limit minus this
+	LRHystO2Pct  float32 // last-resort O2 clears above its limit plus this
+	LRMinOnS     int32   // a last-resort limit stays latched at least this long
 }
 
 // BankParams are a bank slot's topology, sequencing and fault parameters.
@@ -250,9 +280,14 @@ type PointParams struct {
 	PurgeVacMinKPa  float32
 	PurgeVacMaxKPa  float32
 	TubeFaultDelayS int32
-	Fitted          bool  // topology: a tube is connected to this point number
-	Bank            int32 // topology: bank number; each bank's points are one consecutive block
-	PurgeGroup      int32 // topology: purge pump 1..PurgePumps of its bank
+	Fitted          bool    // topology: a tube is connected to this point number
+	Bank            int32   // topology: bank number; each bank's points are one consecutive block
+	PurgeGroup      int32   // topology: purge pump 1..PurgePumps of its bank
+	LREnabled       bool    // last-resort limits evaluated for this point
+	LRApply         int32   // LRGas bits: which last-resort limits apply (from the point's class)
+	LRCOHiHiPpm     float32 // trips at or above
+	LRCH4HiHiPct    float32 // trips at or above
+	LRO2LoLoPct     float32 // trips at or below
 }
 
 // BankState is Bank.State. See PLAN.md §7.1.
@@ -397,6 +432,7 @@ const (
 	DeviceAnalyserBypass DeviceKind = 12 // sends the sample around the analysers
 	DeviceCondensatePump DeviceKind = 13
 	DeviceCooler         DeviceKind = 14
+	DeviceLRBeacon       DeviceKind = 15 // last-resort beacon/siren (site device, Bank 0)
 )
 
 func (v DeviceKind) String() string {
@@ -431,6 +467,8 @@ func (v DeviceKind) String() string {
 		return "CondensatePump"
 	case 14:
 		return "Cooler"
+	case 15:
+		return "LRBeacon"
 	}
 	return fmt.Sprintf("DeviceKind(%d)", int32(v))
 }
@@ -568,6 +606,7 @@ const (
 	CmdSetAnalyserInhibit CmdCode = 13 // Device = analyser number, Arg 1/0
 	CmdRouteBagIn         CmdCode = 14 // Bank
 	CmdEndRoute           CmdCode = 15 // Bank: end any route (EndCalRoute does the same)
+	CmdClearLastResort    CmdCode = 16 // Point: clear its latched last-resort limits; 0 = every point
 )
 
 func (v CmdCode) String() string {
@@ -604,6 +643,8 @@ func (v CmdCode) String() string {
 		return "RouteBagIn"
 	case 15:
 		return "EndRoute"
+	case 16:
+		return "ClearLastResort"
 	}
 	return fmt.Sprintf("CmdCode(%d)", int32(v))
 }
@@ -643,6 +684,8 @@ func ParseCmdCode(name string) (CmdCode, bool) {
 		return 14, true
 	case "EndRoute":
 		return 15, true
+	case "ClearLastResort":
+		return 16, true
 	}
 	return 0, false
 }
@@ -745,11 +788,24 @@ const (
 	OptionAirPumpRm     int32 = 1 << 9
 )
 
+// LRGas bits in PointParams.LRApply, Point.LRActive and Point.LRTripBits.
+const (
+	LRCO  int32 = 1 << 0 // CO high-high
+	LRCH4 int32 = 1 << 1 // CH4 high-high
+	LRO2  int32 = 1 << 2 // O2 low-low
+)
+
+// SiteOption bits in SiteParams.Options: optional site-wide equipment.
+const (
+	SiteOptionLRBeacon int32 = 1 << 0 // last-resort beacon/siren output
+)
+
 // Word counts of the checksum encoding (PLAN.md §6.5).
 const (
-	ParamsWords      = 496
+	ParamsWords      = 701
+	SiteParamsWords  = 5
 	BankParamsWords  = 14
-	PointParamsWords = 11
+	PointParamsWords = 16
 )
 
 // Words returns the canonical encoding the checksum is computed over. The PLC
@@ -766,6 +822,16 @@ func (v *Params) appendWords(w []uint32) []uint32 {
 	for i := range v.Point {
 		w = v.Point[i].appendWords(w)
 	}
+	w = v.Site.appendWords(w)
+	return w
+}
+
+func (v *SiteParams) appendWords(w []uint32) []uint32 {
+	w = append(w, uint32(v.Options))
+	w = append(w, math.Float32bits(v.LRHystCOPpm))
+	w = append(w, math.Float32bits(v.LRHystCH4Pct))
+	w = append(w, math.Float32bits(v.LRHystO2Pct))
+	w = append(w, uint32(v.LRMinOnS))
 	return w
 }
 
@@ -800,5 +866,10 @@ func (v *PointParams) appendWords(w []uint32) []uint32 {
 	w = append(w, boolWord(v.Fitted))
 	w = append(w, uint32(v.Bank))
 	w = append(w, uint32(v.PurgeGroup))
+	w = append(w, boolWord(v.LREnabled))
+	w = append(w, uint32(v.LRApply))
+	w = append(w, math.Float32bits(v.LRCOHiHiPpm))
+	w = append(w, math.Float32bits(v.LRCH4HiHiPct))
+	w = append(w, math.Float32bits(v.LRO2LoLoPct))
 	return w
 }

@@ -25,6 +25,7 @@ type rig struct {
 	stuck      [contract.MaxDevices]bool   // feedback frozen
 	beating    bool                        // app heartbeat kept alive
 	hb         int32
+	gas        [contract.MaxPoints]*contract.Gases // what the analysers read on a point (nil: CO = point number)
 }
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -132,6 +133,9 @@ func (r *rig) plant() {
 		in.Analyser[i] = simio.AnalyserIn{CommsOK: haz && !r.analyserNG[i]}
 		if in.Analyser[i].CommsOK {
 			in.Analyser[i].Values = contract.Gases{COPpm: float32(selected[a.Bank-1]), O2Pct: 20.9}
+			if n := selected[a.Bank-1]; n > 0 && r.gas[n-1] != nil {
+				in.Analyser[i].Values = *r.gas[n-1]
+			}
 		}
 	}
 }

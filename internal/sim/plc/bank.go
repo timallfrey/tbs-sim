@@ -271,6 +271,7 @@ func (p *PLC) publish(b *bankRT) {
 	if r.Valid {
 		p.tags.Point[b.current-1].LastSampledUs = r.TimeUs
 	}
+	p.lastResort(b, &b.result)
 }
 
 func (p *PLC) runManual(b *bankRT) {
