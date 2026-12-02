@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -43,11 +44,18 @@ type bench struct {
 
 // setup runs a bench (public view on) and returns the API's base URL.
 func setup(t *testing.T) (string, *app.Service) {
-	b := newBench(t, true)
+	b := newBench(t)
 	return b.base, b.app
 }
 
-func newBench(t *testing.T, publicView bool) *bench {
+// pins are the test users' PINs.
+var pins = map[string]string{"admin": "519033", "op": "519034", "tech": "519035", "sa": "519036", "eng": "519037"}
+
+func newBench(t *testing.T) *bench { return newBenchAccess(t, 15*time.Minute, true) }
+
+// newBenchAccess runs a bench with a given inactivity timeout, and whether
+// loopback counts as an approved station.
+func newBenchAccess(t *testing.T, idle time.Duration, localStation bool) *bench {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -68,8 +76,11 @@ func newBench(t *testing.T, publicView bool) *bench {
 
 	hub := live.NewHub()
 	store := historian.NewMemory()
-	for _, u := range []struct{ name, roles string }{{"admin", "admin"}, {"op", "operate"}, {"viewer", "view"}, {"eng", "engineer"}} {
-		h, _ := auth.HashPassword("password-" + u.name)
+	for _, u := range []struct{ name, roles string }{{"admin", "engineer"}, {"op", "operator"}, {"tech", "technician"}, {"sa", "site_admin"}, {"eng", "engineer"}} {
+		h, err := auth.HashPIN(pins[u.name])
+		if err != nil {
+			t.Fatal(err)
+		}
 		rs, _ := auth.ParseRoles(u.roles)
 		store.CreateUser(context.Background(), &historian.User{Username: u.name, DisplayName: strings.ToUpper(u.name[:1]) + u.name[1:], PasswordHash: h, Roles: rs})
 	}
@@ -82,7 +93,7 @@ func newBench(t *testing.T, publicView bool) *bench {
 		t.Fatal(err)
 	}
 	go a.Run(ctx)
-	api := httptest.NewServer(New(a, hub, quiet).WithPublicView(publicView).Handler())
+	api := httptest.NewServer(New(a, hub, quiet).WithAccess(idle, localStation).Handler())
 	t.Cleanup(api.Close)
 
 	for end := time.Now().Add(5 * time.Second); !a.State().PLC.CommsOK; time.Sleep(20 * time.Millisecond) {
@@ -93,13 +104,13 @@ func newBench(t *testing.T, publicView bool) *bench {
 	return &bench{base: api.URL, app: a, sim: s, store: store, key: priv}
 }
 
-// client logs in as user (password "password-<user>") and returns a client
+// client signs on as user (with its PIN from pins) and returns a client
 // carrying the session cookie.
 func client(t *testing.T, base, user string) *http.Client {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar}
-	resp, err := c.Post(base+"/api/auth/login", "application/json", strings.NewReader(`{"username":"`+user+`","password":"password-`+user+`"}`))
+	resp, err := c.Post(base+"/api/auth/login", "application/json", strings.NewReader(`{"username":"`+user+`","pin":"`+pins[user]+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,45 +307,181 @@ func TestHubCutsOffSlowSubscribers(t *testing.T) {
 }
 
 func TestAuthAndRoles(t *testing.T) {
-	b := newBench(t, false) // no public view
-	if code := get(t, b.base+"/api/state", nil); code != http.StatusUnauthorized {
-		t.Errorf("anonymous state without public view: %d", code)
+	b := newBench(t)
+	// Viewing never needs a sign-on.
+	if code := get(t, b.base+"/api/state", nil); code != http.StatusOK {
+		t.Errorf("anonymous state: %d", code)
 	}
 	var me struct {
-		User *historian.User `json:"user"`
+		User    *historian.User `json:"user"`
+		Station struct{ Approved, Local bool }
 	}
-	c := client(t, b.base, "viewer")
+	c := client(t, b.base, "op")
 	resp, _ := c.Get(b.base + "/api/auth/me")
 	json.NewDecoder(resp.Body).Decode(&me)
 	resp.Body.Close()
-	if me.User == nil || me.User.Username != "viewer" || me.User.PasswordHash != "" {
-		t.Errorf("me: %+v", me.User)
-	}
-	if resp, _ := c.Get(b.base + "/api/state"); resp.StatusCode != http.StatusOK {
-		t.Errorf("viewer state: %d", resp.StatusCode)
+	if me.User == nil || me.User.Username != "op" || me.User.PasswordHash != "" || !me.Station.Approved || !me.Station.Local {
+		t.Errorf("me: %+v", me)
 	}
 	if code := post(t, c, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, nil); code != http.StatusForbidden {
-		t.Errorf("viewer command: %d, want 403", code)
+		t.Errorf("operator sending a technician command: %d, want 403", code)
 	}
-	if code := post(t, http.DefaultClient, b.base+"/api/auth/login", `{"username":"op","password":"nope-nope"}`, nil); code != http.StatusUnauthorized {
-		t.Errorf("bad password: %d", code)
+	if code := post(t, http.DefaultClient, b.base+"/api/commands", `{"code":"SampleNow","bank":"A","point":"P03"}`, nil); code != http.StatusUnauthorized {
+		t.Errorf("viewer command: %d, want 401", code)
+	}
+	if code := post(t, http.DefaultClient, b.base+"/api/auth/login", `{"username":"op","pin":"000000"}`, nil); code != http.StatusUnauthorized {
+		t.Errorf("bad PIN: %d", code)
 	}
 	post(t, c, b.base+"/api/auth/logout", "", nil)
-	if resp, _ := c.Get(b.base + "/api/state"); resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("after logout: %d", resp.StatusCode)
+	if resp, _ := c.Get(b.base + "/api/state"); resp.StatusCode != http.StatusOK {
+		t.Errorf("after logout the station still views: %d", resp.StatusCode)
+	}
+	// Lockout after repeated failures.
+	for range 5 {
+		post(t, http.DefaultClient, b.base+"/api/auth/login", `{"username":"tech","pin":"111222"}`, nil)
+	}
+	if code := post(t, http.DefaultClient, b.base+"/api/auth/login", `{"username":"tech","pin":"`+pins["tech"]+`"}`, nil); code != http.StatusTooManyRequests {
+		t.Errorf("sign-on after 5 failures: %d, want 429", code)
+	}
+}
+
+// Control only from approved stations; a site admin approves a station from
+// the station itself.
+func TestStations(t *testing.T) {
+	b := newBenchAccess(t, 15*time.Minute, false) // loopback not approved
+	tech := client(t, b.base, "tech")
+	var e map[string]string
+	if code := post(t, tech, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, &e); code != http.StatusForbidden || !strings.Contains(e["error"], "station") {
+		t.Errorf("unapproved station: %d %v", code, e)
+	}
+	sa := client(t, b.base, "sa")
+	if code := post(t, sa, b.base+"/api/stations", `{"name":"Control room 1","pin":"000000"}`, nil); code != http.StatusUnauthorized {
+		t.Errorf("approve with a wrong PIN: %d", code)
+	}
+	if code := post(t, sa, b.base+"/api/stations", `{"name":"Control room 1","pin":"`+pins["sa"]+`"}`, nil); code != http.StatusCreated {
+		t.Fatalf("approve: %d", code)
+	}
+	if code := post(t, sa, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, nil); code != http.StatusOK {
+		t.Errorf("command from the approved station: %d", code)
+	}
+	if code := post(t, tech, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, nil); code != http.StatusForbidden {
+		t.Errorf("another browser is still not approved: %d", code)
+	}
+	var sts []historian.Station
+	resp, _ := sa.Get(b.base + "/api/stations")
+	json.NewDecoder(resp.Body).Decode(&sts)
+	resp.Body.Close()
+	if len(sts) != 1 || sts[0].ApprovedBy != "sa" {
+		t.Fatalf("stations %+v", sts)
+	}
+	if code := post(t, sa, b.base+fmt.Sprintf("/api/stations/%d/revoke", sts[0].ID), `{"pin":"`+pins["sa"]+`"}`, nil); code != http.StatusOK {
+		t.Errorf("revoke: %d", code)
+	}
+	if code := post(t, sa, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, nil); code != http.StatusForbidden {
+		t.Errorf("revoked station: %d", code)
+	}
+}
+
+// A site admin creates and resets site users below their level, with a
+// one-time PIN; Engineer accounts are out of reach.
+func TestUserManagement(t *testing.T) {
+	b := newBench(t)
+	sa := client(t, b.base, "sa")
+	var res struct {
+		User    historian.User `json:"user"`
+		TempPIN string         `json:"temp_pin"`
+	}
+	body := func(f string, a ...any) string { return fmt.Sprintf(f, a...) }
+	if code := post(t, sa, b.base+"/api/users", body(`{"username":"jo","display_name":"Jo Smith","roles":"engineer","pin":"%s"}`, pins["sa"]), nil); code != http.StatusForbidden {
+		t.Errorf("site admin granting engineer: %d", code)
+	}
+	if code := post(t, sa, b.base+"/api/users", body(`{"username":"jo","display_name":"Jo Smith","roles":"technician","pin":"%s"}`, pins["sa"]), &res); code != http.StatusCreated || res.TempPIN == "" || !res.User.MustChangePIN {
+		t.Fatalf("create: %d %+v", code, res)
+	}
+	pins["jo"] = res.TempPIN
+	jo := client(t, b.base, "jo")
+	var e map[string]string
+	if code := post(t, jo, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, &e); code != http.StatusForbidden || !strings.Contains(e["error"], "PIN") {
+		t.Errorf("control before changing the one-time PIN: %d %v", code, e)
+	}
+	if code := post(t, jo, b.base+"/api/auth/pin", body(`{"old":"%s","new":"123456"}`, res.TempPIN), nil); code != http.StatusBadRequest {
+		t.Errorf("easy PIN accepted: %d", code)
+	}
+	if code := post(t, jo, b.base+"/api/auth/pin", body(`{"old":"%s","new":"640281"}`, res.TempPIN), nil); code != http.StatusOK {
+		t.Fatalf("change PIN: %d", code)
+	}
+	if code := post(t, jo, b.base+"/api/commands", `{"code":"HoldPoint","bank":"A"}`, nil); code != http.StatusOK {
+		t.Errorf("control after choosing a PIN: %d", code)
+	}
+	var us []historian.User
+	resp, _ := sa.Get(b.base + "/api/users")
+	json.NewDecoder(resp.Body).Decode(&us)
+	resp.Body.Close()
+	id := func(name string) int32 {
+		for _, u := range us {
+			if u.Username == name {
+				return u.ID
+			}
+		}
+		t.Fatalf("no user %s", name)
+		return 0
+	}
+	if code := post(t, sa, b.base+fmt.Sprintf("/api/users/%d", id("eng")), body(`{"disabled":true,"pin":"%s"}`, pins["sa"]), nil); code != http.StatusForbidden {
+		t.Errorf("site admin disabling an engineer: %d", code)
+	}
+	if code := post(t, sa, b.base+fmt.Sprintf("/api/users/%d/reset-pin", id("jo")), body(`{"pin":"%s"}`, pins["sa"]), &res); code != http.StatusOK || res.TempPIN == "" {
+		t.Errorf("reset: %d", code)
+	}
+	if resp, _ := jo.Get(b.base + "/api/auth/me"); resp != nil {
+		var m struct{ User *historian.User }
+		json.NewDecoder(resp.Body).Decode(&m)
+		resp.Body.Close()
+		if m.User != nil {
+			t.Error("a reset should end the user's sessions")
+		}
+	}
+	if code := post(t, sa, b.base+fmt.Sprintf("/api/users/%d", id("jo")), body(`{"roles":"operator","disabled":true,"pin":"%s"}`, pins["sa"]), nil); code != http.StatusOK {
+		t.Errorf("update: %d", code)
+	}
+	audit, _ := b.store.Audit(context.Background(), 100)
+	var acts []string
+	for _, a := range audit {
+		acts = append(acts, a.Action)
+	}
+	for _, want := range []string{"user-create", "pin-change", "pin-reset", "user-update", "sign-on"} {
+		if !strings.Contains(strings.Join(acts, " "), want) {
+			t.Errorf("audit lacks %s", want)
+		}
+	}
+}
+
+// A station goes back to viewing after the inactivity timeout.
+func TestIdleTimeout(t *testing.T) {
+	b := newBenchAccess(t, 400*time.Millisecond, true)
+	c := client(t, b.base, "op")
+	time.Sleep(600 * time.Millisecond)
+	resp, _ := c.Get(b.base + "/api/auth/me?poll=1")
+	var m struct{ User *historian.User }
+	json.NewDecoder(resp.Body).Decode(&m)
+	resp.Body.Close()
+	if m.User != nil {
+		t.Error("session survived the inactivity timeout")
+	}
+	if code := get(t, b.base+"/api/state", nil); code != http.StatusOK {
+		t.Error("viewing after timeout")
 	}
 }
 
 func TestOperatorCommandsAndAudit(t *testing.T) {
-	b := newBench(t, true)
-	op := client(t, b.base, "op")
+	b := newBench(t)
+	op := client(t, b.base, "tech")
 	var res app.CommandResult
 	cmd := func(body string) int {
 		res = app.CommandResult{}
 		return post(t, op, b.base+"/api/commands", body, &res)
 	}
 
-	if code := cmd(`{"code":"SetMode","bank":"A","mode":"maintenance"}`); code != http.StatusBadRequest {
+	if code := cmd(`{"code":"SetMode","bank":"A","mode":"maintenance","pin":"` + pins["tech"] + `"}`); code != http.StatusBadRequest {
 		t.Errorf("takeover without a reason: %d", code)
 	}
 	if code := cmd(`{"code":"WriteParams","bank":"A"}`); code != http.StatusBadRequest {
@@ -345,16 +492,19 @@ func TestOperatorCommandsAndAudit(t *testing.T) {
 			t.Fatal("PLC never saw the app heartbeat")
 		}
 	}
-	if code := cmd(`{"code":"SetMode","bank":"A","mode":"maintenance","reason":"zero check"}`); code != http.StatusOK || !res.Accepted {
+	if code := cmd(`{"code":"SetMode","bank":"A","mode":"maintenance","reason":"zero check","pin":"000000"}`); code != http.StatusUnauthorized {
+		t.Errorf("takeover without the PIN again: %d", code)
+	}
+	if code := cmd(`{"code":"SetMode","bank":"A","mode":"maintenance","reason":"zero check","pin":"` + pins["tech"] + `"}`); code != http.StatusOK || !res.Accepted {
 		t.Fatalf("takeover: %d %+v", code, res)
 	}
 	var st app.State
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		if st = b.app.State(); st.Banks[0].Maint != nil && st.Banks[0].Maint.User == "Op" {
+		if st = b.app.State(); st.Banks[0].Maint != nil && st.Banks[0].Maint.User == "Tech" {
 			break
 		}
 	}
-	if m := st.Banks[0].Maint; m == nil || m.User != "Op" || st.Banks[0].Mode != "Maintenance" {
+	if m := st.Banks[0].Maint; m == nil || m.User != "Tech" || st.Banks[0].Mode != "Maintenance" {
 		t.Errorf("maintenance banner data %+v mode %s", m, st.Banks[0].Mode)
 	}
 	// The bank was sampling a point (its valve still open): opening zero gas is refused.
@@ -378,7 +528,7 @@ func TestOperatorCommandsAndAudit(t *testing.T) {
 	results := map[string]string{}
 	for _, e := range audit {
 		results[e.Action] = e.Result
-		if e.Action == "SetMode" && (e.Reason != "zero check" || e.Username != "op" || e.ToState != "Maintenance") {
+		if e.Action == "SetMode" && (e.Reason != "zero check" || e.Username != "tech" || e.ToState != "Maintenance") {
 			t.Errorf("takeover audit %+v", e)
 		}
 	}
@@ -389,9 +539,9 @@ func TestOperatorCommandsAndAudit(t *testing.T) {
 }
 
 // Config packages over HTTP: engineer only, and activation asks for the
-// password again.
+// PIN again.
 func TestPackageAPI(t *testing.T) {
-	b := newBench(t, true)
+	b := newBench(t)
 	raw, _ := os.ReadFile(filepath.Join("..", "..", "configs", "4x10.yaml"))
 	raw = bytes.Replace(raw, []byte("\nversion: 1\n"), []byte("\nversion: 2\n"), 1)
 	m, files, err := cfgpkg.Contents(raw, cfgpkg.Manifest{Tool: "test", CreatedAt: time.Now().UTC()}, nil)
@@ -433,21 +583,21 @@ func TestPackageAPI(t *testing.T) {
 	if d.Package.State != "imported" || len(d.Changes) == 0 || d.Manifest.ConfigVersion != 2 {
 		t.Errorf("detail %+v", d)
 	}
-	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"password":"password-eng"}`, nil); code != http.StatusConflict {
+	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"pin":"`+pins["eng"]+`"}`, nil); code != http.StatusConflict {
 		t.Errorf("activate unapproved: %d", code)
 	}
 	if code := post(t, eng, b.base+"/api/packages/1/approve", "", nil); code != http.StatusOK {
 		t.Fatalf("approve: %d", code)
 	}
-	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"password":"nope"}`, nil); code != http.StatusUnauthorized {
-		t.Errorf("activate with a wrong password: %d", code)
+	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"pin":"000000"}`, nil); code != http.StatusUnauthorized {
+		t.Errorf("activate with a wrong PIN: %d", code)
 	}
 	for end := time.Now().Add(5 * time.Second); !b.app.State().PLC.AppHeartbeatOK; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("no app heartbeat")
 		}
 	}
-	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"password":"password-eng"}`, nil); code != http.StatusOK {
+	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"pin":"`+pins["eng"]+`"}`, nil); code != http.StatusOK {
 		t.Fatalf("activate: %d", code)
 	}
 	var idx struct {

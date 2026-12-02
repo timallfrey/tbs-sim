@@ -13,6 +13,7 @@ import { Explosibility } from "./pages/Explosibility";
 import { MapView } from "./pages/MapView";
 import { Configuration } from "./pages/Configuration";
 import { Mimic } from "./pages/Mimic";
+import { Users } from "./pages/Users";
 import { Overview } from "./pages/Overview";
 import { Points } from "./pages/Points";
 
@@ -73,12 +74,10 @@ export function App() {
         <NavLink to={to("/explosibility")}>Explosibility</NavLink>
         <NavLink to={to("/alarms")}>Alarms</NavLink>
         <NavLink to={to("/mimic")}>Maintenance</NavLink>
+        {can("site_admin") && <NavLink to={to("/users")}>Users</NavLink>}
         {can("engineer") && <NavLink to={to("/configuration")}>Configuration</NavLink>}
       </nav>
       <main>
-        {!can("view") ? (
-          <div className="empty">Log in to view the system.</div>
-        ) : (
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/points" element={<Points />} />
@@ -88,9 +87,9 @@ export function App() {
           <Route path="/mimic" element={<Mimic />} />
           <Route path="/mimic/:bank" element={<Mimic />} />
           <Route path="/configuration" element={<Configuration />} />
+          <Route path="/users" element={<Users />} />
           <Route path="*" element={<div className="empty">Not found.</div>} />
         </Routes>
-        )}
       </main>
       {point && <PointDrawer key={point} id={point} onClose={() => setPoint(null)} />}
     </div>

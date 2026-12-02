@@ -1,6 +1,6 @@
 // Package api is the HMI's HTTP API: REST under /api, the live feed at
 // /ws/live. Users log in for a session cookie; roles gate what they may do
-// (view, operate, configure). With PublicView, anyone may view without
+// (operator, technician, site_admin, engineer). Anyone may view without
 // logging in (control-room wall displays); operating always needs a login.
 package api
 
@@ -30,23 +30,26 @@ import (
 
 // Server serves the API for one app service.
 type Server struct {
-	app        *app.Service
-	hub        *live.Hub
-	log        *slog.Logger
-	up         websocket.Upgrader
-	webDir     string
-	publicView bool
+	app          *app.Service
+	hub          *live.Hub
+	log          *slog.Logger
+	up           websocket.Upgrader
+	webDir       string
+	idle         time.Duration // inactivity timeout of a session
+	localStation bool          // loopback requests count as an approved station (bench)
+	locks        *lockout
 }
 
-// WithPublicView lets anyone view without logging in.
-func (s *Server) WithPublicView(on bool) *Server {
-	s.publicView = on
+// WithAccess sets the inactivity timeout and whether the server's own
+// machine counts as an approved station (bench; off behind a reverse proxy).
+func (s *Server) WithAccess(idle time.Duration, localStation bool) *Server {
+	s.idle, s.localStation = idle, localStation
 	return s
 }
 
 // New returns an API server.
 func New(a *app.Service, hub *live.Hub, log *slog.Logger) *Server {
-	s := &Server{app: a, hub: hub, log: log}
+	s := &Server{app: a, hub: hub, log: log, idle: 15 * time.Minute, localStation: true, locks: &lockout{fails: map[string][]time.Time{}}}
 	s.up = websocket.Upgrader{CheckOrigin: checkOrigin}
 	return s
 }
@@ -76,31 +79,43 @@ func checkOrigin(r *http.Request) bool {
 // Handler returns the routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	view, operate, configure := s.need(auth.RoleView), s.need(auth.RoleOperate), s.need(auth.RoleConfigure)
-	engineer := s.need(auth.RoleEngineer)
+	// Viewing never needs a login (PLAN.md §18). Control actions need the
+	// role, an approved station and the user's own PIN.
+	view := s.need("")
+	operator, technician := s.control(auth.RoleOperator), s.control(auth.RoleTechnician)
+	siteAdmin, engineer := s.control(auth.RoleSiteAdmin), s.control(auth.RoleEngineer)
+	signedOn := s.need(auth.RoleOperator)
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/auth/me", s.me)
+	mux.HandleFunc("POST /api/auth/pin", s.changePIN)
 	mux.HandleFunc("GET /api/state", view(s.state))
 	mux.HandleFunc("GET /api/config", view(s.config))
-	mux.HandleFunc("POST /api/config/push", configure(s.pushConfig))
+	mux.HandleFunc("POST /api/config/push", siteAdmin(s.pushConfig))
 	mux.HandleFunc("GET /api/readings", view(s.readings))
 	mux.HandleFunc("GET /api/events", view(s.events))
 	mux.HandleFunc("GET /api/values", view(s.values))
 	mux.HandleFunc("GET /api/coward", view(s.coward))
 	mux.HandleFunc("GET /api/alarms", view(s.alarmList))
 	mux.HandleFunc("GET /api/alarms/log", view(s.alarmLog))
-	mux.HandleFunc("POST /api/alarms/{id}/{action}", operate(s.alarmAction))
-	mux.HandleFunc("POST /api/commands", operate(s.command))
-	mux.HandleFunc("GET /api/audit", operate(s.auditLog))
+	mux.HandleFunc("POST /api/alarms/{id}/{action}", operator(s.alarmAction))
+	mux.HandleFunc("POST /api/commands", operator(s.command)) // technician codes checked per command
+	mux.HandleFunc("GET /api/audit", signedOn(s.auditLog))
 	mux.HandleFunc("GET /api/calibrations", view(s.calibrations))
-	mux.HandleFunc("POST /api/calibrations", operate(s.recordCalibration))
-	mux.HandleFunc("GET /api/packages", engineer(s.packageList))
+	mux.HandleFunc("POST /api/calibrations", technician(s.recordCalibration))
+	mux.HandleFunc("GET /api/packages", s.need(auth.RoleEngineer)(s.packageList))
 	mux.HandleFunc("POST /api/packages", engineer(s.packageImport))
-	mux.HandleFunc("GET /api/packages/{id}", engineer(s.packageDetail))
+	mux.HandleFunc("GET /api/packages/{id}", s.need(auth.RoleEngineer)(s.packageDetail))
 	mux.HandleFunc("POST /api/packages/{id}/approve", engineer(s.packageApprove))
 	mux.HandleFunc("POST /api/packages/{id}/activate", engineer(s.packageActivate))
+	mux.HandleFunc("GET /api/users", s.need(auth.RoleSiteAdmin)(s.userList))
+	mux.HandleFunc("POST /api/users", siteAdmin(s.userCreate))
+	mux.HandleFunc("POST /api/users/{id}", siteAdmin(s.userUpdate))
+	mux.HandleFunc("POST /api/users/{id}/reset-pin", siteAdmin(s.userResetPIN))
+	mux.HandleFunc("GET /api/stations", s.need(auth.RoleSiteAdmin)(s.stationList))
+	mux.HandleFunc("POST /api/stations", s.need(auth.RoleSiteAdmin)(s.stationApprove)) // approving this browser needs no approved station
+	mux.HandleFunc("POST /api/stations/{id}/revoke", siteAdmin(s.stationRevoke))
 	mux.HandleFunc("GET /api/pid", view(s.pidList))
 	mux.HandleFunc("GET /api/pid/{sheet}", view(s.pidSheet))
 	mux.HandleFunc("GET /api/calgases/{bank}", view(s.calGases))

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { AppEvent, PointValue, State } from "../api/types";
+import type { AppEvent, PointValue, State, Me } from "../api/types";
 import { cowardScale, placeLabels } from "../components/CowardChart";
 import { conditions } from "../components/StatusBanner";
 import { statusOf } from "../components/mimic/OverviewCanvas";
+import { controlBlockOf, roleCheck } from "../live/AuthContext";
 import { ticks, timeTicks } from "../components/TrendChart";
 import { alarmSummary, annunciated, initialLive, liveReducer, plcNowMs } from "../live/store";
 import { alarmState } from "../components/AlarmTable";
@@ -225,5 +226,26 @@ describe("Coward label placement", () => {
   it("the selected point keeps its label", () => {
     const pts = [pt("A", 100, 100, "fuel-lean"), pt("B", 100, 108, "fuel-lean"), pt("C", 104, 104, "fuel-lean"), pt("D", 102, 104)];
     expect(placeLabels(pts, "C", area).has("C")).toBe(true);
+  });
+});
+
+describe("roles and stations", () => {
+  const me = (roles: string[], approved = true, mustChange = false): Me => ({
+    user: { id: 1, username: "u", display_name: "U", roles, disabled: false, must_change_pin: mustChange },
+    station: { approved },
+    idle_timeout_s: 900,
+  });
+  it("orders roles: each includes the ones below", () => {
+    expect(roleCheck(me(["technician"]), "operator")).toBe(true);
+    expect(roleCheck(me(["technician"]), "site_admin")).toBe(false);
+    expect(roleCheck(me(["engineer"]), "site_admin")).toBe(true);
+    expect(roleCheck(me(["operate"]), "technician")).toBe(true); // M5 name
+    expect(roleCheck({ user: null, station: { approved: true }, idle_timeout_s: 0 }, "operator")).toBe(false);
+  });
+  it("needs an approved station and the user's own PIN for control", () => {
+    expect(controlBlockOf(me(["technician"]), "technician")).toBeNull();
+    expect(controlBlockOf(me(["technician"], false), "technician")).toMatch(/station/);
+    expect(controlBlockOf(me(["technician"], true, true), "technician")).toMatch(/PIN/);
+    expect(controlBlockOf(me(["operator"]), "technician")).toMatch(/Technician/);
   });
 });

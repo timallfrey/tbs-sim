@@ -6,10 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/app"
-	"github.com/timallfrey/tbs-sim/internal/auth"
 	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 )
@@ -78,25 +76,22 @@ func (s *Server) packageApprove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"result": "approved"})
 }
 
-// packageActivate asks for the user's password again: activation changes
-// what the PLC runs (PLAN.md §18; a PIN from M5.6).
+// packageActivate asks for the user's PIN again: activation changes what
+// the PLC runs (PLAN.md §18).
 func (s *Server) packageActivate(w http.ResponseWriter, r *http.Request) {
 	id, ok := pkgID(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		Password string `json:"password"`
+		PIN string `json:"pin"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "body: "+err.Error())
 		return
 	}
 	u := userOf(r)
-	if err := auth.CheckPassword(u, body.Password); err != nil {
-		time.Sleep(300 * time.Millisecond)
-		s.app.AuditAction(u, "config-activate", "package #"+r.PathValue("id"), "refused: password check failed", "")
-		writeError(w, http.StatusUnauthorized, "password check failed: activation not started")
+	if !s.reauth(w, r, "config-activate", "package #"+r.PathValue("id"), body.PIN) {
 		return
 	}
 	if err := s.app.ActivatePackage(r.Context(), u, id); err != nil {

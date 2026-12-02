@@ -15,7 +15,7 @@ const STATE_CLASS: Record<ConfigPackage["state"], string> = { active: "ok", appr
  */
 export function Configuration() {
   const live = useLive();
-  const { can } = useAuth();
+  const { can, controlBlock } = useAuth();
   const [list, setList] = useState<ConfigPackage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -29,6 +29,7 @@ export function Configuration() {
   useEffect(reload, [reload, cfg?.package?.id]);
 
   if (!can("engineer")) return <div className="empty">Configuration needs the engineer role.</div>;
+  const block = controlBlock("engineer");
 
   const install = async (f: File) => {
     setBusy(true);
@@ -73,6 +74,7 @@ export function Configuration() {
             {cfg.activating}
           </div>
         )}
+        {block && <div className="refusal">{block} Packages can be reviewed here but not installed or activated.</div>}
         {error && (
           <div className="refusal" role="alert">
             {error}
@@ -135,7 +137,7 @@ function PackageDrawer({ id, onClose, onChanged }: { id: number; onClose: () => 
   const live = useLive();
   const [d, setD] = useState<PackageDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -150,9 +152,9 @@ function PackageDrawer({ id, onClose, onChanged }: { id: number; onClose: () => 
     setDone(null);
     try {
       if (what === "approve") await api.approvePackage(id);
-      else await api.activatePackage(id, password);
+      else await api.activatePackage(id, pin);
       setDone(what === "approve" ? "Approved." : "Activated: the PLC confirmed the new version and checksum.");
-      setPassword("");
+      setPin("");
       onChanged();
       load();
     } catch (e) {
@@ -258,10 +260,10 @@ function PackageDrawer({ id, onClose, onChanged }: { id: number; onClose: () => 
               </p>
               {d?.blocked && <div className="refusal">{d.blocked}</div>}
               <label className="field">
-                Your password, to confirm
-                <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                Your PIN, to confirm
+                <input type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value)} />
               </label>
-              <button className="btn primary" type="submit" disabled={!!busy || !password}>
+              <button className="btn primary" type="submit" disabled={!!busy || !pin}>
                 {busy === "activate" ? "Activating…" : "Activate"}
               </button>
             </form>

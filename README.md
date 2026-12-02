@@ -70,7 +70,7 @@ Engineering config reaches the server only as a **signed config package** (PLAN.
 - `make dev-key` (once) makes your dev signing key in `~/.config/tbs-eng/` and puts its public half in `keys/`, the server's trust directory.
 - `make server` signs `CONFIG` into `bin/bench.tbspkg` and starts the server with `-bootstrap`: if no package is active yet, that one is installed. **After that, `CONFIG` no longer changes what the server runs** (with Postgres). Install new packages from the HMI instead, or `make db-reset` to start over.
 - `make pack CONFIG=configs/4x10.yaml OUT=4x10.tbspkg` signs another package. Bump `version:` in the config first: the version identifies it.
-- In the HMI, **Configuration** (needs the `engineer` role; `admin` has it) lists the packages. **Install a package…** checks its signature and contents. Open it to see what it changes, **Approve** it, then **Activate** it (asks for your password again). Activation pushes the parameters, waits for the PLC to confirm them, then switches the HMI over. If the bank arrangement changes, every bank must be in Auto first, and the PLC restarts all banks with a full purge.
+- In the HMI, **Configuration** (needs the Engineer role; `admin` has it) lists the packages. **Install a package…** checks its signature and contents. Open it to see what it changes, **Approve** it, then **Activate** it (asks for your PIN again). Activation pushes the parameters, waits for the PLC to confirm them, then switches the HMI over. If the bank arrangement changes, every bank must be in Auto first, and the PLC restarts all banks with a full purge.
 - Rolling back is approving and activating an earlier package again.
 - Packages are refused if they're signed by a key not in `keys/`, changed after signing, made for another site, or made for another PLC program version.
 
@@ -80,51 +80,51 @@ The same simulated PLC program runs a 2×20 bench, then the site is re-specced a
 
 1. Once: `make dev-key` (and `make web-install`).
 2. Terminal 1, the bench: `make scenario S=goaf-heating SPEED=120 DURATION=48h` (2×20; the heating builds over 12 h of plant time, 6 min at 120×).
-3. Terminal 2, the site server: `make web-build && make server DB=memory`. It installs `configs/2x20.yaml` as package v1. Open http://localhost:8090 and log in as `admin` (the password is printed once in the server's log, or set `TBS_ADMIN_PASSWORD`).
+3. Terminal 2, the site server: `make web-build && make server DB=memory`. It installs `configs/2x20.yaml` as package v1. Open http://localhost:8090 and sign on as `admin` (a one-time PIN is printed in the server's log, or start it with `TBS_ADMIN_PIN=640281`).
 4. Terminal 3, the Engineering Tool: `make eng`, then open http://127.0.0.1:8092. The `bench-mine` spec is the same 2×20 site.
    - **Configurator:** click **4×10**; set banks C and D to 1 analyser; set the config version to 2 and the site name to taste. Every point keeps its name, tube and map position, and only its bank changes.
    - Look at **P&ID** and **Outputs** (IO list, checklist), and run a **Sim test**.
    - **Sign and export package**: it downloads `bench-mine-v2.tbspkg`.
-5. HMI, **Configuration** → **Install a package…** → pick the file. Review what it changes ("Arrangement 2×20 → 4×10", P31 bank B → bank D, …). **Approve**, then **Activate** with your password.
+5. HMI, **Configuration** → **Install a package…** → pick the file. Review what it changes ("Arrangement 2×20 → 4×10", P31 bank B → bank D, …). **Approve**, then **Activate** with your PIN.
 6. Watch it follow: the PLC confirms the new parameters, the bench re-plumbs (logged in terminal 1), every bank runs its restart purge (about a minute at 120×), and the HMI shows four banks: Maintenance → Overview, the points list, the map. P31's heating is now read by analyser D-1.
 
 Activation is refused while any bank is in Maintenance or running a route (a topology change needs every bank in Auto). Rolling back is approving and activating package v1 again.
 
-## Logging in
+## Signing on
 
-Anyone can **view** without logging in. **Operating** needs a login: acknowledging or shelving alarms, maintenance mode, devices, routes and calibration. (`tbs-server -public-view=false` requires a login to view as well.)
+**Viewing never needs a sign-on.** Every page is visible to anyone; signing off, or 15 minutes without activity, returns the station to viewing.
 
-**The first admin.** The first time the server starts with an empty user list, it creates a user called `admin`:
+**Control** (alarm actions, commands, maintenance, configuration) needs three things:
 
-- with the password in `TBS_ADMIN_PASSWORD`, if that's set:
-  ```
-  TBS_ADMIN_PASSWORD='choose-one' make server
-  ```
-- otherwise with a **random password, printed once** in a boxed message when the server starts. Copy it then: it is never shown again, and only a hash is stored.
+- a named account, signed on with **username and PIN** (6–12 digits);
+- the right role;
+- an **approved station**. On the bench, the server's own machine counts as approved (`-local-station`, on by default; turn it off behind a reverse proxy). Any other browser, such as another PC on the LAN, is view only until a Site Admin opens **Users → Approve this station** on it.
+
+Some actions ask for your PIN again: taking a bank into maintenance, activating a config package, and changing users or stations. Five wrong PINs lock an account for 15 minutes.
+
+| Role          | Can (and everything below it)                                                              |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| Operator      | Acknowledge and shelve alarms, sample a point now, bag samples.                          |
+| Technician    | Maintenance mode, devices, calibration, tube fault reset, other commands.                |
+| Site Admin    | Users and stations (Users tab), config push, second approvals.                            |
+| Engineer      | Config packages (Configuration tab). Norditech staff only; Site Admins can't manage them. |
+
+**The first account.** On first start with no users, the server creates `admin`, an Engineer meant as the way in: create named accounts, then disable it.
+
+- With a PIN from `TBS_ADMIN_PIN`, if set: `TBS_ADMIN_PIN=640281 make server DB=memory`.
+- Otherwise with a **one-time PIN printed once** in a boxed message. It must be changed at first sign-on.
 
 With `DB=memory` there are no stored users, so this happens on every start.
 
-**Lost a password?** Set a new one (the server can stay running; the user's sessions are ended, and the change is audited):
+**Users** are added in the HMI (**Users → New user…**). The new user gets a one-time PIN and must choose their own at first sign-on. Users change their own PIN from the key icon next to their name. A Site Admin can reset a site user's PIN, again as a one-time PIN.
+
+**Lost PIN / locked out** (the Norditech reset procedure, run on the server itself, audited):
 
 ```
-TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server passwd \
-  -db 'postgres:///tbs?host=/var/run/postgresql' -username admin
+go run ./cmd/tbs-server pin -db 'postgres:///tbs?host=/var/run/postgresql' -username admin
 ```
 
-**Adding users:**
-
-```
-TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server useradd \
-  -db 'postgres:///tbs?host=/var/run/postgresql' -username jo -name "Jo Smith" -roles operate
-```
-
-| Role          | Can                                                                          |
-| ------------- | ---------------------------------------------------------------------------- |
-| `view`      | Look at everything.                                                          |
-| `operate`   | Alarm actions, maintenance mode, device control, routes, calibration checks. |
-| `configure` | Push the site configuration to the PLC.                                      |
-| `engineer`  | Install, approve and activate config packages (Configuration tab).          |
-| `admin`     | All of the above.                                                            |
+It prints a one-time PIN and ends the user's sessions. To add a user from the shell instead: `go run ./cmd/tbs-server useradd -db … -username jo -name "Jo Smith" -roles technician` (a PIN from `TBS_NEW_PIN`, or a printed one-time PIN).
 
 ## Scenarios
 

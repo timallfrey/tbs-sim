@@ -1,4 +1,4 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, PackageDetail, PidIndex, PointValue, SiteConfig } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, PackageDetail, PidIndex, PointValue, SiteConfig, Station, User } from "./types";
 
 /** An HTTP error with the server's message and status. */
 export class ApiError extends Error {
@@ -42,11 +42,20 @@ export interface OperatorCommand {
   gas?: string;
   arg?: number;
   reason?: string;
+  pin?: string; // asked again for a takeover (PLAN.md §18)
 }
 
 export const api = {
-  me: () => get<Me>("/api/auth/me"),
-  login: (username: string, password: string) => post<Me>("/api/auth/login", { username, password }),
+  me: (poll = false) => get<Me>(poll ? "/api/auth/me?poll=1" : "/api/auth/me"),
+  login: (username: string, pin: string) => post<Me>("/api/auth/login", { username, pin }),
+  changePin: (old: string, pin: string) => post<Me>("/api/auth/pin", { old, new: pin }),
+  users: () => get<User[]>("/api/users"),
+  createUser: (u: { username: string; display_name: string; roles: string; pin: string }) => post<{ user: User; temp_pin: string }>("/api/users", u),
+  updateUser: (id: number, u: { display_name?: string; roles?: string; disabled?: boolean; pin: string }) => post<{ user: User }>(`/api/users/${id}`, u),
+  resetPin: (id: number, pin: string) => post<{ user: User; temp_pin: string }>(`/api/users/${id}/reset-pin`, { pin }),
+  stations: () => get<Station[]>("/api/stations"),
+  approveStation: (name: string, pin: string) => post<Station>("/api/stations", { name, pin }),
+  revokeStation: (id: number, pin: string) => post<{ result: string }>(`/api/stations/${id}/revoke`, { pin }),
   logout: () => post<Me>("/api/auth/logout", {}),
   command: (c: OperatorCommand) => post<CommandResult>("/api/commands", c),
   pidIndex: () => get<PidIndex>("/api/pid"),
@@ -59,7 +68,7 @@ export const api = {
     return data as ConfigPackage;
   },
   approvePackage: (id: number) => post<{ result: string }>(`/api/packages/${id}/approve`, {}),
-  activatePackage: (id: number, password: string) => post<{ result: string }>(`/api/packages/${id}/activate`, { password }),
+  activatePackage: (id: number, pin: string) => post<{ result: string }>(`/api/packages/${id}/activate`, { pin }),
   pid: (sheet: string) => get<Layout>(`/api/pid/${encodeURIComponent(sheet)}`),
   calGases: (bank: string) => get<{ name: string; expected: Record<string, number> }[]>(`/api/calgases/${encodeURIComponent(bank)}`),
   recordCalibration: (c: { bank: string; gas: string; result: "accepted" | "aborted"; note?: string; measured: Record<string, Record<string, number>> }) =>

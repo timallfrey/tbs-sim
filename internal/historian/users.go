@@ -9,14 +9,27 @@ import (
 	"time"
 )
 
-// User is an app user. Roles: view, operate, configure, admin.
+// User is a named HMI account (PLAN.md §18). Roles: operator, technician,
+// site_admin, engineer (each includes the ones below). PasswordHash holds
+// the bcrypt hash of the user's PIN.
 type User struct {
-	ID           int32    `json:"id"`
-	Username     string   `json:"username"`
-	DisplayName  string   `json:"display_name"`
-	PasswordHash string   `json:"-"`
-	Roles        []string `json:"roles"`
-	Disabled     bool     `json:"disabled"`
+	ID            int32    `json:"id"`
+	Username      string   `json:"username"`
+	DisplayName   string   `json:"display_name"`
+	PasswordHash  string   `json:"-"`
+	Roles         []string `json:"roles"`
+	Disabled      bool     `json:"disabled"`
+	MustChangePIN bool     `json:"must_change_pin,omitempty"` // after a reset: choose a PIN before anything else
+}
+
+// Station is a browser approved for control actions.
+type Station struct {
+	ID         int32      `json:"id"`
+	Name       string     `json:"name"`
+	TokenHash  string     `json:"-"`
+	ApprovedBy string     `json:"approved_by"`
+	ApprovedAt time.Time  `json:"approved_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
 }
 
 // AuditEntry is one audited action.
@@ -56,8 +69,18 @@ type Users interface {
 	UserByName(ctx context.Context, username string) (*User, error)
 	UserByID(ctx context.Context, id int32) (*User, error)
 	CountUsers(ctx context.Context) (int, error)
-	// SetPassword replaces a user's password hash and ends their sessions.
-	SetPassword(ctx context.Context, userID int32, hash string) error
+	ListUsers(ctx context.Context) ([]User, error)
+	// UpdateUser changes a user's display name, roles and disabled flag;
+	// disabling ends their sessions.
+	UpdateUser(ctx context.Context, u *User) error
+	// SetPIN replaces a user's PIN hash, sets must-change, and ends their sessions.
+	SetPIN(ctx context.Context, userID int32, hash string, mustChange bool) error
+	// ExtendSession moves a session's expiry (inactivity timeout).
+	ExtendSession(ctx context.Context, tokenHash string, expires time.Time) error
+	CreateStation(ctx context.Context, st *Station) error // sets st.ID
+	StationByToken(ctx context.Context, tokenHash string) (*Station, error)
+	ListStations(ctx context.Context) ([]Station, error)
+	RevokeStation(ctx context.Context, id int32, at time.Time) error
 	CreateSession(ctx context.Context, tokenHash string, userID int32, expires time.Time) error
 	SessionUser(ctx context.Context, tokenHash string, now time.Time) (*User, error)
 	DeleteSession(ctx context.Context, tokenHash string) error
@@ -78,8 +101,9 @@ type memUsers struct {
 		user    int32
 		expires time.Time
 	}
-	audit []AuditEntry
-	cals  []Calibration
+	audit    []AuditEntry
+	cals     []Calibration
+	stations []Station
 }
 
 func (m *Memory) usersInit() {
@@ -135,7 +159,7 @@ func (m *Memory) CountUsers(context.Context) (int, error) {
 	return len(m.u.users), nil
 }
 
-func (m *Memory) SetPassword(_ context.Context, id int32, hash string) error {
+func (m *Memory) SetPIN(_ context.Context, id int32, hash string, mustChange bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.usersInit()
@@ -143,12 +167,94 @@ func (m *Memory) SetPassword(_ context.Context, id int32, hash string) error {
 	if i < 0 {
 		return ErrNotFound
 	}
-	m.u.users[i].PasswordHash = hash
+	m.u.users[i].PasswordHash, m.u.users[i].MustChangePIN = hash, mustChange
+	m.endSessions(id)
+	return nil
+}
+
+func (m *Memory) endSessions(id int32) {
 	for h, s := range m.u.sessions {
 		if s.user == id {
 			delete(m.u.sessions, h)
 		}
 	}
+}
+
+func (m *Memory) ListUsers(context.Context) ([]User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	out := slices.Clone(m.u.users)
+	for i := range out {
+		out[i].Roles = slices.Clone(out[i].Roles)
+	}
+	return out, nil
+}
+
+func (m *Memory) UpdateUser(_ context.Context, u *User) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	i := slices.IndexFunc(m.u.users, func(x User) bool { return x.ID == u.ID })
+	if i < 0 {
+		return ErrNotFound
+	}
+	x := &m.u.users[i]
+	x.DisplayName, x.Roles, x.Disabled = u.DisplayName, slices.Clone(u.Roles), u.Disabled
+	if u.Disabled {
+		m.endSessions(u.ID)
+	}
+	return nil
+}
+
+func (m *Memory) ExtendSession(_ context.Context, h string, exp time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	if s, ok := m.u.sessions[h]; ok {
+		s.expires = exp
+		m.u.sessions[h] = s
+	}
+	return nil
+}
+
+func (m *Memory) CreateStation(_ context.Context, st *Station) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	st.ID = int32(len(m.u.stations) + 1)
+	m.u.stations = append(m.u.stations, *st)
+	return nil
+}
+
+func (m *Memory) StationByToken(_ context.Context, h string) (*Station, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	for _, st := range m.u.stations {
+		if st.TokenHash == h && st.RevokedAt == nil {
+			return &st, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *Memory) ListStations(context.Context) ([]Station, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	return slices.Clone(m.u.stations), nil
+}
+
+func (m *Memory) RevokeStation(_ context.Context, id int32, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.usersInit()
+	i := slices.IndexFunc(m.u.stations, func(s Station) bool { return s.ID == id })
+	if i < 0 {
+		return ErrNotFound
+	}
+	m.u.stations[i].RevokedAt = &at
 	return nil
 }
 
@@ -233,20 +339,20 @@ func (p *Postgres) CreateUser(ctx context.Context, u *User) error {
 	if roles == nil {
 		roles = []string{} // NOT NULL: no roles is an empty array
 	}
-	err := p.pool.QueryRow(ctx, `INSERT INTO users (username, display_name, password_hash, roles, disabled)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`, u.Username, u.DisplayName, u.PasswordHash, roles, u.Disabled).Scan(&u.ID)
+	err := p.pool.QueryRow(ctx, `INSERT INTO users (username, display_name, password_hash, roles, disabled, must_change_pin)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, u.Username, u.DisplayName, u.PasswordHash, roles, u.Disabled, u.MustChangePIN).Scan(&u.ID)
 	if err != nil && isUnique(err) {
 		return ErrUserExists
 	}
 	return err
 }
 
-const userCols = `id, username, display_name, password_hash, roles, disabled`
+const userCols = `id, username, display_name, password_hash, roles, disabled, must_change_pin`
 
 func (p *Postgres) oneUser(ctx context.Context, where string, arg any) (*User, error) {
 	var u User
 	err := p.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE "+where, arg).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Roles, &u.Disabled)
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Roles, &u.Disabled, &u.MustChangePIN)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -267,13 +373,13 @@ func (p *Postgres) CountUsers(ctx context.Context) (int, error) {
 	return n, err
 }
 
-func (p *Postgres) SetPassword(ctx context.Context, id int32, hash string) error {
+func (p *Postgres) SetPIN(ctx context.Context, id int32, hash string, mustChange bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, hash)
+	tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2, must_change_pin = $3 WHERE id = $1`, id, hash, mustChange)
 	if err != nil {
 		return err
 	}
@@ -293,9 +399,9 @@ func (p *Postgres) CreateSession(ctx context.Context, h string, user int32, exp 
 
 func (p *Postgres) SessionUser(ctx context.Context, h string, now time.Time) (*User, error) {
 	var u User
-	err := p.pool.QueryRow(ctx, `SELECT u.id, u.username, u.display_name, u.password_hash, u.roles, u.disabled
+	err := p.pool.QueryRow(ctx, `SELECT u.id, u.username, u.display_name, u.password_hash, u.roles, u.disabled, u.must_change_pin
 		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > $2 AND NOT u.disabled`, h, now).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Roles, &u.Disabled)
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Roles, &u.Disabled, &u.MustChangePIN)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -360,4 +466,88 @@ func (p *Postgres) Calibrations(ctx context.Context, bank string, n int) ([]Cali
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+func (p *Postgres) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := p.pool.Query(ctx, "SELECT "+userCols+" FROM users ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Roles, &u.Disabled, &u.MustChangePIN); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) UpdateUser(ctx context.Context, u *User) error {
+	roles := u.Roles
+	if roles == nil {
+		roles = []string{}
+	}
+	tag, err := p.pool.Exec(ctx, `UPDATE users SET display_name = $2, roles = $3, disabled = $4 WHERE id = $1`, u.ID, u.DisplayName, roles, u.Disabled)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if u.Disabled {
+		_, err = p.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, u.ID)
+	}
+	return err
+}
+
+func (p *Postgres) ExtendSession(ctx context.Context, h string, exp time.Time) error {
+	_, err := p.pool.Exec(ctx, `UPDATE sessions SET expires_at = $2 WHERE token_hash = $1`, h, exp)
+	return err
+}
+
+func (p *Postgres) CreateStation(ctx context.Context, st *Station) error {
+	return p.pool.QueryRow(ctx, `INSERT INTO stations (name, token_hash, approved_by, approved_at) VALUES ($1,$2,$3,$4) RETURNING id`,
+		st.Name, st.TokenHash, st.ApprovedBy, st.ApprovedAt).Scan(&st.ID)
+}
+
+const stationCols = `id, name, token_hash, approved_by, approved_at, revoked_at`
+
+func (p *Postgres) StationByToken(ctx context.Context, h string) (*Station, error) {
+	var st Station
+	err := p.pool.QueryRow(ctx, "SELECT "+stationCols+" FROM stations WHERE token_hash = $1 AND revoked_at IS NULL", h).
+		Scan(&st.ID, &st.Name, &st.TokenHash, &st.ApprovedBy, &st.ApprovedAt, &st.RevokedAt)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	st.ApprovedAt = st.ApprovedAt.UTC()
+	return &st, err
+}
+
+func (p *Postgres) ListStations(ctx context.Context) ([]Station, error) {
+	rows, err := p.pool.Query(ctx, "SELECT "+stationCols+" FROM stations ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Station
+	for rows.Next() {
+		var st Station
+		if err := rows.Scan(&st.ID, &st.Name, &st.TokenHash, &st.ApprovedBy, &st.ApprovedAt, &st.RevokedAt); err != nil {
+			return nil, err
+		}
+		st.ApprovedAt = st.ApprovedAt.UTC()
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) RevokeStation(ctx context.Context, id int32, at time.Time) error {
+	tag, err := p.pool.Exec(ctx, `UPDATE stations SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL`, id, at)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
 }

@@ -1000,7 +1000,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Auto-push policy (§9, "App core as built"): push automatically on any mismatch, once per config per connection? Or only when the PLC reports `RunningDefaults`, with other mismatches needing an operator?
 - [ ] Comms-stale threshold: 5 s without a PLC heartbeat change. Command ack timeout: 5 s, with one rewrite of the same Seq.
 - [ ] Historian retention and compression (none set yet), and the tube-sample interval (60 s).
-- [x] Users and roles (M5, review): local users, 12 h sessions, roles view/operate/configure/admin, public view on by default, bootstrap `admin`. **Answered 2026-12-02 by §18**: viewing never needs a login, named accounts only, five roles, PIN sign-on, inactivity timeout, AD/Entra later with a local fallback. Still open: PIN length and lockout rules.
+- [x] Users and roles (M5, review): local users, 12 h sessions, roles view/operate/configure/admin, public view on by default, bootstrap `admin`. **Answered 2026-12-02 by §18**: viewing never needs a login, named accounts only, five roles, PIN sign-on, inactivity timeout, AD/Entra later with a local fallback. PIN rules as built in M5.6 (§18.1): 6–12 digits, no repeats or straight runs, 5 failures → 15 min lockout, 15 min sliding inactivity timeout. **Review these numbers.**
 - [ ] Interlocks in the sim PLC (M5): one gas source at a time, no sample pump against a closed route, inhibited devices can't run, nothing during a route or trip. Are there others on real builds (e.g. cal gas only with the pump off)? Also: point valves, reference air, bag in and the crossover sit before the sample inlet, so with the inlet closed they're isolated from the cylinders. Should they still count as open sources then? (Raised in bench use: inlet closed, zero gas refused because the last point's valve was still open.)
 - [ ] Route timeout (M5): routes end with the manual takeover timeout. Should bag and cal routes have their own limits?
 - [ ] Equipment instrument limits and the 10 s on-delay (`sim/plc/hardware.go`): sample vacuum 70/85 kPa, mass flow 60/30 L/h, purge vacuum 85/92 kPa, room temperatures. Device fault delay 5 s.
@@ -1029,7 +1029,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Signing: who holds the production signing key, on what (HSM, YubiKey, offline laptop), and how a site's trust list is installed and rotated. The PoC uses a dev Ed25519 key.
 - [ ] Two-person approval (§18): exactly which changes need it (safety-gas alarm levels, disabling a point, anything else?), can the requester approve their own change from another account, and how long does a pending request live?
 - [ ] Alarm limits envelope: for each profile and gas, which bounds may operators move a level within, and who sets them (Engineer in the package)?
-- [ ] Station permissions: how a station is identified (client certificate, fixed IP, registered device token), and who approves one.
+- [ ] Station permissions (M5.6 decision, review): a station is a browser holding a registered token that a Site Admin approves at the station itself; loopback counts as approved on the bench (`-local-station`). Is a browser token enough on site networks, or do sites want client certificates or fixed IPs? Are alarm acknowledgements "control" (approved stations only, as built)?
 - [ ] Soft PLC fallback: which sites would qualify, and what would have to change (the contract stays the same).
 
 **Product**
@@ -1311,6 +1311,26 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
   - Recovery is a Norditech one-time reset procedure. There is no universal backdoor.
 - Optional AD/Entra sign-on later, always with a local-account fallback. Not in the PoC.
 - **Audit:** sign-ons, failures, role changes, resets, config activations, and every control action.
+
+### 18.1 As built (M5.6 step 1)
+
+These are interpretations made in M5.6; the ones needing review are in §12.
+
+- **Roles** are a hierarchy: Operator ⊂ Technician ⊂ Site Admin ⊂ Engineer. A user holds a role or any role above it. Viewing needs no role at all. Migration 0006 maps the M5 roles: `operate` → technician, `configure` → site_admin, `admin` → engineer, `view` → none.
+- **What each role does** (server-enforced):
+  - **Operator:** alarm actions; the commands SampleNow, bag out/in and EndRoute.
+  - **Technician:** every other command, and calibration records.
+  - **Site Admin:** users, stations and config push.
+  - **Engineer:** config packages.
+  - A Site Admin manages only users below their own level, and grants no role above it; Engineer accounts are out of a Site Admin's reach. No one changes their own account from the Users page.
+- **Sign-on** is username + PIN. A PIN is 6–12 digits, not repeated digits and not a straight run. Five failures in 15 minutes lock the username for 15 minutes; the lockout is held in memory and audited.
+- **Sessions:** HttpOnly cookie, **sliding inactivity timeout** (15 min, `-idle-timeout`). Every request extends it except the HMI's background check, and the HMI sends a non-background check only if someone used it locally. An idle station lapses to view-only; a busy one stays signed on. There is no absolute session cap yet.
+- **Stations:** control actions need an approved station: a browser holding a station token (HttpOnly cookie, about 10 years, hash stored), which a Site Admin creates *at that station*. With `-local-station` (default on), loopback requests count as approved, for the bench. Turn it off behind a reverse proxy. Remote browsers are view only until approved, and a station can be revoked.
+- **PIN re-entry** for privileged actions: maintenance/manual takeover, package activation, and user and station changes. Failures are audited as `pin-check`.
+- **Resets:** a Site Admin reset, a new account, and the server-console procedure (`tbs-server pin`, Norditech's) all issue a **one-time PIN** with must-change set. Until the user picks their own PIN, control actions are refused, and the HMI forces the change dialog. Any PIN change ends the user's other sessions. There's no universal backdoor: `tbs-server pin` needs a shell on the server and is audited.
+- **Bootstrap:** first start creates `admin` (Engineer) from `TBS_ADMIN_PIN`, or a printed one-time PIN. It is the way in, to create named accounts and then be disabled.
+- **Audit:** sign-on accepted/refused/locked; PIN checks, changes and resets; user create/update (with old → new roles and names); station approve/revoke; plus config activations and every control action, as before.
+- **HMI:** a sign-on dialog (username, PIN), the station pill (Control / View only), change PIN, sign off, and the forced PIN change. Control buttons say why they're unavailable (role, station or PIN). A PIN prompt guards takeovers and admin actions. The Users tab handles users and stations.
 
 ## 19. Alerting layers (decided 2026-12-02)
 

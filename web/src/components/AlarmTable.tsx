@@ -19,8 +19,8 @@ export function alarmState(a: AlarmRecord, nowMs: number): string {
  * reason and a time limit.
  */
 export function AlarmTable({ alarms, now, showPoint = true }: { alarms: AlarmRecord[]; now: number; showPoint?: boolean }) {
-  const { me, can } = useAuth();
-  const canAct = can("operate");
+  const { me, canControl } = useAuth();
+  const canAct = canControl("operator");
   const [error, setError] = useState<string | null>(null);
   const [shelving, setShelving] = useState<string | null>(null);
   const [minutes, setMinutes] = useState(60);

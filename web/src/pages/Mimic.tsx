@@ -22,7 +22,7 @@ import { useFitHeight } from "../lib/useFit";
 export function Mimic() {
   const { bank: param } = useParams();
   const live = useLive();
-  const { can } = useAuth();
+  const { canControl } = useAuth();
   const nav = useNavigate();
   const [, openPoint] = usePointParam();
   const cmds = useCommands();
@@ -52,7 +52,7 @@ export function Mimic() {
   if (!s) return <div className="empty">Waiting for the server…</div>;
   if (!param) return <Navigate to="/mimic/overview" replace />;
   if (!overview && !bank) return <div className="empty">No bank {param}.</div>;
-  const canOperate = can("operate");
+  const canOperate = canControl("technician");
 
   const tabs = (
     <div className="seg" role="tablist" aria-label="Sheet">

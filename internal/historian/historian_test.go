@@ -235,7 +235,7 @@ func TestUsersSessionsAudit(t *testing.T) {
 			if n, _ := s.CountUsers(ctx); n != 0 {
 				t.Fatalf("%d users at start", n)
 			}
-			u := &User{Username: "tim", DisplayName: "Tim", PasswordHash: "x", Roles: []string{"view", "operate"}}
+			u := &User{Username: "tim", DisplayName: "Tim", PasswordHash: "x", Roles: []string{"operator", "technician"}}
 			if err := s.CreateUser(ctx, u); err != nil || u.ID == 0 {
 				t.Fatalf("create: %v id %d", err, u.ID)
 			}
@@ -243,7 +243,7 @@ func TestUsersSessionsAudit(t *testing.T) {
 				t.Errorf("duplicate: %v", err)
 			}
 			got, err := s.UserByName(ctx, "tim")
-			if err != nil || got.ID != u.ID || len(got.Roles) != 2 || got.Roles[1] != "operate" {
+			if err != nil || got.ID != u.ID || len(got.Roles) != 2 || got.Roles[1] != "technician" {
 				t.Fatalf("by name %+v %v", got, err)
 			}
 			if _, err := s.UserByName(ctx, "nobody"); !errors.Is(err, ErrNotFound) {
@@ -262,19 +262,56 @@ func TestUsersSessionsAudit(t *testing.T) {
 				t.Errorf("deleted session: %v", err)
 			}
 
-			// A password change ends the user's sessions.
+			// Extending a session moves its expiry (inactivity timeout).
+			s.CreateSession(ctx, "h3", u.ID, t0.Add(time.Minute))
+			s.ExtendSession(ctx, "h3", t0.Add(time.Hour))
+			if _, err := s.SessionUser(ctx, "h3", t0.Add(30*time.Minute)); err != nil {
+				t.Errorf("extended session: %v", err)
+			}
+
+			// A PIN reset ends the user's sessions and can require a change.
 			s.CreateSession(ctx, "h2", u.ID, t0.Add(time.Hour))
-			if err := s.SetPassword(ctx, u.ID, "new-hash"); err != nil {
+			if err := s.SetPIN(ctx, u.ID, "new-hash", true); err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := s.UserByID(ctx, u.ID); got.PasswordHash != "new-hash" {
-				t.Errorf("hash after SetPassword: %q", got.PasswordHash)
+			if got, _ := s.UserByID(ctx, u.ID); got.PasswordHash != "new-hash" || !got.MustChangePIN {
+				t.Errorf("after SetPIN: %+v", got)
 			}
 			if _, err := s.SessionUser(ctx, "h2", t0); !errors.Is(err, ErrNotFound) {
-				t.Errorf("session survived a password change: %v", err)
+				t.Errorf("session survived a PIN change: %v", err)
 			}
-			if err := s.SetPassword(ctx, 9999, "x"); !errors.Is(err, ErrNotFound) {
+			if err := s.SetPIN(ctx, 9999, "x", false); !errors.Is(err, ErrNotFound) {
 				t.Errorf("unknown user: %v", err)
+			}
+
+			// Roles change and disabling ends sessions.
+			s.CreateSession(ctx, "h4", u.ID, t0.Add(time.Hour))
+			if err := s.UpdateUser(ctx, &User{ID: u.ID, DisplayName: "Tim A", Roles: []string{"site_admin"}, Disabled: true}); err != nil {
+				t.Fatal(err)
+			}
+			if us, _ := s.ListUsers(ctx); len(us) != 1 || us[0].DisplayName != "Tim A" || us[0].Roles[0] != "site_admin" || !us[0].Disabled {
+				t.Errorf("list after update %+v", us)
+			}
+			if _, err := s.SessionUser(ctx, "h4", t0); !errors.Is(err, ErrNotFound) {
+				t.Errorf("disabled user's session: %v", err)
+			}
+
+			// Stations.
+			st := &Station{Name: "Control room 1", TokenHash: "th", ApprovedBy: "tim", ApprovedAt: t0}
+			if err := s.CreateStation(ctx, st); err != nil || st.ID == 0 {
+				t.Fatal(err)
+			}
+			if got, err := s.StationByToken(ctx, "th"); err != nil || got.Name != "Control room 1" {
+				t.Errorf("station %+v %v", got, err)
+			}
+			if err := s.RevokeStation(ctx, st.ID, t0.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.StationByToken(ctx, "th"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("revoked station still approved: %v", err)
+			}
+			if sts, _ := s.ListStations(ctx); len(sts) != 1 || sts[0].RevokedAt == nil {
+				t.Errorf("stations %+v", sts)
 			}
 
 			e := &AuditEntry{Time: t0, UserID: u.ID, Username: "tim", Action: "SetDevice", Target: "A-ZERO", FromState: "closed", ToState: "open",

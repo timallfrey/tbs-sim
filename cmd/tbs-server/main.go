@@ -27,10 +27,10 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "useradd" || os.Args[1] == "passwd") {
+	if len(os.Args) > 1 && (os.Args[1] == "useradd" || os.Args[1] == "pin" || os.Args[1] == "passwd") {
 		f := userAdd
-		if os.Args[1] == "passwd" {
-			f = passwd
+		if os.Args[1] != "useradd" {
+			f = resetPIN
 		}
 		if err := f(os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "tbs-server %s: %v\n", os.Args[1], err)
@@ -56,7 +56,8 @@ func run() error {
 		tubeEvery  = flag.Duration("tube-sample", time.Minute, "PLC time between tube flow/vacuum samples; 0 = off")
 		webDir     = flag.String("web", "web/dist", "built HMI to serve at / (empty = API only; use the Vite dev server instead)")
 		upsShut    = flag.Duration("ups-shutdown", 30*time.Second, "shut down cleanly after the UPS reports a low battery for this long; 0 = never")
-		publicView = flag.Bool("public-view", true, "let anyone view without logging in (operating always needs a login)")
+		idle       = flag.Duration("idle-timeout", 15*time.Minute, "inactivity before a station goes back to view-only")
+		localSt    = flag.Bool("local-station", true, "treat this machine (loopback) as an approved control station; turn off behind a reverse proxy")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -129,7 +130,7 @@ func run() error {
 		return err
 	}
 
-	apiSrv := api.New(svc, hub, log).WithPublicView(*publicView)
+	apiSrv := api.New(svc, hub, log).WithAccess(*idle, *localSt)
 	if *webDir != "" {
 		if st, err := os.Stat(filepath.Join(*webDir, "index.html")); err == nil && !st.IsDir() {
 			apiSrv.WithWeb(*webDir)
@@ -162,64 +163,69 @@ func run() error {
 	return <-done
 }
 
-// bootstrapAdmin creates an "admin" user if there are no users at all: the
-// password comes from $TBS_ADMIN_PASSWORD, or is generated and logged once.
+// bootstrapAdmin creates the first account if there are none at all: an
+// Engineer called "admin" (the bench's way in; create named accounts from
+// the HMI, then disable it). Its PIN comes from $TBS_ADMIN_PIN, or a
+// one-time PIN is generated, shown once, and must be changed at sign-on.
 func bootstrapAdmin(ctx context.Context, store historian.Store, log *slog.Logger) error {
 	n, err := store.CountUsers(ctx)
 	if err != nil || n > 0 {
 		return err
 	}
-	pw, generated := os.Getenv("TBS_ADMIN_PASSWORD"), false
-	if pw == "" {
-		pw, generated = auth.RandomPassword(), true
+	pin := os.Getenv("TBS_ADMIN_PIN")
+	if pin == "" {
+		pin = os.Getenv("TBS_ADMIN_PASSWORD") // M5 name
 	}
-	h, err := auth.HashPassword(pw)
+	generated := pin == ""
+	if generated {
+		pin = auth.RandomPIN()
+	}
+	h, err := auth.HashPIN(pin)
 	if err != nil {
-		return fmt.Errorf("TBS_ADMIN_PASSWORD: %w", err)
+		return fmt.Errorf("TBS_ADMIN_PIN: %w", err)
 	}
-	if err := store.CreateUser(ctx, &historian.User{Username: "admin", DisplayName: "Administrator", PasswordHash: h, Roles: []string{auth.RoleAdmin}}); err != nil {
+	if err := store.CreateUser(ctx, &historian.User{Username: "admin", DisplayName: "Bootstrap admin", PasswordHash: h,
+		Roles: []string{auth.RoleEngineer}, MustChangePIN: generated}); err != nil {
 		return err
 	}
 	if generated {
-		log.Warn("no users: created user \"admin\" with a generated password (change it, or set TBS_ADMIN_PASSWORD next time)", "password", pw)
+		log.Warn("no users: created \"admin\" (engineer) with a one-time PIN; it must be changed at first sign-on", "pin", pin)
 		line := strings.Repeat("=", 72)
-		fmt.Fprintf(os.Stderr, "\n%s\n  First start: created user \"admin\" with password:  %s\n\n"+
-			"  It is shown only this once. To change it later:\n"+
-			"    TBS_NEW_PASSWORD='...' tbs-server passwd -username admin -db '<DSN>'\n%s\n\n", line, pw, line)
+		fmt.Fprintf(os.Stderr, "\n%s\n  First start: created user \"admin\" with the one-time PIN:  %s\n\n"+
+			"  It is shown only this once, and must be changed at first sign-on.\n"+
+			"  Then create named accounts (Users tab) and disable this one.\n%s\n\n", line, pin, line)
 	} else {
-		log.Info("no users: created user \"admin\" from TBS_ADMIN_PASSWORD")
+		log.Info("no users: created \"admin\" (engineer) from TBS_ADMIN_PIN")
 	}
 	return nil
 }
 
-// userAdd: tbs-server useradd -username tim -name "Tim" -roles operate [-db DSN]
-// The password comes from $TBS_NEW_PASSWORD (kept out of shell history).
+// userAdd: tbs-server useradd -username jo -name "Jo Smith" -roles technician [-db DSN]
+// The PIN comes from $TBS_NEW_PIN; without it, a one-time PIN is printed
+// and must be changed at first sign-on.
 func userAdd(args []string) error {
 	fs := flag.NewFlagSet("useradd", flag.ContinueOnError)
 	dsn := fs.String("db", os.Getenv("DATABASE_URL"), "historian DSN (default $DATABASE_URL)")
-	username := fs.String("username", "", "login name")
-	name := fs.String("name", "", "display name (default: the username)")
-	roles := fs.String("roles", auth.RoleView, "comma-separated: "+strings.Join(auth.AllRoles, ", "))
+	username := fs.String("username", "", "sign-on name")
+	name := fs.String("name", "", "display name (required: accounts are named, never shared)")
+	roles := fs.String("roles", auth.RoleOperator, "comma-separated: "+strings.Join(auth.AllRoles, ", "))
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *username == "" || *dsn == "" {
-		return errors.New("need -username and -db (or $DATABASE_URL)")
+	if *username == "" || *name == "" || *dsn == "" {
+		return errors.New("need -username, -name and -db (or $DATABASE_URL)")
 	}
 	rs, err := auth.ParseRoles(*roles)
 	if err != nil {
 		return err
 	}
-	pw := os.Getenv("TBS_NEW_PASSWORD")
-	if pw == "" {
-		return errors.New("set the password in $TBS_NEW_PASSWORD")
+	pin, oneTime := os.Getenv("TBS_NEW_PIN"), false
+	if pin == "" {
+		pin, oneTime = auth.RandomPIN(), true
 	}
-	h, err := auth.HashPassword(pw)
+	h, err := auth.HashPIN(pin)
 	if err != nil {
 		return err
-	}
-	if *name == "" {
-		*name = *username
 	}
 	ctx := context.Background()
 	pg, err := historian.OpenPostgres(ctx, *dsn, "")
@@ -227,35 +233,35 @@ func userAdd(args []string) error {
 		return err
 	}
 	defer pg.Close()
-	u := &historian.User{Username: *username, DisplayName: *name, PasswordHash: h, Roles: rs}
+	u := &historian.User{Username: *username, DisplayName: *name, PasswordHash: h, Roles: rs, MustChangePIN: oneTime}
 	if err := pg.CreateUser(ctx, u); err != nil {
 		return err
 	}
+	pg.InsertAudit(ctx, &historian.AuditEntry{Time: time.Now().UTC(), Username: "system", Action: "user-create", Target: u.Username,
+		Result: "created", Reason: "tbs-server useradd; roles " + strings.Join(rs, ", ")})
 	fmt.Printf("created user %s (id %d) with roles %v\n", u.Username, u.ID, rs)
+	if oneTime {
+		fmt.Printf("one-time PIN (shown once; must be changed at first sign-on): %s\n", pin)
+	}
 	return nil
 }
 
-// passwd: tbs-server passwd -username admin [-db DSN]
-// Sets a user's password from $TBS_NEW_PASSWORD and ends their sessions.
-// For a lost password; works with the server running.
-func passwd(args []string) error {
-	fs := flag.NewFlagSet("passwd", flag.ContinueOnError)
+// resetPIN: tbs-server pin -username jo [-db DSN]
+// The Norditech one-time reset procedure (PLAN.md §18): run on the server
+// itself, it issues a one-time PIN that must be changed at sign-on, ends
+// the user's sessions, and is audited. There is no other way back in.
+func resetPIN(args []string) error {
+	fs := flag.NewFlagSet("pin", flag.ContinueOnError)
 	dsn := fs.String("db", os.Getenv("DATABASE_URL"), "historian DSN (default $DATABASE_URL)")
-	username := fs.String("username", "", "login name")
+	username := fs.String("username", "", "sign-on name")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *username == "" || *dsn == "" {
 		return errors.New("need -username and -db (or $DATABASE_URL)")
 	}
-	pw := os.Getenv("TBS_NEW_PASSWORD")
-	if pw == "" {
-		return errors.New("set the new password in $TBS_NEW_PASSWORD")
-	}
-	h, err := auth.HashPassword(pw)
-	if err != nil {
-		return err
-	}
+	pin := auth.RandomPIN()
+	h, _ := auth.HashPIN(pin)
 	ctx := context.Background()
 	pg, err := historian.OpenPostgres(ctx, *dsn, "")
 	if err != nil {
@@ -266,13 +272,13 @@ func passwd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("user %q: %w", *username, err)
 	}
-	if err := pg.SetPassword(ctx, u.ID, h); err != nil {
+	if err := pg.SetPIN(ctx, u.ID, h, true); err != nil {
 		return err
 	}
-	if err := pg.InsertAudit(ctx, &historian.AuditEntry{Time: time.Now().UTC(), Username: "system", Action: "password reset",
-		Target: u.Username, Result: "done", Reason: "tbs-server passwd"}); err != nil {
+	if err := pg.InsertAudit(ctx, &historian.AuditEntry{Time: time.Now().UTC(), Username: "system", Action: "pin-reset",
+		Target: u.Username, Result: "one-time PIN issued", Reason: "tbs-server pin (server console)"}); err != nil {
 		return err
 	}
-	fmt.Printf("password changed for %s; their sessions were ended\n", u.Username)
+	fmt.Printf("one-time PIN for %s (shown once; must be changed at sign-on): %s\ntheir sessions were ended\n", u.Username, pin)
 	return nil
 }

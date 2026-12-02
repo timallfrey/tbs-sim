@@ -88,12 +88,12 @@ go generate ./internal/contract  # after editing internal/contract/contract.yaml
 make dev-key                     # once: dev signing key in ~/.config/tbs-eng, public key in keys/
 make pack CONFIG=configs/4x10.yaml   # signed config package (tbs-eng pack)
 go run ./cmd/tbs-server -h       # all server flags (-bootstrap, -trust, -plc, -db, -auto-push, -public-view, …)
-TBS_NEW_PASSWORD=… go run ./cmd/tbs-server useradd -username U -name "Name" -roles operate
-TBS_NEW_PASSWORD=… go run ./cmd/tbs-server passwd -username admin   # reset; ends their sessions
+go run ./cmd/tbs-server useradd -username U -name "Name" -roles technician   # PIN from TBS_NEW_PIN, else a printed one-time PIN
+go run ./cmd/tbs-server pin -username admin   # Norditech reset: one-time PIN, ends their sessions
 make db-reset                    # clear bench history, keep users (asks first)
 ```
 
-First start with no users creates `admin` from `TBS_ADMIN_PASSWORD` (or logs a generated password once). Roles: `view`, `operate`, `configure`, `engineer`, `admin`. The server takes its engineering config only from the active signed package (`-bootstrap` installs one if none is active).
+First start with no users creates `admin` (Engineer) from `TBS_ADMIN_PIN` (or a one-time PIN, logged once). Roles: `operator` ⊂ `technician` ⊂ `site_admin` ⊂ `engineer`; viewing needs none. Control needs the role, an approved station (loopback counts on the bench, `-local-station`) and the user's own PIN. The server takes its engineering config only from the active signed package (`-bootstrap` installs one if none is active).
 
 ```
 ```
@@ -135,7 +135,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 - `cmd/tbs-eng`: the Engineering Tool (internal, never shipped): `keygen`, `export`, `simtest`, `spec-from-config`, `pack`, `verify`.
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
 - `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api` (role-gated; `auth.go` has login, commands, audit, calibrations), the live feed at `/ws/live`.
-- `internal/auth`: password hashing, session tokens, roles. Users live in the historian (`users.go`).
+- `internal/auth`: PINs (rules, hashing), session tokens, the role hierarchy (`Has`, `Level`). Users, sessions and stations live in the historian (`users.go`). `internal/api/auth.go` has sign-on with lockout, the sliding inactivity timeout, `need`/`control` wrappers (role, station, own PIN), PIN re-entry (`reauth`) and the per-command role; `internal/api/users.go` has users, PINs and stations.
 - `internal/pid`: P&IDs generated from the config (PLAN.md §17). `symbols.go` is the symbol catalogue (ports and on/off connections); `bank.go` and `overview.go` are the hand-written layout functions per module type; `sheet.go` the builder, overrides and pipe routing; `check.go` the binding check (every device on screen, every symbol bound). `pid_test.go` writes `web/src/pid/bank-2x20-A.fixture.json` for the web tests. Served at `/api/pid` and `/api/pid/{sheet}`.
 - `internal/alarms`: the alarm engine (pure, deterministic, time passed in). `internal/app/alarms.go` wires it in: per-reading evaluation, condition sync, the suppression policy, outage/gap recording, UPS shutdown.
 - `internal/calc/fire.go` and `trajectory.go`: fire indicators and the Coward trajectory projection.
@@ -148,7 +148,8 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - The point drawer opens from any page via `?point=ID`.
   - The UI never hard-codes calc constants: Coward geometry comes from `/api/coward`.
   - `pid/` is the P&ID renderer shared with the Engineering Tool: `PidSvg.tsx` (drawing, pan/zoom), `Symbols.tsx` (glyphs), `flow.ts` (live gas-path trace). It knows nothing about the PLC; callers supply each node's look. `lib/mimic.ts` has the pending-command logic (pending until acked **and** reported). `components/mimic/` holds the live layers (`MimicCanvas`, `OverviewCanvas`) and panels; `live/useCommands.ts` sends operator commands.
-  - `live/AuthContext.tsx`: the logged-in user and `can(role)`. Hide controls a user can't use; the server enforces roles regardless.
+  - `live/AuthContext.tsx`: the signed-on user, this station, `can(role)`, `canControl(role)`/`controlBlock(role)` (role + approved station + own PIN), `askPin` for privileged actions, and the inactivity check. Hide controls a user can't use; the server enforces everything regardless.
+  - `pages/Users.tsx`: users (one-time PINs, roles, disable, reset) and stations (approve this one, revoke).
   - `pages/Configuration.tsx`: config packages (engineer): list, review drawer with the diff, approve, activate.
 - `web/eng/`: the Engineering Tool UI, a second Vite entry (`vite.eng.config.ts`, built to `web/dist-eng`), sharing `web/src/pid` and the stylesheet. `eng/types.ts` mirrors `internal/eng` and `internal/design`. Never imported by the site HMI.
 - `scripts/gen-example-configs.py` regenerates `configs/*.yaml` (1x10, 1x40, 2x20, 4x10, including the map). Edit it rather than the YAML.

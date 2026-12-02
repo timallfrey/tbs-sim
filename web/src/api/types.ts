@@ -284,11 +284,30 @@ export interface User {
   display_name: string;
   roles: string[];
   disabled: boolean;
+  must_change_pin?: boolean;
+}
+
+export type Role = "operator" | "technician" | "site_admin" | "engineer";
+
+/** The browser this HMI runs in, as the server sees it (PLAN.md §18). */
+export interface StationInfo {
+  approved: boolean; // control actions allowed from here
+  name?: string;
+  local?: boolean; // the server's own machine (bench)
 }
 
 export interface Me {
   user: User | null;
-  public_view: boolean;
+  station: StationInfo;
+  idle_timeout_s: number;
+}
+
+export interface Station {
+  id: number;
+  name: string;
+  approved_by: string;
+  approved_at: string;
+  revoked_at?: string;
 }
 
 export interface CommandResult {

@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { AnalyserState, BankState, DeviceState, GasKey, State } from "../../api/types";
 import { fmtAge, fmtGas, fmtTime, GAS_KEYS, GAS_LABEL, GAS_UNIT } from "../../lib/format";
 import { deviceControlBlock, deviceOnOf, isBusy, steadiness, type Pending, type Sample } from "../../lib/mimic";
+import { useAuth } from "../../live/AuthContext";
 import type { Commands } from "../../live/useCommands";
 import type { Selection } from "./MimicCanvas";
 
@@ -68,15 +69,20 @@ export function MaintenancePanel({ bank, state, canOperate, cmds }: { bank: Bank
   const commsOk = state.plc.comms_ok;
   const now = Date.parse(state.plc.clock);
 
-  const setMode = (mode: "maintenance" | "auto", why: string) =>
-    cmds.send(
-      { code: "SetMode", bank: bank.id, mode, reason: why },
+  const { askPin, controlBlock } = useAuth();
+  const setMode = async (mode: "maintenance" | "auto", why: string) => {
+    // Taking a bank over asks for the PIN again (PLAN.md §18).
+    const pin = mode === "maintenance" ? await askPin(`Take bank ${bank.id} into maintenance`) : undefined;
+    if (pin === null) return false;
+    return cmds.send(
+      { code: "SetMode", bank: bank.id, mode, reason: why, pin },
       {
         key,
         label: mode === "maintenance" ? `Put bank ${bank.id} in maintenance` : `Return bank ${bank.id} to auto`,
         confirm: (s) => s.banks.find((b) => b.id === bank.id)?.mode === (mode === "maintenance" ? "Maintenance" : "Auto"),
       },
     );
+  };
 
   return (
     <section className="panel">
@@ -116,7 +122,7 @@ export function MaintenancePanel({ bank, state, canOperate, cmds }: { bank: Bank
           )}
         </dl>
         {!canOperate ? (
-          <div className="faint">View only: log in with the operate role to take the bank over.</div>
+          <div className="faint">{controlBlock("technician") ?? "View only."} Taking a bank over needs a technician.</div>
         ) : !commsOk ? (
           <div className="faint">PLC comms lost: mode changes are unavailable.</div>
         ) : !inMaint ? (

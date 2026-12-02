@@ -19,7 +19,7 @@ export function deviceIndex(s: State | null): Map<string, DeviceState> {
  * offering buttons that can't work.
  */
 export function deviceControlBlock(b: BankState | undefined, canOperate: boolean, commsOk: boolean): string | null {
-  if (!canOperate) return "View only: log in as a user with the operate role to control devices.";
+  if (!canOperate) return "View only: sign on as a technician, at an approved station, to control devices.";
   if (!commsOk) return "PLC comms lost: device control is unavailable.";
   if (!b) return "Unknown bank.";
   if (b.mode !== "Maintenance") return "Put the bank in maintenance mode to operate devices.";
