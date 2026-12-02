@@ -96,6 +96,7 @@ type ConfigState struct {
 	AppProgram      int32        `json:"app_program"`          // program version the app's config was built for
 	Package         *PackageInfo `json:"package,omitempty"`    // the active config package
 	Activating      string       `json:"activating,omitempty"` // a package activation in progress
+	PendingSettings int          `json:"pending_settings"`     // operational setting requests awaiting a second person
 	InSync          bool         `json:"in_sync"`
 	Mismatch        string       `json:"mismatch,omitempty"`
 	AutoPush        bool         `json:"auto_push"`

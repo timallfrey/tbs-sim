@@ -398,19 +398,19 @@ site:
       name: "Site PLC 2"
       kind: stub
   gc_pod: null
-  alarm_profiles:               # VERIFY: placeholder levels (PLAN.md §12)
+  alarm_profiles:               # VERIFY: placeholder levels and adjust ranges (PLAN.md §12)
     default:                    # ventilated roadways
-      levels:
-        co_ppm:  {warning: {above: 30, deadband: 2},     alarm: {above: 50, deadband: 2}}
-        co2_pct: {warning: {above: 0.5, deadband: 0.05}, alarm: {above: 1.25, deadband: 0.05}}
-        ch4_pct: {warning: {above: 1.25, deadband: 0.05}, alarm: {above: 2.0, deadband: 0.05}}
-        o2_pct:  {warning: {below: 19.5, deadband: 0.1}, alarm: {below: 19.0, deadband: 0.1}}
-        graham:  {warning: {above: 0.5},                 alarm: {above: 1.0}}
+      levels:                   # adjust: the range operators may move a level within
+        co_ppm:  {warning: {above: 30, deadband: 2},     alarm: {above: 50, deadband: 2},     adjust: [10, 100]}
+        co2_pct: {warning: {above: 0.5, deadband: 0.05}, alarm: {above: 1.25, deadband: 0.05}, adjust: [0.25, 2.0]}
+        ch4_pct: {warning: {above: 1.25, deadband: 0.05}, alarm: {above: 2.0, deadband: 0.05}, adjust: [0.5, 2.5]}
+        o2_pct:  {warning: {below: 19.5, deadband: 0.1}, alarm: {below: 19.0, deadband: 0.1}, adjust: [18.0, 20.0]}
+        graham:  {warning: {above: 0.5},                 alarm: {above: 1.0},                 adjust: [0.2, 2.0]}
       coward: {warning: [fuel-rich], alarm: [explosive]}
       trajectory: {horizon_h: 12}
     seal:                       # seals and goaf: high CH4 and low O2 are normal
       levels:
-        co_ppm:  {warning: {above: 50, deadband: 5},     alarm: {above: 100, deadband: 5}}
+        co_ppm:  {warning: {above: 50, deadband: 5},     alarm: {above: 100, deadband: 5},    adjust: [20, 200]}
         graham:  {warning: {above: 0.5},                 alarm: {above: 1.0}}
       coward: {alarm: [explosive]}
       trajectory: {horizon_h: 24}

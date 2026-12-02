@@ -98,7 +98,17 @@ func (s *Service) push(ctx context.Context, reason string) (contract.CmdAck, err
 	defer func() {
 		s.mu.Lock()
 		s.pushing = false
+		// The desired block changed while this push ran (an operational
+		// setting): push again, so the PLC ends up with the latest.
+		again := s.repush && !s.activating
+		s.repush = false
+		if again {
+			s.pushing = true
+		}
 		s.mu.Unlock()
+		if again {
+			go s.push(ctx, "changed during the previous push")
+		}
 	}()
 	v := s.prm().ConfigVersion
 	s.log.Info("pushing config", "version", v, "reason", reason)

@@ -384,3 +384,47 @@ func TestConfigPackages(t *testing.T) {
 		})
 	}
 }
+
+func TestOpSettings(t *testing.T) {
+	for name, s := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			set := func(k, v string) {
+				if err := s.SetOpSetting(ctx, OpSetting{Key: k, Value: json.RawMessage(v), SetBy: "tim", SetAt: t0, Reason: "test"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			set("point/P05/enabled", "false")
+			set("point/P05/priority", "4")
+			set("point/P05/priority", "2") // replaces
+			ops, err := s.OpSettings(ctx)
+			if err != nil || len(ops) != 2 {
+				t.Fatalf("settings %+v %v", ops, err)
+			}
+			for _, o := range ops {
+				if o.Key == "point/P05/priority" && string(o.Value) != "2" {
+					t.Errorf("priority %s", o.Value)
+				}
+			}
+			s.DeleteOpSetting(ctx, "point/P05/enabled")
+			if ops, _ := s.OpSettings(ctx); len(ops) != 1 {
+				t.Errorf("after delete %+v", ops)
+			}
+			r := &OpRequest{Key: "alarm/default/co_ppm/warning", Old: json.RawMessage("30"), New: json.RawMessage("25"), Reason: "heating watch",
+				RequestedBy: "tim", RequestedAt: t0, State: ReqPending}
+			if err := s.AddOpRequest(ctx, r); err != nil || r.ID == 0 {
+				t.Fatal(err)
+			}
+			if err := s.DecideOpRequest(ctx, r.ID, ReqApplied, "jo", t0.Add(time.Minute), "ok"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.OpRequest(ctx, r.ID)
+			if err != nil || got.State != ReqApplied || got.DecidedBy != "jo" || string(got.New) != "25" || !got.DecidedAt.Equal(t0.Add(time.Minute)) {
+				t.Errorf("request %+v %v", got, err)
+			}
+			if rs, _ := s.OpRequests(ctx, 10); len(rs) != 1 {
+				t.Errorf("requests %+v", rs)
+			}
+		})
+	}
+}

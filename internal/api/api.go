@@ -85,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	operator, technician := s.control(auth.RoleOperator), s.control(auth.RoleTechnician)
 	siteAdmin, engineer := s.control(auth.RoleSiteAdmin), s.control(auth.RoleEngineer)
 	signedOn := s.need(auth.RoleOperator)
+	technicianOrAbove := technician // settings: the kind's own role is checked per request
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
@@ -116,6 +117,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stations", s.need(auth.RoleSiteAdmin)(s.stationList))
 	mux.HandleFunc("POST /api/stations", s.need(auth.RoleSiteAdmin)(s.stationApprove)) // approving this browser needs no approved station
 	mux.HandleFunc("POST /api/stations/{id}/revoke", siteAdmin(s.stationRevoke))
+	mux.HandleFunc("GET /api/settings", view(s.settingsView))
+	mux.HandleFunc("POST /api/settings", technicianOrAbove(s.settingChange))
+	mux.HandleFunc("POST /api/settings/requests/{id}/approve", siteAdmin(s.settingDecide(true)))
+	mux.HandleFunc("POST /api/settings/requests/{id}/reject", technicianOrAbove(s.settingDecide(false)))
 	mux.HandleFunc("GET /api/pid", view(s.pidList))
 	mux.HandleFunc("GET /api/pid/{sheet}", view(s.pidSheet))
 	mux.HandleFunc("GET /api/calgases/{bank}", view(s.calGases))

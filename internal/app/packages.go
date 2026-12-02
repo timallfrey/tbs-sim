@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
@@ -25,7 +26,7 @@ var (
 	ErrPackageRefused = errors.New("package refused")
 	ErrPackageState   = errors.New("package is not in the right state for that")
 	ErrNotSafe        = errors.New("not at a safe point to activate")
-	ErrActivating     = errors.New("an activation is already in progress")
+	ErrActivating     = errors.New("an activation or parameter push is already in progress; try again in a moment")
 )
 
 // ActivationVerifyTimeout is how long activation waits for the PLC to
@@ -181,7 +182,7 @@ func (s *Service) PackageDetail(ctx context.Context, id int64) (*PackageDetail, 
 		d.Problem = err.Error()
 		return d, nil
 	}
-	cur := s.conf()
+	cur := s.baseConfig()
 	d.Changes = config.Diff(cur, c.Config)
 	d.Changes = append(d.Changes, pidChanges(cur, c.Sheets)...)
 	d.Warnings = append(d.Warnings, c.Warnings...)
@@ -315,12 +316,29 @@ func (s *Service) ActivatePackage(ctx context.Context, user *historian.User, id 
 	}
 	target := fmt.Sprintf("package #%d v%d", id, rec.ConfigVersion)
 
+	// The operational settings carry over where they still fit the new
+	// package; the rest are reset (PLAN.md §15.1).
+	ops, err := s.store.OpSettings(ctx)
+	if err != nil {
+		return err
+	}
+	eff, effPrm, dropped, err := effective(c.Config, ops)
+	if err != nil {
+		return fmt.Errorf("%w: operational settings don't fit the package: %v", ErrPackageRefused, err)
+	}
+
+	// A parameter push (e.g. from an operational setting) finishes first.
 	s.mu.Lock()
+	for wait := time.Now().Add(10 * time.Second); s.pushing && !s.activating && time.Now().Before(wait); {
+		s.mu.Unlock()
+		time.Sleep(50 * time.Millisecond)
+		s.mu.Lock()
+	}
 	if s.activating || s.pushing {
 		s.mu.Unlock()
 		return ErrActivating
 	}
-	if err := s.safePointLocked(c.Params); err != nil {
+	if err := s.safePointLocked(effPrm); err != nil {
 		s.mu.Unlock()
 		s.AuditAction(user, "config-activate", target, "refused: "+err.Error(), "")
 		return err
@@ -344,7 +362,7 @@ func (s *Service) ActivatePackage(ctx context.Context, user *historian.User, id 
 	}
 
 	s.log.Info("activating config package", "id", id, "version", rec.ConfigVersion, "user", user.Username)
-	if err := s.plc.WriteParamStage(ctx, *c.Params); err != nil {
+	if err := s.plc.WriteParamStage(ctx, *effPrm); err != nil {
 		return fail(err)
 	}
 	ack, err := s.cmd.send(ctx, contract.Cmd{Code: int32(contract.CmdWriteParams), User: int32(user.ID)}, "config-activate")
@@ -360,18 +378,18 @@ func (s *Service) ActivatePackage(ctx context.Context, user *historian.User, id 
 	s.cfgState.Activating = fmt.Sprintf("activating v%d: waiting for the PLC to confirm", rec.ConfigVersion)
 	s.changed()
 	s.mu.Unlock()
-	want := c.Params.Checksum()
+	want := effPrm.Checksum()
 	deadline := time.Now().Add(ActivationVerifyTimeout)
 	for {
 		s.mu.Lock()
 		sys := s.tags.System
 		s.mu.Unlock()
-		if sys.ConfigVersion == c.Params.ConfigVersion && sys.ConfigChecksum == want && !sys.Unconfigured {
+		if sys.ConfigVersion == effPrm.ConfigVersion && sys.ConfigChecksum == want && !sys.Unconfigured {
 			break
 		}
 		if time.Now().After(deadline) {
 			return fail(fmt.Errorf("the PLC didn't report v%d checksum %s within %v (it reports v%d checksum %s)",
-				c.Params.ConfigVersion, checksumHex(want), ActivationVerifyTimeout, sys.ConfigVersion, checksumHex(sys.ConfigChecksum)))
+				effPrm.ConfigVersion, checksumHex(want), ActivationVerifyTimeout, sys.ConfigVersion, checksumHex(sys.ConfigChecksum)))
 		}
 		select {
 		case <-ctx.Done():
@@ -386,8 +404,17 @@ func (s *Service) ActivatePackage(ctx context.Context, user *historian.User, id 
 	}
 	rec.State, rec.ActivatedBy, rec.ActivatedAt, rec.Data = historian.PkgActive, user.Username, &at, nil
 	prev := s.conf().Version
+	for _, op := range ops {
+		for _, d := range dropped {
+			if strings.HasPrefix(d, op.Key+" = ") {
+				s.store.DeleteOpSetting(ctx, op.Key)
+				s.AuditAction(user, "setting-reset", op.Key, "reset by the new config package", d)
+			}
+		}
+	}
 	s.mu.Lock()
-	s.applyConfigLocked(c.Config, c.Params, rec)
+	s.base = c.Config
+	s.applyConfigLocked(eff, effPrm, rec)
 	s.activating = false
 	s.activationFailed = ""
 	s.cfgState.Activating = ""

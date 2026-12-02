@@ -185,6 +185,7 @@ type Store interface {
 
 	Users
 	Packages
+	Settings
 
 	TouchStatus(ctx context.Context, now time.Time) error
 	SetShutdown(ctx context.Context, reason string, at time.Time) error // reason "" clears it
@@ -217,6 +218,8 @@ type Memory struct {
 	current  map[string]json.RawMessage
 	status   AppStatus
 	pkgs     []ConfigPackage
+	ops      []OpSetting
+	reqs     []OpRequest
 }
 
 // NewMemory returns an in-memory store.

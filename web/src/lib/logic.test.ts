@@ -58,7 +58,7 @@ function state(over: Partial<State> = {}): State {
   return {
     site: "t",
     plc: { connected: true, comms_ok: true, heartbeat: 1, clock: "2026-01-01T00:00:00Z", app_heartbeat_ok: true, last_update: "" },
-    config: { app_version: 1, app_checksum: "", plc_version: 1, plc_checksum: "", running_defaults: false, unconfigured: false, program_version: 2, app_program: 2, in_sync: true, auto_push: true },
+    config: { app_version: 1, app_checksum: "", plc_version: 1, plc_checksum: "", running_defaults: false, unconfigured: false, program_version: 2, app_program: 2, in_sync: true, auto_push: true, pending_settings: 0 },
     room: { haz_power_ok: true, haz_voltage_present: true, sample_pump_permit: true, fan_ok: true, alarms: [] },
     ups: { on_battery: false, low_battery: false, bypass: false, runtime_min: 60 },
     banks: [],

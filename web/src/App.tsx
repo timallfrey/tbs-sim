@@ -13,6 +13,7 @@ import { Explosibility } from "./pages/Explosibility";
 import { MapView } from "./pages/MapView";
 import { Configuration } from "./pages/Configuration";
 import { Mimic } from "./pages/Mimic";
+import { Settings } from "./pages/Settings";
 import { Users } from "./pages/Users";
 import { Overview } from "./pages/Overview";
 import { Points } from "./pages/Points";
@@ -74,6 +75,9 @@ export function App() {
         <NavLink to={to("/explosibility")}>Explosibility</NavLink>
         <NavLink to={to("/alarms")}>Alarms</NavLink>
         <NavLink to={to("/mimic")}>Maintenance</NavLink>
+        <NavLink to={to("/settings")}>
+          Settings{live.state?.config.pending_settings ? <span className="badge">{live.state.config.pending_settings}</span> : null}
+        </NavLink>
         {can("site_admin") && <NavLink to={to("/users")}>Users</NavLink>}
         {can("engineer") && <NavLink to={to("/configuration")}>Configuration</NavLink>}
       </nav>
@@ -88,6 +92,7 @@ export function App() {
           <Route path="/mimic/:bank" element={<Mimic />} />
           <Route path="/configuration" element={<Configuration />} />
           <Route path="/users" element={<Users />} />
+          <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<div className="empty">Not found.</div>} />
         </Routes>
       </main>

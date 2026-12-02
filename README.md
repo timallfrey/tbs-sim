@@ -90,6 +90,15 @@ The same simulated PLC program runs a 2×20 bench, then the site is re-specced a
 
 Activation is refused while any bank is in Maintenance or running a route (a topology change needs every bank in Auto). Rolling back is approving and activating package v1 again.
 
+## Operational settings
+
+The **Settings** tab (anyone can look) is where a site changes what it may without a config package:
+
+- **Points:** a Technician enables or disables a point and sets its priority. **Disabling needs a second person.**
+- **Alarm levels:** a Site Admin moves a warning or alarm level within the range the config package allows. Levels without a range are fixed. **CO, CO2, CH4 and O2 levels need a second person.**
+- A request waiting for a second person shows on the tab's badge. Another Site Admin approves it in **Approvals** (asking for their PIN); the requester can withdraw it. Requests expire after 24 h.
+- Every change is audited with the old value, the new value and the reason. Changes to points reach the PLC through the normal parameter push.
+
 ## Signing on
 
 **Viewing never needs a sign-on.** Every page is visible to anyone; signing off, or 15 minutes without activity, returns the station to viewing.

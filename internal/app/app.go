@@ -58,7 +58,8 @@ type Options struct {
 // Service is the running app core.
 type Service struct {
 	o      Options
-	cfg    atomic.Pointer[config.Config] // the active engineering config (swapped only by activation)
+	cfg    atomic.Pointer[config.Config] // effective config: the active package's, with operational settings applied
+	base   *config.Config                // the active package's own config (s.mu); swapped only by activation
 	log    *slog.Logger
 	store  historian.Store
 	hub    *live.Hub
@@ -82,8 +83,10 @@ type Service struct {
 	stateVer         uint64
 	cfgState         ConfigState
 	pushing          bool
+	repush           bool   // the desired block changed during a push: push again when it ends
 	activating       bool   // a package activation is pushing and verifying
 	activationFailed string // last activation failure, until the PLC is back in sync
+	pendingSettings  int    // operational setting requests awaiting a second person
 	pushedKey        string // params pushed automatically since connect, to avoid loops
 
 	ranges  rangeState                      // range-selection hysteresis per point
@@ -134,8 +137,18 @@ func New(o Options) (*Service, error) {
 		samplingSince: map[string]time.Time{}, bankSampling: map[string]bool{},
 		userNames: map[int32]string{},
 	}
+	s.base = o.Config
 	s.cfg.Store(o.Config)
 	s.params.Store(params)
+	lctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.loadSettings(lctx); err != nil {
+		return nil, err
+	}
+	params = s.prm()
+	s.revisit = revisitEstimates(s.conf(), params)
+	s.watch = watch.New(s.conf())
+	s.countPending(lctx)
 	s.cmd = newCommander(o.PLC, o.Store, o.Log, o.CmdTimeout, o.Now)
 	s.writer = newWriter(o.Store, o.Log)
 	s.cfgState = ConfigState{
@@ -145,8 +158,12 @@ func New(o Options) (*Service, error) {
 	return s, nil
 }
 
-// Config returns the active engineering config.
+// Config returns the effective config: the active package's, with the
+// operational settings applied.
 func (s *Service) Config() *config.Config { return s.conf() }
+
+// BaseConfig returns the active package's own config.
+func (s *Service) BaseConfig() *config.Config { return s.baseConfig() }
 
 func (s *Service) conf() *config.Config  { return s.cfg.Load() }
 func (s *Service) prm() *contract.Params { return s.params.Load() }

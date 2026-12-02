@@ -140,6 +140,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 - `internal/alarms`: the alarm engine (pure, deterministic, time passed in). `internal/app/alarms.go` wires it in: per-reading evaluation, condition sync, the suppression policy, outage/gap recording, UPS shutdown.
 - `internal/calc/fire.go` and `trajectory.go`: fire indicators and the Coward trajectory projection.
 - Scenario end-to-end tests: `internal/app/scenario_test.go` (sim → tag server → client → app), about 25 s; skipped with `go test -short`.
+- `internal/app/settings.go`: operational settings: overrides on the package config (the effective config is what the app runs and pushes), engineered limits (`adjust` ranges), the two-person rule, approvals, re-application after activation. `internal/historian/settings.go` stores them; `internal/api/settings.go` and `web/src/pages/Settings.tsx` expose them.
 - `internal/app/values.go`: per-reading reported values (range selection with per-point hysteresis, Coward zone) and revisit estimates.
 - `web/src`:
   - `api/types.ts` mirrors the server JSON; keep it in step with `internal/app/state.go` and `internal/historian`.

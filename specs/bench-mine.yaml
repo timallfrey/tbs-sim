@@ -712,6 +712,9 @@ alarm_profiles:
         alarm:
           above: 2
           deadband: 0.05
+        adjust:
+          - 0.5
+          - 2.5
       co_ppm:
         warning:
           above: 30
@@ -719,6 +722,9 @@ alarm_profiles:
         alarm:
           above: 50
           deadband: 2
+        adjust:
+          - 10
+          - 100
       co2_pct:
         warning:
           above: 0.5
@@ -726,6 +732,9 @@ alarm_profiles:
         alarm:
           above: 1.25
           deadband: 0.05
+        adjust:
+          - 0.25
+          - 2
       graham:
         warning:
           above: 0.5
@@ -733,6 +742,9 @@ alarm_profiles:
         alarm:
           above: 1
           deadband: 0
+        adjust:
+          - 0.2
+          - 2
       o2_pct:
         warning:
           below: 19.5
@@ -740,6 +752,9 @@ alarm_profiles:
         alarm:
           below: 19
           deadband: 0.1
+        adjust:
+          - 18
+          - 20
     coward:
       warning:
         - fuel-rich
@@ -756,6 +771,9 @@ alarm_profiles:
         alarm:
           above: 100
           deadband: 5
+        adjust:
+          - 20
+          - 200
       graham:
         warning:
           above: 0.5

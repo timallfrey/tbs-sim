@@ -243,6 +243,10 @@ type AlarmProfile struct {
 type MetricLevels struct {
 	Warning *Limit `yaml:"warning" json:"warning"`
 	Alarm   *Limit `yaml:"alarm" json:"alarm"`
+	// Adjust is the engineered range operators may move these levels
+	// within, as an operational setting (PLAN.md §15.1). Without it the
+	// levels are fixed by the package.
+	Adjust *[2]float64 `yaml:"adjust" json:"adjust,omitempty"`
 }
 
 // Limit trips when the value is at or above Above, or at or below Below
@@ -252,6 +256,17 @@ type Limit struct {
 	Above    *float64 `yaml:"above" json:"above,omitempty"`
 	Below    *float64 `yaml:"below" json:"below,omitempty"`
 	Deadband float64  `yaml:"deadband" json:"deadband,omitempty"`
+}
+
+// Threshold is the limit's value (above or below), or nil.
+func (l *Limit) Threshold() *float64 {
+	switch {
+	case l == nil:
+		return nil
+	case l.Above != nil:
+		return l.Above
+	}
+	return l.Below
 }
 
 // CowardAlarms raise on explosibility zones (calc.CowardZone names).

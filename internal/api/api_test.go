@@ -607,3 +607,45 @@ func TestPackageAPI(t *testing.T) {
 		t.Errorf("P&ID after activation: %d sheets, want overview + 4 banks", len(idx.Sheets))
 	}
 }
+
+// Operational settings over HTTP: by role; a second person approves, with
+// their PIN.
+func TestSettingsAPI(t *testing.T) {
+	b := newBench(t)
+	op, tech, sa := client(t, b.base, "op"), client(t, b.base, "tech"), client(t, b.base, "sa")
+	if code := post(t, op, b.base+"/api/settings", `{"kind":"point_priority","target":"P07","value":2,"reason":"x"}`, nil); code != http.StatusForbidden {
+		t.Errorf("operator setting: %d", code)
+	}
+	if code := post(t, tech, b.base+"/api/settings", `{"kind":"alarm_level","target":"default/graham/warning","value":0.7,"reason":"x"}`, nil); code != http.StatusForbidden {
+		t.Errorf("technician alarm level: %d", code)
+	}
+	if code := post(t, tech, b.base+"/api/settings", `{"kind":"point_priority","target":"P07","value":2}`, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("no reason: %d", code)
+	}
+	if code := post(t, tech, b.base+"/api/settings", `{"kind":"point_priority","target":"P07","value":2,"reason":"watch it"}`, nil); code != http.StatusOK {
+		t.Errorf("priority: %d", code)
+	}
+	var req historian.OpRequest
+	if code := post(t, tech, b.base+"/api/settings", `{"kind":"point_enabled","target":"P05","value":0,"reason":"tube damaged"}`, &req); code != http.StatusAccepted || req.State != "pending" {
+		t.Fatalf("disable: %d %+v", code, req)
+	}
+	url := fmt.Sprintf("%s/api/settings/requests/%d/approve", b.base, req.ID)
+	if code := post(t, tech, url, `{"pin":"`+pins["tech"]+`"}`, nil); code != http.StatusForbidden {
+		t.Errorf("technician approving: %d", code)
+	}
+	if code := post(t, sa, url, `{"pin":"000000"}`, nil); code != http.StatusUnauthorized {
+		t.Errorf("approve with a wrong PIN: %d", code)
+	}
+	if code := post(t, sa, url, `{"pin":"`+pins["sa"]+`","note":"ok"}`, nil); code != http.StatusOK {
+		t.Errorf("approve: %d", code)
+	}
+	var v app.SettingsView
+	if get(t, b.base+"/api/settings", &v); len(v.Requests) != 2 || v.Requests[0].State != "applied" || v.Requests[0].DecidedBy != "sa" {
+		t.Errorf("settings view requests %+v", v.Requests)
+	}
+	for _, p := range v.Points {
+		if p.ID == "P05" && (p.Enabled || !p.BaseEnabled) {
+			t.Errorf("P05 %+v", p)
+		}
+	}
+}

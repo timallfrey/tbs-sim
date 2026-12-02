@@ -92,6 +92,48 @@ export interface PLCState {
   comms_lost_since?: string;
 }
 
+/** Operational settings (PLAN.md §15.1). */
+export interface PointSetting {
+  id: string;
+  name: string;
+  bank: string;
+  enabled: boolean;
+  priority: number;
+  base_enabled: boolean;
+  base_priority: number;
+}
+
+export interface AlarmSetting {
+  profile: string;
+  metric: string;
+  level: "warning" | "alarm";
+  direction: "above" | "below";
+  value: number;
+  base: number;
+  adjust?: [number, number];
+  safety: boolean;
+}
+
+export interface OpRequest {
+  id: number;
+  key: string;
+  old: unknown;
+  new: unknown;
+  reason: string;
+  requested_by: string;
+  requested_at: string;
+  state: "pending" | "applied" | "rejected" | "cancelled" | "expired";
+  decided_by?: string;
+  decided_at?: string;
+  note?: string;
+}
+
+export interface SettingsView {
+  points: PointSetting[];
+  alarms: AlarmSetting[];
+  requests: OpRequest[];
+}
+
 export interface PackageInfo {
   id: number;
   version: number;
@@ -163,6 +205,7 @@ export interface ConfigState {
   in_sync: boolean;
   package?: PackageInfo; // the active config package
   activating?: string; // a package activation in progress
+  pending_settings: number; // operational setting requests awaiting a second person
   mismatch?: string;
   auto_push: boolean;
   last_push?: string;

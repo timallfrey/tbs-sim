@@ -1027,8 +1027,8 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Spare manifold ports: are they unfitted point numbers (current numbering), or does every port in a bank's block always have a tube?
 - [ ] Design revision TBS-STD rev 1 (`internal/design/designs/tbs-std-r1.yaml`): standard analyser ranges, default range switching, timings, fault bands, and the design envelope bounds are all placeholders copied from the bench configs.
 - [ ] Signing: who holds the production signing key, on what (HSM, YubiKey, offline laptop), and how a site's trust list is installed and rotated. The PoC uses a dev Ed25519 key.
-- [ ] Two-person approval (§18): exactly which changes need it (safety-gas alarm levels, disabling a point, anything else?), can the requester approve their own change from another account, and how long does a pending request live?
-- [ ] Alarm limits envelope: for each profile and gas, which bounds may operators move a level within, and who sets them (Engineer in the package)?
+- [ ] Two-person approval (M5.6 as built, review §15.4): disabling a point and any CO/CO2/CH4/O2 level change; approver is a different Site Admin or Engineer; requests expire after 24 h. Should priority changes or ratio levels need it too? Should an approval re-check with the requester present (on the same station)?
+- [ ] Alarm limits envelope: as built, each profile metric may carry an engineered `adjust: [min, max]` range in the package (Engineer). The example ranges are placeholders: which bounds do sites accept for each profile and gas?
 - [ ] Station permissions (M5.6 decision, review): a station is a browser holding a registered token that a Site Admin approves at the station itself; loopback counts as approved on the bench (`-local-station`). Is a browser token enough on site networks, or do sites want client certificates or fixed IPs? Are alarm acknowledgements "control" (approved stations only, as built)?
 - [ ] Soft PLC fallback: which sites would qualify, and what would have to change (the contract stays the same).
 
@@ -1142,6 +1142,17 @@ tbs/
   - `manifest.sig`: an Ed25519 signature over the exact `manifest.json` bytes, with the key ID.
 - The server recomputes the parameter block from `config.yaml`. It must match `params.json`, checksum included, or the package is refused.
 - **Keys:** the PoC uses a dev signing key. The private key lives outside the repo; the public key is in `keys/`. Tests generate throwaway keys. Production key custody is an open question (§12).
+
+### 15.4 Operational settings as built (M5.6 step 2)
+
+- **What:** point enabled and priority (Technician), and alarm warning/alarm levels (Site Admin). Each is an **override** stored by key (`point/P05/enabled`, `alarm/default/co_ppm/warning`) on top of the active package's config. The app runs the **effective config** (package + overrides): the alarm engine and HMI use it, and its parameter block is what the PLC is pushed and checked against. The package's own config is kept as the base, for diffs and rollbacks.
+- **Engineered limits:** an alarm level is adjustable only if its metric has an `adjust: [min, max]` range in the config package, and only within it. Levels still have to validate (warning no more severe than alarm). Point priorities stay within the PLC write guard. Nothing else (device mapping, topology, tubes, profiles) is an operational setting.
+- **Two-person rule:** disabling a point, and any level on a safety gas (CO, CO2, CH4, O2), create a pending request. A different Site Admin (or Engineer) approves it with their PIN; the requester can't, but may withdraw it. Requests expire after 24 h. Enabling a point, priorities, and ratio levels (Graham's etc.) apply at once. The live state carries the pending count, shown as a badge on the Settings tab.
+- **Applying:** the effective config is rebuilt. If the parameter block changed, it is pushed through the one command path (it takes effect at each bank's next point change). A change made during a push queues another push. Setting a value back to the package's removes the override.
+- **Audit:** request, approve, reject, withdraw, apply and reset entries, each with old → new and the reason; events in the log too.
+- **Activation:** a new package's effective config (its own plus the overrides that still fit) is what activation pushes and verifies. Overrides that no longer fit (point gone, profile gone, outside the new range) are removed and audited as `setting-reset`. Activation now waits up to 10 s for a push already in flight.
+- **HMI:** a **Settings** tab, viewable by anyone, with Points (enable, priority), Alarm levels (value, package value, allowed range, 2-person marks) and Approvals (approve with PIN, reject, withdraw).
+- **Placeholders:** the example configs' `adjust` ranges are VERIFY placeholders.
 
 ## 16. Norditech Engineering Tool (decided 2026-12-02)
 

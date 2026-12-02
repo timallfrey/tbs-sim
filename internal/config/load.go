@@ -48,6 +48,20 @@ func Parse(b []byte) (*Config, error) {
 
 var nonID = regexp.MustCompile(`[^a-z0-9]+`)
 
+// Clone returns an independent, validated copy (for layering operational
+// settings over the active package's config).
+func (c *Config) Clone() (*Config, error) {
+	b, err := yaml.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(b)
+}
+
+// Check validates a config again after changes (e.g. operational settings
+// applied to a clone).
+func (c *Config) Check() error { return c.validate() }
+
 // prepare applies defaults, validates, and assigns contract numbers.
 func (c *Config) prepare() error {
 	c.applyDefaults()

@@ -1,4 +1,4 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, PackageDetail, PidIndex, PointValue, SiteConfig, Station, User } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, OpRequest, PackageDetail, PidIndex, PointValue, SettingsView, SiteConfig, Station, User } from "./types";
 
 /** An HTTP error with the server's message and status. */
 export class ApiError extends Error {
@@ -59,6 +59,10 @@ export const api = {
   logout: () => post<Me>("/api/auth/logout", {}),
   command: (c: OperatorCommand) => post<CommandResult>("/api/commands", c),
   pidIndex: () => get<PidIndex>("/api/pid"),
+  settings: () => get<SettingsView>("/api/settings"),
+  changeSetting: (c: { kind: string; target: string; value: number; reason: string }) => post<OpRequest>("/api/settings", c),
+  decideSetting: (id: number, approve: boolean, pin: string, note: string) =>
+    post<{ result: string }>(`/api/settings/requests/${id}/${approve ? "approve" : "reject"}`, { pin, note }),
   packages: () => get<ConfigPackage[]>("/api/packages"),
   packageDetail: (id: number) => get<PackageDetail>(`/api/packages/${id}`),
   importPackage: async (file: Blob) => {

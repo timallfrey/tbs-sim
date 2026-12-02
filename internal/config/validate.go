@@ -448,6 +448,16 @@ func (c *Config) validateAlarms(v *validator) {
 					v.add(mp+"."+l.name+".deadband", "must not be negative")
 				}
 			}
+			if r := lv.Adjust; r != nil {
+				if r[0] > r[1] {
+					v.add(mp+".adjust", "[%g, %g]: min above max", r[0], r[1])
+				}
+				for _, l := range []*Limit{lv.Warning, lv.Alarm} {
+					if x := l.Threshold(); x != nil && (*x < r[0] || *x > r[1]) {
+						v.add(mp, "level %g outside its adjust range [%g, %g]", *x, r[0], r[1])
+					}
+				}
+			}
 			if w, a := lv.Warning, lv.Alarm; w != nil && a != nil {
 				switch {
 				case w.Above != nil && a.Above != nil && *a.Above < *w.Above:
