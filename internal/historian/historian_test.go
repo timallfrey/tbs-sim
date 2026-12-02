@@ -302,3 +302,48 @@ func TestUsersSessionsAudit(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigPackages(t *testing.T) {
+	for name, s := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			if _, err := s.ActivePackage(ctx); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("no active package yet: %v", err)
+			}
+			add := func(hash string, v int) *ConfigPackage {
+				p := &ConfigPackage{Hash: hash, SiteID: "bench-mine", ConfigVersion: v, Design: "TBS-STD rev 1", ProgramVersion: 2,
+					ParamsChecksum: "be00f556", KeyID: "k1", State: PkgImported, ImportedBy: "eng", ImportedAt: t0,
+					Manifest: json.RawMessage(`{"format":1}`), Data: []byte("zip-" + hash)}
+				if err := s.AddPackage(ctx, p); err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			a, b := add("h1", 1), add("h2", 2)
+			if err := s.AddPackage(ctx, &ConfigPackage{Hash: "h1", State: PkgImported, Manifest: json.RawMessage(`{}`), ImportedAt: t0, Data: []byte("x")}); !errors.Is(err, ErrDuplicatePackage) {
+				t.Errorf("duplicate import: %v", err)
+			}
+			if err := s.ApprovePackage(ctx, a.ID, "eng", t0.Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ActivatePackage(ctx, a.ID, "eng", t0.Add(2*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			s.ApprovePackage(ctx, b.ID, "eng2", t0.Add(3*time.Minute))
+			if err := s.ActivatePackage(ctx, b.ID, "eng2", t0.Add(4*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			act, err := s.ActivePackage(ctx)
+			if err != nil || act.ID != b.ID || string(act.Data) != "zip-h2" || act.ActivatedBy != "eng2" || !act.ActivatedAt.Equal(t0.Add(4*time.Minute)) {
+				t.Fatalf("active %+v %v", act, err)
+			}
+			list, _ := s.ListPackages(ctx)
+			if len(list) != 2 || list[0].ID != b.ID || list[1].State != PkgSuperseded || list[1].ApprovedAt != nil || list[0].Data != nil {
+				t.Errorf("list %+v", list)
+			}
+			if _, err := s.Package(ctx, 999); !errors.Is(err, ErrNotFound) {
+				t.Errorf("missing package: %v", err)
+			}
+		})
+	}
+}

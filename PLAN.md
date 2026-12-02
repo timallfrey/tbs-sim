@@ -1182,7 +1182,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 2. ✅ Sim PLC takes topology from parameters, with the topology-change rule once agreed (§12). Full standard bench plant. *Done: the PLC part landed in step 1; the plant in §16.6.*
 3. ✅ P&ID layout functions in `internal/pid`, replacing `layouts/standard.yaml`, with the binding check and overrides. The site HMI renders them through `web/src/pid/`. *Done: §16.7.*
 4. ✅ `internal/cfgpkg`: package build, sign, verify; dev key tooling. *Done: §16.8.*
-5. Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages.
+5. ✅ Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages. *Done: §16.9.*
 6. `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test.
 7. `tbs-eng` backend and UI: configurator, site details, preview with overrides, outputs, sim test, export.
 8. Heating scenario and the end-to-end demo test (spec → package → server → sim → HMI), plus README.
@@ -1227,6 +1227,27 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 - **Keys:** PEM Ed25519 (PKCS#8 private, PKIX public). The key ID is the first 16 hex digits of the public key's SHA-256. A trust directory holds `*.pub` files. `make dev-key` creates `~/.config/tbs-eng/dev-signing.key` (mode 0600, never overwritten) and puts the public key in `keys/`, whose `.gitignore` blocks `*.key`.
 - **Site ID:** configs gain `site.id` (default: the name as a slug). The example configs are all `bench-mine`, so 2×20 → 4×10 counts as the same site.
 - **CLI:** `tbs-eng keygen | pack | verify`; `make pack CONFIG=…` signs a package with the dev key. A package straight from a config records its design as "none (hand-written config)"; the Engineering Tool fills that in from step 6.
+
+### 16.9 Step 5 as built
+
+- **Store:** `config_packages` (migration 0005) holds every imported package: its bytes, manifest, state (imported → approved → active → superseded) and who moved it there, and when. A unique index allows only one active package. Importing the same bytes twice is refused.
+- **Start-up:** `tbs-server` no longer takes `-config`. It loads the active package and re-verifies and re-validates it at every start; one that no longer passes (key removed from the trust list, program version changed) stops the server. With no active package, `-bootstrap PACKAGE` installs one, recorded as imported, approved and activated by "bootstrap". `make server` packs `CONFIG` with the dev key for this.
+- **Import:** read, verify, validate (§16.8), and the site ID must match the running site. Refusals are audited and logged as events.
+- **Review:** `config.Diff` lists changes in words by section (Site, Topology, Points, Analysers, Timing and faults, Alarms, Map, P&ID), headed by the arrangement ("2×20 → 4×10"). The P&ID part compares sheets and symbol counts.
+- **Approve:** imported or superseded packages only; re-verified first. A superseded package must be approved again before a rollback.
+- **Activate:** approved only, re-verified, and the user's password is asked again (a PIN from M5.6). Then:
+  1. **Safe point:** PLC comms up and the right program. If the topology changes, every bank must be in Auto with no route; otherwise it is refused with the reason (e.g. "bank A is in Maintenance").
+  2. **Push:** `TBS_ParamStage` plus `WriteParams` through the commander, the one command path.
+  3. **Verify:** wait up to 20 s for the PLC to report exactly the new version and checksum.
+  4. **Swap:** only then does the store record it active (the previous one superseded) and the app swap its active config and parameters (atomic pointers) and rebuild everything derived from them: watcher, revisit estimates, range hysteresis, per-point state for points that are gone, bank sampling clocks.
+  - While activating, config sync doesn't flag the PLC's change as a mismatch and never pushes the old config back.
+  - **On failure** the previous config stays active, an alarm `sys:activation` is raised and stays until the PLC is back in sync, and auto-push restores the PLC to the active config.
+  - Every step is audited.
+- **Roles:** new `engineer` role (admin has every role, for the bench). All `/api/packages` routes need it.
+- **HMI:** a **Configuration** tab for engineers shows the active package, the package list, and a drawer per package: manifest, warnings, changes by section, approve, and activate with the password. The live state carries the active package and any activation in progress. The HMI fetches the site config again whenever the active config changes, so the points list, map, P&ID and drawers follow without a reload.
+- **Tests:** `TestPackageLifecycle` runs sim → tag server → client → app: refusals at import, diff, approval gate, safe-point refusal, 2×20 → 4×10 activation, re-install, then rollback. `TestLoadActive` covers bootstrap, restart and trust removal. `TestPackageAPI` covers roles and password re-entry.
+- **Live check:** real binaries on scratch ports. A 2×20 bench took a signed 4×10 package over HTTP; the sim re-plumbed, all four banks restarted, the HMI showed four bank modules with "Config v2".
+- **Bench note:** `make db-reset` now also clears installed packages, so the next `make server` installs `CONFIG` again.
 
 ## 17. P&ID screens are generated from config (decided 2026-12-02)
 

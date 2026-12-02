@@ -82,7 +82,7 @@ func (s *Service) evaluatePoint(pt *config.Point, v *historian.PointValue) {
 		}
 		s.trend[pt.ID] = tr
 	}
-	prof := s.cfg.PointAlarmProfile(pt)
+	prof := s.conf().PointAlarmProfile(pt)
 	in := alarms.PointInput{
 		Point: pt.ID, Bank: pt.Bank, Valid: v.Valid, Values: map[string]float64{}, OverRange: map[string]bool{},
 		Zone: calc.CowardZone(v.CowardZone),
@@ -149,6 +149,9 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 	if sys.UPSBypass {
 		add("sys:ups-bypass", alarms.KindUPSBypass, alarms.Warning, "", "", "UPS in bypass: no battery protection")
 	}
+	if s.activationFailed != "" {
+		add("sys:activation", alarms.KindConfig, alarms.Alarm, "", "", s.activationFailed)
+	}
 	if !s.cfgState.InSync && s.cfgState.Mismatch != "" {
 		add("sys:config", alarms.KindConfig, alarms.Warning, "", "", "PLC configuration: "+s.cfgState.Mismatch)
 	}
@@ -163,7 +166,7 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 	if n := s.writer.dropped.Load(); n > 0 {
 		add("sys:historian", alarms.KindHistorian, alarms.Warning, "", "", fmt.Sprintf("%d historian write(s) lost", n))
 	}
-	for _, b := range s.cfg.Site.Banks {
+	for _, b := range s.conf().Site.Banks {
 		for _, f := range watch.BankFaults(s.tags.Bank[b.Number-1].FaultWord) {
 			sev := alarms.Alarm
 			if f == "Analyser" {
@@ -172,7 +175,7 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 			add("bank:"+b.ID+":"+f, alarms.KindBankFault, sev, b.ID, "", fmt.Sprintf("Bank %s: %s", b.ID, bankFaultText[f]))
 		}
 	}
-	for _, d := range s.cfg.PlantDevices() {
+	for _, d := range s.conf().PlantDevices() {
 		td := &s.tags.Device[d.Number-1]
 		if td.Fault {
 			add("device:"+d.ID, alarms.KindDevice, alarms.Warning, d.Bank, "",
@@ -182,14 +185,14 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 			add("inhibit:"+d.ID, alarms.KindInhibit, alarms.Warning, d.Bank, "", fmt.Sprintf("%s (%s) inhibited: out of service", d.Label, d.ID))
 		}
 	}
-	for _, b := range s.cfg.Site.Banks {
+	for _, b := range s.conf().Site.Banks {
 		for _, a := range b.Analysers {
 			if s.tags.Analyser[a.Number-1].Inhibited {
 				add("inhibit:"+a.ID, alarms.KindInhibit, alarms.Warning, b.ID, "", fmt.Sprintf("Analyser %s inhibited: out of service, bank %s running without it", a.ID, b.ID))
 			}
 		}
 	}
-	for _, in := range s.cfg.PlantInstruments() {
+	for _, in := range s.conf().PlantInstruments() {
 		ta := &s.tags.Analog[in.Number-1]
 		st := contract.AnalogAlarm(ta.AlarmState)
 		if st == contract.AnalogNormal || ta.Quality != 0 {
@@ -205,7 +208,7 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 		}
 		add("instrument:"+in.ID, alarms.KindInstrument, sev, in.Bank, "", fmt.Sprintf("%s %s: %.1f %s", in.Label, dir, ta.Value, in.Unit))
 	}
-	for _, p := range s.cfg.Site.Points {
+	for _, p := range s.conf().Site.Points {
 		tp := &s.tags.Point[p.Number-1]
 		if tp.TubeFault {
 			add(alarms.PointID(p.ID, "tube"), alarms.KindTube, alarms.Warning, p.Bank, p.ID,
@@ -254,7 +257,7 @@ func (s *Service) suppression(r alarms.Record) string {
 	if !bankKnockOn[r.Kind] || r.Bank == "" {
 		return ""
 	}
-	b := s.cfg.Bank(r.Bank)
+	b := s.conf().Bank(r.Bank)
 	if b == nil {
 		return ""
 	}
@@ -269,7 +272,7 @@ func (s *Service) suppression(r alarms.Record) string {
 func (s *Service) syncAlarms() {
 	now := s.clock()
 	if s.connected && !s.stale {
-		for _, b := range s.cfg.Site.Banks {
+		for _, b := range s.conf().Site.Banks {
 			st := contract.BankState(s.tags.Bank[b.Number-1].State)
 			sampling := st == contract.StateSampling
 			if sampling && !s.bankSampling[b.ID] {

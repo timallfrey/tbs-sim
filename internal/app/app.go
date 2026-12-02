@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/alarms"
 	"github.com/timallfrey/tbs-sim/internal/calc"
+	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/contract"
 	"github.com/timallfrey/tbs-sim/internal/historian"
@@ -28,6 +30,12 @@ type Options struct {
 	Store  historian.Store
 	Hub    *live.Hub
 	Log    *slog.Logger
+
+	// Trust is the site's trusted package signing keys (PLAN.md §15).
+	Trust cfgpkg.Trust
+	// Active is the active config package Config came from (nil in tests
+	// that give a bare config).
+	Active *historian.ConfigPackage
 
 	// AutoPush pushes the master config's parameters whenever the PLC's
 	// differ (after a PLC swap, lost retained memory, a new config).
@@ -50,31 +58,33 @@ type Options struct {
 // Service is the running app core.
 type Service struct {
 	o      Options
-	cfg    *config.Config
+	cfg    atomic.Pointer[config.Config] // the active engineering config (swapped only by activation)
 	log    *slog.Logger
 	store  historian.Store
 	hub    *live.Hub
 	plc    plcclient.Client
 	cmd    *commander
 	writer *writer
-	params *contract.Params // desired, from the master config
+	params atomic.Pointer[contract.Params] // desired, from the active config
 
-	mu             sync.Mutex
-	tags           contract.Tags
-	watch          *watch.Watcher
-	connected      bool // transport up
-	stale          bool // heartbeat stalled
-	everConnected  bool
-	commsLostAt    time.Time
-	lastHB         int32
-	lastHBAt       time.Time
-	lastUpdate     time.Time
-	nextAppHB      int32
-	lastTubeSample time.Time
-	stateVer       uint64
-	cfgState       ConfigState
-	pushing        bool
-	pushedKey      string // params pushed automatically since connect, to avoid loops
+	mu               sync.Mutex
+	tags             contract.Tags
+	watch            *watch.Watcher
+	connected        bool // transport up
+	stale            bool // heartbeat stalled
+	everConnected    bool
+	commsLostAt      time.Time
+	lastHB           int32
+	lastHBAt         time.Time
+	lastUpdate       time.Time
+	nextAppHB        int32
+	lastTubeSample   time.Time
+	stateVer         uint64
+	cfgState         ConfigState
+	pushing          bool
+	activating       bool   // a package activation is pushing and verifying
+	activationFailed string // last activation failure, until the PLC is back in sync
+	pushedKey        string // params pushed automatically since connect, to avoid loops
 
 	ranges  rangeState                      // range-selection hysteresis per point
 	latest  map[string]historian.PointValue // newest reported values per point
@@ -116,7 +126,7 @@ func New(o Options) (*Service, error) {
 		return nil, fmt.Errorf("master config: %w", err)
 	}
 	s := &Service{
-		o: o, cfg: o.Config, log: o.Log, store: o.Store, hub: o.Hub, plc: o.PLC, params: params,
+		o: o, log: o.Log, store: o.Store, hub: o.Hub, plc: o.PLC,
 		watch:  watch.New(o.Config),
 		ranges: rangeState{}, latest: map[string]historian.PointValue{},
 		revisit: revisitEstimates(o.Config, params),
@@ -124,16 +134,22 @@ func New(o Options) (*Service, error) {
 		samplingSince: map[string]time.Time{}, bankSampling: map[string]bool{},
 		userNames: map[int32]string{},
 	}
+	s.cfg.Store(o.Config)
+	s.params.Store(params)
 	s.cmd = newCommander(o.PLC, o.Store, o.Log, o.CmdTimeout, o.Now)
 	s.writer = newWriter(o.Store, o.Log)
 	s.cfgState = ConfigState{
 		AppVersion: params.ConfigVersion, AppChecksum: checksumHex(params.Checksum()), AutoPush: o.AutoPush,
+		Package: packageInfo(o.Active),
 	}
 	return s, nil
 }
 
-// Config returns the master config.
-func (s *Service) Config() *config.Config { return s.cfg }
+// Config returns the active engineering config.
+func (s *Service) Config() *config.Config { return s.conf() }
+
+func (s *Service) conf() *config.Config  { return s.cfg.Load() }
+func (s *Service) prm() *contract.Params { return s.params.Load() }
 
 // Store returns the historian.
 func (s *Service) Store() historian.Store { return s.store }
@@ -162,7 +178,7 @@ func (s *Service) Run(ctx context.Context) error {
 	s.restoreAlarms(ctx)
 	s.recordOutage(ctx)
 	s.appEvent(ctx, "app", historian.SeverityInfo, "app started", map[string]any{
-		"config_version": s.params.ConfigVersion, "site": s.cfg.Site.Name,
+		"config_version": s.prm().ConfigVersion, "site": s.conf().Site.Name,
 	})
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -206,7 +222,7 @@ func (s *Service) loadLatest(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, v := range vs {
-		if s.cfg.Point(v.PointID) != nil {
+		if s.conf().Point(v.PointID) != nil {
 			s.latest[v.PointID] = v
 		}
 	}
@@ -221,7 +237,7 @@ func (s *Service) State() State {
 }
 
 func (s *Service) stateLocked() State {
-	st := buildState(s.cfg, s.watch, &s.tags, s.latest, s.revisit)
+	st := buildState(s.conf(), s.watch, &s.tags, s.latest, s.revisit)
 	sev := map[string]string{}
 	for _, a := range s.alarms.List() {
 		if a.Point == "" || !a.Active || a.Suppressed != "" || a.Shelved(s.clock()) {
@@ -302,7 +318,7 @@ func (s *Service) onUpdate(ctx context.Context, u plcclient.Update) {
 		s.commsRestored(ctx, now)
 		s.checkClockBehind(ctx, plcTime(t.System.ClockUs))
 		// Record where each bank is now: it may have changed state unseen.
-		for _, b := range s.cfg.Site.Banks {
+		for _, b := range s.conf().Site.Banks {
 			tb := &t.Bank[b.Number-1]
 			ev := historian.Event{
 				Time: plcTime(t.System.ClockUs), Source: historian.SourcePLC, Kind: "state", Severity: historian.SeverityInfo, BankID: b.ID,
@@ -432,11 +448,11 @@ func (s *Service) onWatchEvent(ctx context.Context, t *contract.Tags, e watch.Ev
 
 func (s *Service) onReading(ctx context.Context, t *contract.Tags, e watch.Event) {
 	r := e.Reading
-	pt := s.cfg.Point(e.Point)
+	pt := s.conf().Point(e.Point)
 	if pt == nil {
 		return
 	}
-	bank := s.cfg.Bank(pt.Bank)
+	bank := s.conf().Bank(pt.Bank)
 	age := gasAge(pt, t.Point[pt.Number-1].PurgeFlowLpm)
 	at := plcTime(r.TimeUs)
 	msg := ReadingMsg{Time: at, Point: pt.ID, Bank: bank.ID, Valid: r.Valid, Missed: e.Missed, GasAgeS: age}
@@ -493,7 +509,7 @@ func (s *Service) tubeSamples(at time.Time, t *contract.Tags) {
 	}
 	s.lastTubeSample = at
 	var ts []historian.TubeSample
-	for _, p := range s.cfg.Site.Points {
+	for _, p := range s.conf().Site.Points {
 		tp := &t.Point[p.Number-1]
 		ts = append(ts, historian.TubeSample{
 			Time: at, PointID: p.ID, PurgeFlowLpm: tp.PurgeFlowLpm, PurgeVacuumKPa: tp.PurgeVacuumKPa,

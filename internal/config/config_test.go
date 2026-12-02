@@ -467,3 +467,40 @@ func TestPlantValidation(t *testing.T) {
 		t.Errorf("override %v", g)
 	}
 }
+
+func TestDiff(t *testing.T) {
+	two, err := Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := Diff(two, two); len(d) != 0 {
+		t.Errorf("a config differs from itself: %+v", d)
+	}
+	four, _ := Load(filepath.Join("..", "..", "configs", "4x10.yaml"))
+	d := Diff(two, four)
+	find := func(item string) *Change {
+		for i := range d {
+			if d[i].Item == item {
+				return &d[i]
+			}
+		}
+		return nil
+	}
+	if c := find("Arrangement"); c == nil || c.From != "2×20" || c.To != "4×10" {
+		t.Errorf("arrangement change %+v", c)
+	}
+	if c := find("Bank C"); c == nil || !strings.HasPrefix(c.To, "added: 10 points, C-1") {
+		t.Errorf("bank C %+v", c)
+	}
+	if c := find("P15 bank and port"); c == nil || c.From != "bank A port 15 (point 15)" || c.To != "bank B port 5 (point 15)" {
+		t.Errorf("P15 move %+v", c)
+	}
+	if c := find("Site ID"); c != nil {
+		t.Errorf("same site, but %+v", c)
+	}
+	for _, c := range d {
+		if c.Section == "" || c.Item == "" || c.From == c.To {
+			t.Errorf("bad change %+v", c)
+		}
+	}
+}

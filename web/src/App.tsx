@@ -11,6 +11,7 @@ import { alarmSummary } from "./live/store";
 import { Alarms } from "./pages/Alarms";
 import { Explosibility } from "./pages/Explosibility";
 import { MapView } from "./pages/MapView";
+import { Configuration } from "./pages/Configuration";
 import { Mimic } from "./pages/Mimic";
 import { Overview } from "./pages/Overview";
 import { Points } from "./pages/Points";
@@ -72,6 +73,7 @@ export function App() {
         <NavLink to={to("/explosibility")}>Explosibility</NavLink>
         <NavLink to={to("/alarms")}>Alarms</NavLink>
         <NavLink to={to("/mimic")}>Maintenance</NavLink>
+        {can("engineer") && <NavLink to={to("/configuration")}>Configuration</NavLink>}
       </nav>
       <main>
         {!can("view") ? (
@@ -85,6 +87,7 @@ export function App() {
           <Route path="/alarms" element={<Alarms />} />
           <Route path="/mimic" element={<Mimic />} />
           <Route path="/mimic/:bank" element={<Mimic />} />
+          <Route path="/configuration" element={<Configuration />} />
           <Route path="*" element={<div className="empty">Not found.</div>} />
         </Routes>
         )}

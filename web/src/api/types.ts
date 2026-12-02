@@ -92,6 +92,65 @@ export interface PLCState {
   comms_lost_since?: string;
 }
 
+export interface PackageInfo {
+  id: number;
+  version: number;
+  design: string;
+  key_id: string;
+  activated_by: string;
+  activated_at?: string;
+}
+
+/** A stored config package (PLAN.md §15). */
+export interface ConfigPackage {
+  id: number;
+  hash: string;
+  site_id: string;
+  config_version: number;
+  design: string;
+  program_version: number;
+  params_checksum: string;
+  key_id: string;
+  note?: string;
+  state: "imported" | "approved" | "active" | "superseded";
+  imported_by: string;
+  imported_at: string;
+  approved_by?: string;
+  approved_at?: string;
+  activated_by?: string;
+  activated_at?: string;
+}
+
+export interface PackageManifest {
+  site_id: string;
+  site_name: string;
+  config_version: number;
+  design: { name: string; revision: number };
+  program_version: number;
+  params_checksum: string;
+  tool: string;
+  created_by: string;
+  created_at: string;
+  note?: string;
+  files: Record<string, string>;
+}
+
+export interface ConfigChange {
+  section: string;
+  item: string;
+  from?: string;
+  to?: string;
+}
+
+export interface PackageDetail {
+  package: ConfigPackage;
+  manifest: PackageManifest;
+  changes: ConfigChange[];
+  warnings: string[];
+  problem?: string;
+  blocked?: string;
+}
+
 export interface ConfigState {
   app_version: number;
   app_checksum: string;
@@ -102,6 +161,8 @@ export interface ConfigState {
   program_version: number;
   app_program: number;
   in_sync: boolean;
+  package?: PackageInfo; // the active config package
+  activating?: string; // a package activation in progress
   mismatch?: string;
   auto_push: boolean;
   last_push?: string;

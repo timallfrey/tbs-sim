@@ -22,11 +22,12 @@ const (
 	RoleView      = "view"      // see everything, change nothing
 	RoleOperate   = "operate"   // acknowledge alarms, maintenance mode, device control, routes
 	RoleConfigure = "configure" // push configuration
+	RoleEngineer  = "engineer"  // install, approve and activate config packages (Norditech; PLAN.md §18)
 	RoleAdmin     = "admin"     // all of the above
 )
 
 // AllRoles lists the valid roles.
-var AllRoles = []string{RoleView, RoleOperate, RoleConfigure, RoleAdmin}
+var AllRoles = []string{RoleView, RoleOperate, RoleConfigure, RoleEngineer, RoleAdmin}
 
 // Has reports whether a user holds a role (admin holds every role, and
 // every role includes view). A nil user has no roles.

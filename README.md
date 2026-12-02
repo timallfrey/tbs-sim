@@ -48,7 +48,7 @@ Stopping and restarting either side is fine: the server reconnects to the sim, a
 | Variable     | Default                                       | Meaning                                                                                                               |
 | ------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `SPEED`    | `60`                                        | Sim speed × real time (1–600; `0` = as fast as possible). See [Sim speed](#sim-speed-compresses-everything) below. |
-| `CONFIG`   | `configs/2x20.yaml`                         | Site config. **The sim and the server must use the same one.**                                                  |
+| `CONFIG`   | `configs/2x20.yaml`                         | Site config. The sim builds its bench from it; `make server` signs it into a package and installs that if no package is active yet. |
 | `DB`       | local Postgres                                | `DB=memory` runs the server without a database.                                                                     |
 | `DURATION` | the scenario's length (`make sim`: forever) | Sim time to run, e.g. `DURATION=24h`.                                                                               |
 
@@ -62,6 +62,17 @@ Example configs:
 Every arrangement runs on the same simulated PLC program: the topology is part of the parameter block the server pushes (PLAN.md §4.2).
 
 All the flags are listed by `go run ./cmd/tbs-sim -h` and `go run ./cmd/tbs-server -h`.
+
+## Configuration packages
+
+Engineering config reaches the server only as a **signed config package** (PLAN.md §15). For the bench:
+
+- `make dev-key` (once) makes your dev signing key in `~/.config/tbs-eng/` and puts its public half in `keys/`, the server's trust directory.
+- `make server` signs `CONFIG` into `bin/bench.tbspkg` and starts the server with `-bootstrap`: if no package is active yet, that one is installed. **After that, `CONFIG` no longer changes what the server runs** (with Postgres). Install new packages from the HMI instead, or `make db-reset` to start over.
+- `make pack CONFIG=configs/4x10.yaml OUT=4x10.tbspkg` signs another package. Bump `version:` in the config first: the version identifies it.
+- In the HMI, **Configuration** (needs the `engineer` role; `admin` has it) lists the packages. **Install a package…** checks its signature and contents. Open it to see what it changes, **Approve** it, then **Activate** it (asks for your password again). Activation pushes the parameters, waits for the PLC to confirm them, then switches the HMI over. If the bank arrangement changes, every bank must be in Auto first, and the PLC restarts all banks with a full purge.
+- Rolling back is approving and activating an earlier package again.
+- Packages are refused if they're signed by a key not in `keys/`, changed after signing, made for another site, or made for another PLC program version.
 
 ## Logging in
 
@@ -96,6 +107,7 @@ TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server useradd \
 | `view`      | Look at everything.                                                          |
 | `operate`   | Alarm actions, maintenance mode, device control, routes, calibration checks. |
 | `configure` | Push the site configuration to the PLC.                                      |
+| `engineer`  | Install, approve and activate config packages (Configuration tab).          |
 | `admin`     | All of the above.                                                            |
 
 ## Scenarios

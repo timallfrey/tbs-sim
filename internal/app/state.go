@@ -86,19 +86,21 @@ type PLCState struct {
 
 // ConfigState compares the app's master config with what the PLC runs.
 type ConfigState struct {
-	AppVersion      int32     `json:"app_version"`
-	AppChecksum     string    `json:"app_checksum"`
-	PLCVersion      int32     `json:"plc_version"`
-	PLCChecksum     string    `json:"plc_checksum"`
-	RunningDefaults bool      `json:"running_defaults"`
-	Unconfigured    bool      `json:"unconfigured"`    // PLC has no valid topology: sampling nothing
-	ProgramVersion  int32     `json:"program_version"` // PLC's standard program version
-	AppProgram      int32     `json:"app_program"`     // program version the app's config was built for
-	InSync          bool      `json:"in_sync"`
-	Mismatch        string    `json:"mismatch,omitempty"`
-	AutoPush        bool      `json:"auto_push"`
-	LastPush        time.Time `json:"last_push,omitzero"`
-	LastPushResult  string    `json:"last_push_result,omitempty"`
+	AppVersion      int32        `json:"app_version"`
+	AppChecksum     string       `json:"app_checksum"`
+	PLCVersion      int32        `json:"plc_version"`
+	PLCChecksum     string       `json:"plc_checksum"`
+	RunningDefaults bool         `json:"running_defaults"`
+	Unconfigured    bool         `json:"unconfigured"`         // PLC has no valid topology: sampling nothing
+	ProgramVersion  int32        `json:"program_version"`      // PLC's standard program version
+	AppProgram      int32        `json:"app_program"`          // program version the app's config was built for
+	Package         *PackageInfo `json:"package,omitempty"`    // the active config package
+	Activating      string       `json:"activating,omitempty"` // a package activation in progress
+	InSync          bool         `json:"in_sync"`
+	Mismatch        string       `json:"mismatch,omitempty"`
+	AutoPush        bool         `json:"auto_push"`
+	LastPush        time.Time    `json:"last_push,omitzero"`
+	LastPushResult  string       `json:"last_push_result,omitempty"`
 }
 
 // RoomState is the room safety system's status (read only).

@@ -1,13 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +21,7 @@ import (
 
 	"github.com/timallfrey/tbs-sim/internal/app"
 	"github.com/timallfrey/tbs-sim/internal/auth"
+	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
@@ -33,6 +38,7 @@ type bench struct {
 	app   *app.Service
 	sim   *sim.Sim
 	store *historian.Memory
+	key   ed25519.PrivateKey // trusted package signing key
 }
 
 // setup runs a bench (public view on) and returns the API's base URL.
@@ -62,13 +68,14 @@ func newBench(t *testing.T, publicView bool) *bench {
 
 	hub := live.NewHub()
 	store := historian.NewMemory()
-	for _, u := range []struct{ name, roles string }{{"admin", "admin"}, {"op", "operate"}, {"viewer", "view"}} {
+	for _, u := range []struct{ name, roles string }{{"admin", "admin"}, {"op", "operate"}, {"viewer", "view"}, {"eng", "engineer"}} {
 		h, _ := auth.HashPassword("password-" + u.name)
 		rs, _ := auth.ParseRoles(u.roles)
 		store.CreateUser(context.Background(), &historian.User{Username: u.name, DisplayName: strings.ToUpper(u.name[:1]) + u.name[1:], PasswordHash: h, Roles: rs})
 	}
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	a, err := app.New(app.Options{
-		Config: cfg, PLC: plcclient.NewSim("ws"+strings.TrimPrefix(tsrv.URL, "http"), quiet),
+		Config: cfg, Trust: cfgpkg.Trust{cfgpkg.KeyID(pub): pub}, PLC: plcclient.NewSim("ws"+strings.TrimPrefix(tsrv.URL, "http"), quiet),
 		Store: store, Hub: hub, Log: quiet, AutoPush: true, StatePeriod: 50 * time.Millisecond, CmdTimeout: 500 * time.Millisecond,
 	})
 	if err != nil {
@@ -83,7 +90,7 @@ func newBench(t *testing.T, publicView bool) *bench {
 			t.Fatal("app never got comms")
 		}
 	}
-	return &bench{base: api.URL, app: a, sim: s, store: store}
+	return &bench{base: api.URL, app: a, sim: s, store: store, key: priv}
 }
 
 // client logs in as user (password "password-<user>") and returns a client
@@ -378,5 +385,75 @@ func TestOperatorCommandsAndAudit(t *testing.T) {
 	if results["SetMode"] != "accepted" || !strings.HasPrefix(results["SetDevice"], "refused: Interlock") ||
 		results["StartCalRoute"] != "accepted" || !strings.HasPrefix(results["EndRoute"], "timed out") {
 		t.Errorf("audit results %v", results)
+	}
+}
+
+// Config packages over HTTP: engineer only, and activation asks for the
+// password again.
+func TestPackageAPI(t *testing.T) {
+	b := newBench(t, true)
+	raw, _ := os.ReadFile(filepath.Join("..", "..", "configs", "4x10.yaml"))
+	raw = bytes.Replace(raw, []byte("\nversion: 1\n"), []byte("\nversion: 2\n"), 1)
+	m, files, err := cfgpkg.Contents(raw, cfgpkg.Manifest{Tool: "test", CreatedAt: time.Now().UTC()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := cfgpkg.Build(m, files, b.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := func(c *http.Client) int {
+		resp, err := c.Post(b.base+"/api/packages", "application/octet-stream", bytes.NewReader(pkg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := upload(http.DefaultClient); code != http.StatusUnauthorized {
+		t.Errorf("anonymous upload: %d", code)
+	}
+	if code := upload(client(t, b.base, "op")); code != http.StatusForbidden {
+		t.Errorf("operator upload: %d", code)
+	}
+	eng := client(t, b.base, "eng")
+	if code := upload(eng); code != http.StatusCreated {
+		t.Fatalf("engineer upload: %d", code)
+	}
+	if code := upload(eng); code != http.StatusUnprocessableEntity {
+		t.Errorf("duplicate upload: %d", code)
+	}
+	if code := get(t, b.base+"/api/packages", nil); code != http.StatusUnauthorized {
+		t.Errorf("anonymous list: %d", code)
+	}
+	resp, _ := eng.Get(b.base + "/api/packages/1")
+	var d app.PackageDetail
+	json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if d.Package.State != "imported" || len(d.Changes) == 0 || d.Manifest.ConfigVersion != 2 {
+		t.Errorf("detail %+v", d)
+	}
+	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"password":"password-eng"}`, nil); code != http.StatusConflict {
+		t.Errorf("activate unapproved: %d", code)
+	}
+	if code := post(t, eng, b.base+"/api/packages/1/approve", "", nil); code != http.StatusOK {
+		t.Fatalf("approve: %d", code)
+	}
+	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"password":"nope"}`, nil); code != http.StatusUnauthorized {
+		t.Errorf("activate with a wrong password: %d", code)
+	}
+	for end := time.Now().Add(5 * time.Second); !b.app.State().PLC.AppHeartbeatOK; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no app heartbeat")
+		}
+	}
+	if code := post(t, eng, b.base+"/api/packages/1/activate", `{"password":"password-eng"}`, nil); code != http.StatusOK {
+		t.Fatalf("activate: %d", code)
+	}
+	var idx struct {
+		Sheets []struct{ ID string } `json:"sheets"`
+	}
+	if get(t, b.base+"/api/pid", &idx); len(idx.Sheets) != 5 {
+		t.Errorf("P&ID after activation: %d sheets, want overview + 4 banks", len(idx.Sheets))
 	}
 }

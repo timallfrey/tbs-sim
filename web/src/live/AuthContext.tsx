@@ -5,7 +5,7 @@ import type { Me } from "../api/types";
 interface Auth {
   me: Me | null;
   /** Whether the logged-in user holds a role (admin holds all; any role includes view). */
-  can: (role: "view" | "operate" | "configure") => boolean;
+  can: (role: "view" | "operate" | "configure" | "engineer") => boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -26,7 +26,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const login = useCallback(async (u: string, p: string) => setMe(await api.login(u, p)), []);
   const logout = useCallback(async () => setMe(await api.logout()), []);
-  const can = useCallback((role: "view" | "operate" | "configure") => roleCheck(me, role), [me]);
+  const can = useCallback((role: "view" | "operate" | "configure" | "engineer") => roleCheck(me, role), [me]);
   return <AuthCtx.Provider value={{ me, can, login, logout }}>{children}</AuthCtx.Provider>;
 }
 

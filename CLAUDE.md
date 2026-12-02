@@ -77,7 +77,7 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 make sim                         # tbs-sim on configs/2x20.yaml, tag server :8091 (CONFIG=…, SPEED=…)
 make scenario S=tube-blockage SPEED=600   # SPEED=0 = flat out
 make scenario S=explosive-demo SPEED=20   # gas alarms (explosive, CH4, CO, Graham's) within minutes
-make server                      # tbs-server on :8090 following the sim (DB=memory: no Postgres)
+make server                      # packs CONFIG with the dev key, tbs-server -bootstrap on :8090 (DB=memory: no Postgres)
 make db-setup                    # one-time local Postgres/TimescaleDB setup (sudo)
 make test                        # go test ./... (configs load, scenarios play, app end-to-end)
 make test-db                     # same plus the Postgres historian
@@ -86,13 +86,13 @@ go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -blank, -lis
 go generate ./internal/contract  # after editing internal/contract/contract.yaml
 make dev-key                     # once: dev signing key in ~/.config/tbs-eng, public key in keys/
 make pack CONFIG=configs/4x10.yaml   # signed config package (tbs-eng pack)
-go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, -public-view, …)
+go run ./cmd/tbs-server -h       # all server flags (-bootstrap, -trust, -plc, -db, -auto-push, -public-view, …)
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server useradd -username U -name "Name" -roles operate
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server passwd -username admin   # reset; ends their sessions
 make db-reset                    # clear bench history, keep users (asks first)
 ```
 
-First start with no users creates `admin` from `TBS_ADMIN_PASSWORD` (or logs a generated password once). Roles: `view`, `operate`, `configure`, `admin`.
+First start with no users creates `admin` from `TBS_ADMIN_PASSWORD` (or logs a generated password once). Roles: `view`, `operate`, `configure`, `engineer`, `admin`. The server takes its engineering config only from the active signed package (`-bootstrap` installs one if none is active).
 
 ```
 ```
@@ -110,7 +110,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 ## Where things are
 
 - `internal/contract`: the tag contract. `contract.yaml` is the source of truth; `zz_generated.go` (types, enums, tag names, parameter word encoding) is generated from it by `internal/contract/def` (`go generate ./internal/contract`; a test fails if it is stale). Hand-written: `params.go` (topology view, limits, validation, checksum) and `numbering.go` (fixed device/analog/analyser numbering, the standard bank device block). Changing it means changing the PLC side too: bump `program_version` and keep PLAN.md §6 in step.
-- `internal/config`: site config schema, strict loading, validation, contract numbering, parameter block build. `plant.go` derives each bank's devices and instruments (by role) and its cal gases.
+- `internal/config`: site config schema, strict loading, validation, contract numbering, parameter block build, `Diff` (what a package changes, in words). `plant.go` derives each bank's devices and instruments (by role) and its cal gases.
 - `internal/calc`: safety-relevant calcs; constants only in `constants.go`.
 - `internal/sim/plc`: the sim PLC program, one standard program for every topology. It derives `Hardware` from the active parameter block (`HardwareFromParams`), never from the site config, and sees only that, the IO image and its tags.
 - `internal/sim/process`: the simulated plant. Its model constants (`model.go`) shape the sim only and are not domain values.
@@ -125,7 +125,8 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - config sync;
   - recording to the historian;
   - the live `State` model, sent as `state` then `state_patch` (`patch.go`);
-  - operator commands and the audit (`operate.go`).
+  - operator commands and the audit (`operate.go`);
+  - the config package lifecycle (`packages.go`): import, detail with diff, approve, activate (safe point, push, verify, then swap the active config, which is an atomic pointer), and `LoadActive` at start.
 - `internal/cfgpkg`: the signed config package (PLAN.md §15.3): `Build`/`Read`/`Verify` (Ed25519, file hashes), `Contents` (a package's derived files from a config) and `Validate` (config, params and P&ID agree; program version). Keys and trust directories in `keys.go`; `keys/` is the bench trust directory.
 - `cmd/tbs-eng`: the Engineering Tool (internal, never shipped): `keygen`, `pack`, `verify`.
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.

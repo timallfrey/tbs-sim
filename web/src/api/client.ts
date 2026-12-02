@@ -1,4 +1,4 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, CowardInfo, Layout, Me, PidIndex, PointValue, SiteConfig } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, PackageDetail, PidIndex, PointValue, SiteConfig } from "./types";
 
 /** An HTTP error with the server's message and status. */
 export class ApiError extends Error {
@@ -50,6 +50,16 @@ export const api = {
   logout: () => post<Me>("/api/auth/logout", {}),
   command: (c: OperatorCommand) => post<CommandResult>("/api/commands", c),
   pidIndex: () => get<PidIndex>("/api/pid"),
+  packages: () => get<ConfigPackage[]>("/api/packages"),
+  packageDetail: (id: number) => get<PackageDetail>(`/api/packages/${id}`),
+  importPackage: async (file: Blob) => {
+    const r = await fetch("/api/packages", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(data.error ?? `${r.status} ${r.statusText}`, r.status);
+    return data as ConfigPackage;
+  },
+  approvePackage: (id: number) => post<{ result: string }>(`/api/packages/${id}/approve`, {}),
+  activatePackage: (id: number, password: string) => post<{ result: string }>(`/api/packages/${id}/activate`, { password }),
   pid: (sheet: string) => get<Layout>(`/api/pid/${encodeURIComponent(sheet)}`),
   calGases: (bank: string) => get<{ name: string; expected: Record<string, number> }[]>(`/api/calgases/${encodeURIComponent(bank)}`),
   recordCalibration: (c: { bank: string; gas: string; result: "accepted" | "aborted"; note?: string; measured: Record<string, Record<string, number>> }) =>

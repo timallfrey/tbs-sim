@@ -307,3 +307,16 @@ a.device-link { color: inherit; font-weight: 700; text-decoration: underline dot
 .split.fit .mimic-panel, .split.fit .mimic { height: 100%; }
 .split.fit .mimic svg.mimic-svg { height: 100%; min-height: 0; }
 .split.fit.mimic-split { align-items: stretch; }
+
+/* Configuration packages (PLAN.md §15). */
+.refusal { padding: 8px 10px; border-radius: 5px; font-size: 13px; background: #3a1a1a; color: #ffd0d0; border: 1px solid #7f2a2a; margin: 8px 14px; }
+.drawer .refusal { margin: 0; }
+.ok-note { padding: 8px 10px; border-radius: 5px; font-size: 13px; background: #10291f; color: #b6f2d3; border: 1px solid #1f6b4a; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin: 8px 0; }
+.field input { font: inherit; font-size: 14px; padding: 6px 8px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; max-width: 260px; }
+table.list tr.clickable { cursor: pointer; }
+table.list tr.clickable:hover td { background: var(--panel-2); }
+table.list.changes { margin-bottom: 10px; }
+table.list.changes td { vertical-align: top; font-size: 12px; word-break: break-word; }
+table.list.changes td:first-child { width: 30%; }
+table.list.changes .change-to { color: var(--text); }

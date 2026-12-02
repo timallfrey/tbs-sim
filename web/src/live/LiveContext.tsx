@@ -42,6 +42,13 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // A newly activated config package changes the site config: fetch it again.
+  const cfgKey = data.state ? `${data.state.config.app_version}:${data.state.config.app_checksum}` : "";
+  useEffect(() => {
+    if (!cfgKey) return;
+    api.config().then((config) => dispatch({ type: "config", config })).catch(() => {});
+  }, [cfgKey]);
+
   return <LiveCtx.Provider value={data}>{children}</LiveCtx.Provider>;
 }
 

@@ -107,12 +107,12 @@ var sourceKinds = map[string]bool{
 // openSourcesText explains a sources interlock, naming the gas sources the
 // PLC reports open in the requested device's bank.
 func (s *Service) openSourcesText(deviceID string) (string, []string) {
-	d := s.cfg.Device(deviceID)
+	d := s.conf().Device(deviceID)
 	s.mu.Lock()
 	tags := s.tags
 	s.mu.Unlock()
 	var open []string
-	for _, o := range s.cfg.PlantDevices() {
+	for _, o := range s.conf().PlantDevices() {
 		if d != nil && o.Bank == d.Bank && o.ID != d.ID && sourceKinds[o.Kind] && tags.Device[o.Number-1].Cmd {
 			open = append(open, o.ID)
 		}
@@ -147,7 +147,7 @@ func (s *Service) Operate(ctx context.Context, user *historian.User, oc Operator
 	s.mu.Unlock()
 
 	if oc.Bank != "" {
-		b := s.cfg.Bank(oc.Bank)
+		b := s.conf().Bank(oc.Bank)
 		if b == nil {
 			return CommandResult{}, fmt.Errorf("%w: unknown bank %q", ErrBadCommand, oc.Bank)
 		}
@@ -156,14 +156,14 @@ func (s *Service) Operate(ctx context.Context, user *historian.User, oc Operator
 		from = contract.BankMode(tb.Mode).String() + "/" + contract.BankState(tb.State).String()
 	}
 	if oc.Point != "" {
-		p := s.cfg.Point(oc.Point)
+		p := s.conf().Point(oc.Point)
 		if p == nil {
 			return CommandResult{}, fmt.Errorf("%w: unknown point %q", ErrBadCommand, oc.Point)
 		}
 		cmd.Point, target = int32(p.Number), p.ID
 	}
 	if oc.Device != "" {
-		d := s.cfg.Device(oc.Device)
+		d := s.conf().Device(oc.Device)
 		if d == nil {
 			return CommandResult{}, fmt.Errorf("%w: unknown device %q", ErrBadCommand, oc.Device)
 		}
@@ -179,7 +179,7 @@ func (s *Service) Operate(ctx context.Context, user *historian.User, oc Operator
 	}
 	if oc.Analyser != "" {
 		found := false
-		for _, b := range s.cfg.Site.Banks {
+		for _, b := range s.conf().Site.Banks {
 			for _, a := range b.Analysers {
 				if a.ID == oc.Analyser {
 					cmd.Device, target, found = int32(a.Number), a.ID, true
@@ -272,11 +272,11 @@ func (s *Service) AuditAction(user *historian.User, action, target, result, reas
 // RecordCalibration stores a manual calibration check: what each of the
 // bank's analysers read on a cal gas, against the cylinder.
 func (s *Service) RecordCalibration(ctx context.Context, user *historian.User, bankID, gas, result, note string, measured map[string]map[string]float64) (*historian.Calibration, error) {
-	b := s.cfg.Bank(bankID)
+	b := s.conf().Bank(bankID)
 	if b == nil {
 		return nil, fmt.Errorf("%w: unknown bank %q", ErrBadCommand, bankID)
 	}
-	comp, ok := s.cfg.CalGas(b, gas)
+	comp, ok := s.conf().CalGas(b, gas)
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown cal gas %q", ErrBadCommand, gas)
 	}
@@ -305,13 +305,13 @@ type CalGasInfo struct {
 // CalGases lists a bank's cal gases in display order, with the cylinder
 // compositions the calibration check compares against.
 func (s *Service) CalGases(bankID string) ([]CalGasInfo, error) {
-	b := s.cfg.Bank(bankID)
+	b := s.conf().Bank(bankID)
 	if b == nil {
 		return nil, fmt.Errorf("%w: unknown bank %q", ErrBadCommand, bankID)
 	}
 	var out []CalGasInfo
 	for _, name := range config.CalGasNames {
-		comp, _ := s.cfg.CalGas(b, name)
+		comp, _ := s.conf().CalGas(b, name)
 		exp := map[string]float64{}
 		for _, gk := range gasKeys {
 			exp[gk.key] = comp[gk.gas]

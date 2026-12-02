@@ -20,10 +20,9 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/api"
 	"github.com/timallfrey/tbs-sim/internal/app"
 	"github.com/timallfrey/tbs-sim/internal/auth"
-	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
-	"github.com/timallfrey/tbs-sim/internal/pid"
 	"github.com/timallfrey/tbs-sim/internal/plcclient"
 )
 
@@ -47,7 +46,9 @@ func main() {
 
 func run() error {
 	var (
-		configPath = flag.String("config", "configs/2x20.yaml", "master site config")
+		bootPath   = flag.String("bootstrap", "", "signed config package to install if none is active yet (first start); make pack builds one")
+		trustDir   = flag.String("trust", "keys", "directory of trusted package signing keys (*.pub)")
+		configPath = flag.String("config", "", "removed: engineering config comes only from signed packages (use -bootstrap)")
 		plcURL     = flag.String("plc", "ws://localhost:8091/tags", "PLC: tbs-sim tag server URL")
 		listen     = flag.String("listen", ":8090", "HTTP listen address (API under /api, live feed at /ws/live)")
 		dsn        = flag.String("db", os.Getenv("DATABASE_URL"), `historian DSN (default $DATABASE_URL); "memory" = in-memory, nothing kept`)
@@ -66,18 +67,21 @@ func run() error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	cfg, err := config.Load(*configPath)
+	if *configPath != "" {
+		return errors.New("-config is gone: engineering config comes only from signed packages (PLAN.md §15). Build one with tbs-eng pack (or make pack) and start with -bootstrap PACKAGE")
+	}
+	trust, err := cfgpkg.LoadTrust(*trustDir)
 	if err != nil {
 		return err
 	}
-	// The P&IDs are generated from the config (PLAN.md §17): a config that
-	// can't be drawn can't be run.
-	sheets, err := pid.Sheets(cfg)
-	if err != nil {
-		return fmt.Errorf("config %s: %w", *configPath, err)
+	if len(trust) == 0 {
+		log.Warn("no trusted signing keys: no config package can be installed", "dir", *trustDir)
 	}
-	for _, p := range pid.Check(cfg, sheets) {
-		log.Warn("P&ID check", "sheet", p.Sheet, "problem", p.Msg, "warning_only", p.Warning)
+	var boot []byte
+	if *bootPath != "" {
+		if boot, err = os.ReadFile(*bootPath); err != nil {
+			return err
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -100,6 +104,12 @@ func run() error {
 	if err := bootstrapAdmin(ctx, store, log); err != nil {
 		return err
 	}
+	// The active package is re-verified and re-validated at every start
+	// (signature, params, P&ID check, program version).
+	cfg, active, err := app.LoadActive(ctx, store, trust, boot, log, time.Now().UTC())
+	if err != nil {
+		return err
+	}
 
 	tube := *tubeEvery
 	if tube == 0 {
@@ -107,7 +117,7 @@ func run() error {
 	}
 	hub := live.NewHub()
 	svc, err := app.New(app.Options{
-		Config: cfg, PLC: plcclient.NewSim(*plcURL, log), Store: store, Hub: hub, Log: log,
+		Config: cfg, Active: active, Trust: trust, PLC: plcclient.NewSim(*plcURL, log), Store: store, Hub: hub, Log: log,
 		AutoPush: *autoPush, TubeSampleInterval: tube,
 		ShutdownOnLowBattery: *upsShut,
 		OnShutdown: func(reason string) {
@@ -135,7 +145,7 @@ func run() error {
 			errc <- err
 		}
 	}()
-	log.Info("tbs-server", "site", cfg.Site.Name, "config_version", cfg.Version, "plc", *plcURL, "listen", *listen, "auto_push", *autoPush)
+	log.Info("tbs-server", "site", cfg.Site.Name, "config_version", cfg.Version, "package", active.ID, "design", active.Design, "plc", *plcURL, "listen", *listen, "auto_push", *autoPush)
 
 	done := make(chan error, 1)
 	go func() { done <- svc.Run(ctx) }()

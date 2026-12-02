@@ -19,8 +19,14 @@ scenario:
 	go run ./cmd/tbs-sim -scenario scenarios/$(S).yaml -speed $(SPEED) $(if $(DURATION),-duration $(DURATION))
 
 # Supervisory backend on :8090, following the sim on :8091. DB=memory to run without Postgres.
-server:
-	go run ./cmd/tbs-server -config $(CONFIG) -db $(or $(DB),$(DATABASE_URL))
+# Engineering config comes only from signed packages (PLAN.md §15): this
+# packs CONFIG with the dev key, and the server installs it only if no
+# package is active yet (always, with DB=memory). After that, install new
+# packages from the HMI's Configuration tab.
+server: dev-key
+	@mkdir -p bin
+	go run ./cmd/tbs-eng pack -key "$(DEV_KEY)" -config $(CONFIG) -out bin/bench.tbspkg -note "make server bootstrap"
+	go run ./cmd/tbs-server -bootstrap bin/bench.tbspkg -db $(or $(DB),$(DATABASE_URL))
 
 # This machine's dev signing key (once): ~/.config/tbs-eng/dev-signing.key,
 # public key into keys/ so the bench server trusts it (PLAN.md §15).
@@ -38,10 +44,11 @@ db-setup:
 
 # Clear the bench history (readings, alarms, events, commands, audit,
 # calibrations). Users are kept. Asks first.
-HISTORY_TABLES = readings, point_values, tube_samples, events, alarm_log, alarms_current, commands, audit_log, calibrations, app_status
+HISTORY_TABLES = readings, point_values, tube_samples, events, alarm_log, alarms_current, commands, audit_log, calibrations, app_status, config_packages
 db-reset:
 	@echo "This deletes all history in $(or $(DB),$(DATABASE_URL)):"
 	@echo "  $(HISTORY_TABLES)"
+	@echo "Installed config packages go too, so the next make server installs CONFIG again."
 	@echo "Users and logins are kept. Stop tbs-server first: it holds current alarms in memory and would write them back."
 	@printf "Type yes to continue: "; read a; [ "$$a" = yes ] || { echo "Nothing deleted."; exit 1; }
 	psql '$(or $(DB),$(DATABASE_URL))' -c "TRUNCATE $(HISTORY_TABLES)"

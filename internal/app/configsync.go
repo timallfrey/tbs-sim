@@ -18,10 +18,16 @@ var ErrPushInProgress = errors.New("config push already in progress")
 // RunningDefaults change.
 func (s *Service) checkConfig(ctx context.Context) {
 	sys := &s.tags.System
-	want := s.params
+	want := s.prm()
 	cs := &s.cfgState
 	cs.PLCVersion, cs.PLCChecksum, cs.RunningDefaults = sys.ConfigVersion, checksumHex(sys.ConfigChecksum), sys.RunningDefaults
 	cs.Unconfigured, cs.ProgramVersion, cs.AppProgram = sys.Unconfigured, sys.ProgramVersion, contract.ProgramVersion
+	if s.activating {
+		// The PLC is moving to the package being activated: not a mismatch,
+		// and never a reason to push the old config back.
+		s.changed()
+		return
+	}
 
 	mismatch := ""
 	switch {
@@ -39,6 +45,9 @@ func (s *Service) checkConfig(ctx context.Context) {
 	}
 	wasInSync, prevMismatch := cs.InSync, cs.Mismatch
 	cs.InSync, cs.Mismatch = mismatch == "", mismatch
+	if cs.InSync {
+		s.activationFailed = "" // the PLC is back on the active config
+	}
 
 	switch {
 	case cs.InSync && !wasInSync:
@@ -74,6 +83,10 @@ func (s *Service) PushConfig(ctx context.Context, reason string) (contract.CmdAc
 		s.mu.Unlock()
 		return contract.CmdAck{}, ErrProgramVersion
 	}
+	if s.activating {
+		s.mu.Unlock()
+		return contract.CmdAck{}, ErrActivating
+	}
 	s.pushing = true
 	s.mu.Unlock()
 	return s.push(ctx, reason)
@@ -87,11 +100,11 @@ func (s *Service) push(ctx context.Context, reason string) (contract.CmdAck, err
 		s.pushing = false
 		s.mu.Unlock()
 	}()
-	v := s.params.ConfigVersion
+	v := s.prm().ConfigVersion
 	s.log.Info("pushing config", "version", v, "reason", reason)
 
 	ack, err := func() (contract.CmdAck, error) {
-		if err := s.plc.WriteParamStage(ctx, *s.params); err != nil {
+		if err := s.plc.WriteParamStage(ctx, *s.prm()); err != nil {
 			return contract.CmdAck{}, err
 		}
 		return s.cmd.send(ctx, contract.Cmd{Code: int32(contract.CmdWriteParams)}, "config-push")
