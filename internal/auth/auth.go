@@ -21,7 +21,7 @@ import (
 const (
 	RoleView      = "view"      // see everything, change nothing
 	RoleOperate   = "operate"   // acknowledge alarms, maintenance mode, device control, routes
-	RoleConfigure = "configure" // push configuration, edit layouts
+	RoleConfigure = "configure" // push configuration
 	RoleAdmin     = "admin"     // all of the above
 )
 

@@ -1,4 +1,4 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, CowardInfo, Layout, Me, PointValue, SiteConfig } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, CowardInfo, Layout, Me, PidIndex, PointValue, SiteConfig } from "./types";
 
 /** An HTTP error with the server's message and status. */
 export class ApiError extends Error {
@@ -49,7 +49,8 @@ export const api = {
   login: (username: string, password: string) => post<Me>("/api/auth/login", { username, password }),
   logout: () => post<Me>("/api/auth/logout", {}),
   command: (c: OperatorCommand) => post<CommandResult>("/api/commands", c),
-  layout: (bank: string) => get<Layout>(`/api/layouts/${encodeURIComponent(bank)}`),
+  pidIndex: () => get<PidIndex>("/api/pid"),
+  pid: (sheet: string) => get<Layout>(`/api/pid/${encodeURIComponent(sheet)}`),
   calGases: (bank: string) => get<{ name: string; expected: Record<string, number> }[]>(`/api/calgases/${encodeURIComponent(bank)}`),
   recordCalibration: (c: { bank: string; gas: string; result: "accepted" | "aborted"; note?: string; measured: Record<string, Record<string, number>> }) =>
     post<unknown>("/api/calibrations", c),

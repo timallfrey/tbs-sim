@@ -268,10 +268,16 @@ export interface LNode {
   y: number;
   rotation: number;
   label?: string;
-  bind?: { kind: "device" | "instrument" | "point" | "bank" | "calgas"; id: string };
+  bind?: LBind;
   ports: Record<string, LPt>;
   plain?: boolean;
   connect?: [string, string][];
+  link?: string; // sheet to open on click (overview bank blocks)
+}
+
+export interface LBind {
+  kind: "device" | "instrument" | "point" | "bank" | "calgas" | "system";
+  id: string;
 }
 
 export interface LPipe {
@@ -282,14 +288,24 @@ export interface LPipe {
   kind: "gas" | "signal" | "liquid";
 }
 
+/** A P&ID sheet generated from the config (PLAN.md §17): "overview" or "bank-<ID>". */
 export interface Layout {
+  id: string;
   name: string;
-  bank: string;
+  bank?: string;
   width: number;
   height: number;
   nodes: LNode[];
   pipes: LPipe[];
   symbols: Record<string, LSymbol>;
+  ancillary?: LBind[]; // bound items the module doesn't draw: the ancillary devices panel
+  dropped_overrides?: string[];
+}
+export type Sheet = Layout;
+
+export interface PidIndex {
+  sheets: { id: string; name: string; bank?: string }[];
+  problems: { sheet: string; msg: string; warning?: boolean }[];
 }
 
 export interface ReadingMsg {

@@ -270,6 +270,24 @@ svg .gridline { stroke: #1f2833; }
 .mimic text.rack-status.ok { fill: var(--ok); }
 .mimic text.rack-status.warn { fill: var(--warn); }
 .mimic text.rack-status.bad { fill: var(--bad); }
+/* Generated P&ID: overview blocks, status tiles, annotations (PLAN.md §17). */
+.mimic .sym .body.tile.ok { stroke: #3d4856; }
+.mimic .sym .body.tile.warn { stroke: var(--warn); stroke-width: 2; }
+.mimic .sym .body.tile.bad { stroke: var(--bad); stroke-width: 2.5; }
+.mimic text.tile-title { fill: #8b98a9; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.mimic text.tile-text { fill: #d5dde6; font-size: 15px; font-weight: 600; }
+.mimic text.tile-text.warn { fill: var(--warn); }
+.mimic text.tile-text.bad { fill: var(--bad); }
+.mimic text.tile-text.unknown { fill: var(--faint); }
+.mimic .sym .body.bank-block.warn { stroke: var(--warn); }
+.mimic .sym .body.bank-block.bad { stroke: var(--bad); stroke-width: 2.5; }
+.mimic text.block-title { fill: #d5dde6; font-size: 13px; font-weight: 600; }
+.mimic text.block-line { fill: #b5c0cc; font-size: 12px; }
+.mimic text.block-line.bad { fill: var(--bad); }
+.mimic text.block-line .faint, .mimic text.block-line tspan.faint { fill: var(--faint); }
+.mimic text.annotation { fill: #c9a86a; font-size: 12px; font-style: italic; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; }
+button.link { background: none; border: none; padding: 0; color: var(--accent, #60a5fa); cursor: pointer; font: inherit; }
 .mimic .rack-inh text { opacity: 0.55; }
 .mimic tspan.faint { fill: #6b7888; }
 

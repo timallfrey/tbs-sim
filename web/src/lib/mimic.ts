@@ -1,4 +1,4 @@
-import type { BankState, CommandResult, DeviceState, LNode, LSymbol, State } from "../api/types";
+import type { BankState, CommandResult, DeviceState, State } from "../api/types";
 
 /** A device's state as the PLC reports it: feedback where fitted, else the command. */
 export function deviceOnOf(d: DeviceState | undefined): boolean | undefined {
@@ -11,11 +11,6 @@ export function deviceIndex(s: State | null): Map<string, DeviceState> {
   return new Map((s?.devices ?? []).map((d) => [d.id, d]));
 }
 
-/** A node's bounding box after rotation (w, h swap at 90/270). */
-export function nodeSize(n: LNode, sym: LSymbol): [number, number] {
-  const [w, h] = sym.size;
-  return n.rotation % 180 === 0 ? [w, h] : [h, w];
-}
 
 /**
  * Whether an operator may operate this bank's devices directly: the bank is

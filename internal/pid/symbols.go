@@ -1,9 +1,4 @@
-// Package layout is the System Maintenance mimic's layout-as-data (PLAN.md
-// §9): a symbol catalogue (ports and how they connect in each state), the
-// layout file format (nodes, pipes, generators), and the resolver that
-// applies a layout to one bank of a site config. The renderer and the
-// flow-path calculation in the HMI are driven entirely by the result.
-package layout
+package pid
 
 // Pt is a position in layout units (SVG user units; y grows downwards).
 type Pt struct {
@@ -137,7 +132,20 @@ var Catalogue = func() map[string]*Symbol {
 	h.Dynamic, h.Rules = true, []Rule{{When: "always"}}
 	add(h)
 
-	// Text.
+	// Site overview: a bank module summarised as one block, and status
+	// tiles for the site-wide states (room, power, UPS, PLC comms, purge).
+	bb := sym("bank_block", 300, 170, map[string]Pt{"in": {-150, 0}})
+	bb.Binds = []string{"bank"}
+	add(bb)
+	st := sym("status_tile", 190, 64, map[string]Pt{})
+	st.Binds = []string{"system"}
+	add(st)
+	bundle := sym("tube_bundle", 60, 26, map[string]Pt{"out": {30, 0}})
+	bundle.Binds = []string{"bank"}
+	add(bundle)
+
+	// Text: section labels and engineer annotations.
 	add(sym("label", 0, 0, map[string]Pt{}))
+	add(sym("annotation", 0, 0, map[string]Pt{}))
 	return c
 }()

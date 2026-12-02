@@ -24,6 +24,37 @@ type Site struct {
 	// AlarmProfiles are named sets of alarm levels (app only). A point uses
 	// its alarm_profile, or the profile named "default".
 	AlarmProfiles map[string]AlarmProfile `yaml:"alarm_profiles" json:"alarm_profiles"`
+
+	// PID holds an engineer's tweaks to the generated P&ID screens (PLAN.md
+	// §17). Optional; bindings are never part of it.
+	PID *PIDOverrides `yaml:"pid" json:"pid,omitempty"`
+}
+
+// PIDOverrides are layout tweaks applied on top of the generated P&IDs.
+// They are keyed by sheet and node ID, so they survive regeneration while
+// the node still exists; the rest are reported and dropped, never an error.
+type PIDOverrides struct {
+	// Nudge moves a node: "bank-A/v-bagin" → offset in drawing units.
+	Nudge map[string]PIDOffset `yaml:"nudge" json:"nudge,omitempty"`
+	// Annotations add free text to a sheet.
+	Annotations []PIDAnnotation `yaml:"annotations" json:"annotations,omitempty"`
+	// PointOrder draws a bank's manifold in this point order instead of
+	// manifold port order (display only; sampling order is unaffected).
+	PointOrder map[string][]string `yaml:"point_order" json:"point_order,omitempty"`
+}
+
+// PIDOffset is a nudge in drawing units.
+type PIDOffset struct {
+	DX float64 `yaml:"dx" json:"dx"`
+	DY float64 `yaml:"dy" json:"dy"`
+}
+
+// PIDAnnotation is a note on a sheet ("overview" or "bank-<ID>").
+type PIDAnnotation struct {
+	Sheet string  `yaml:"sheet" json:"sheet"`
+	X     float64 `yaml:"x" json:"x"`
+	Y     float64 `yaml:"y" json:"y"`
+	Text  string  `yaml:"text" json:"text"`
 }
 
 // Cabinet is a control cabinet on the non-hazardous side.
@@ -60,8 +91,6 @@ type Bank struct {
 	// CalGases overrides cylinder compositions by cal gas name
 	// (zero, span_co, span_co2, span_ch4).
 	CalGases map[string]map[Gas]float64 `yaml:"cal_gases" json:"cal_gases"`
-	// Layout names the System Maintenance mimic layout (layouts/<name>.yaml); default "standard".
-	Layout string `yaml:"layout" json:"layout"`
 
 	Number int `yaml:"-" json:"-"` // 1-based bank number in the tag contract
 }

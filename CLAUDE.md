@@ -84,7 +84,7 @@ make test-db                     # same plus the Postgres historian
 make check                       # gofmt check + go vet + tests
 go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -blank, -listen, -fake-app, …)
 go generate ./internal/contract  # after editing internal/contract/contract.yaml
-go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, -public-view, -layouts, …)
+go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, -public-view, …)
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server useradd -username U -name "Name" -roles operate
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server passwd -username admin   # reset; ends their sessions
 make db-reset                    # clear bench history, keep users (asks first)
@@ -127,7 +127,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
 - `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api` (role-gated; `auth.go` has login, commands, audit, calibrations), the live feed at `/ws/live`.
 - `internal/auth`: password hashing, session tokens, roles. Users live in the historian (`users.go`).
-- `internal/layout`, `layouts/`: the maintenance mimic's layout-as-data: the symbol catalogue (ports and on/off connections), the layout file format and its resolver for one bank. `layout_test.go` writes `web/src/lib/layout-2x20-A.fixture.json` for the web tests.
+- `internal/pid`: P&IDs generated from the config (PLAN.md §17). `symbols.go` is the symbol catalogue (ports and on/off connections); `bank.go` and `overview.go` are the hand-written layout functions per module type; `sheet.go` the builder, overrides and pipe routing; `check.go` the binding check (every device on screen, every symbol bound). `pid_test.go` writes `web/src/pid/bank-2x20-A.fixture.json` for the web tests. Served at `/api/pid` and `/api/pid/{sheet}`.
 - `internal/alarms`: the alarm engine (pure, deterministic, time passed in). `internal/app/alarms.go` wires it in: per-reading evaluation, condition sync, the suppression policy, outage/gap recording, UPS shutdown.
 - `internal/calc/fire.go` and `trajectory.go`: fire indicators and the Coward trajectory projection.
 - Scenario end-to-end tests: `internal/app/scenario_test.go` (sim → tag server → client → app), about 25 s; skipped with `go test -short`.
@@ -138,7 +138,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - `components/` has the charts, map and drawer; `pages/` has one file per tab.
   - The point drawer opens from any page via `?point=ID`.
   - The UI never hard-codes calc constants: Coward geometry comes from `/api/coward`.
-  - `lib/flow.ts` traces live gas paths through a layout; `lib/mimic.ts` has the pending-command logic (pending until acked **and** reported). `components/mimic/` renders the mimic and its panels; `live/useCommands.ts` sends operator commands.
+  - `pid/` is the P&ID renderer shared with the Engineering Tool: `PidSvg.tsx` (drawing, pan/zoom), `Symbols.tsx` (glyphs), `flow.ts` (live gas-path trace). It knows nothing about the PLC; callers supply each node's look. `lib/mimic.ts` has the pending-command logic (pending until acked **and** reported). `components/mimic/` holds the live layers (`MimicCanvas`, `OverviewCanvas`) and panels; `live/useCommands.ts` sends operator commands.
   - `live/AuthContext.tsx`: the logged-in user and `can(role)`. Hide controls a user can't use; the server enforces roles regardless.
 - `scripts/gen-example-configs.py` regenerates `configs/*.yaml` (1x10, 1x40, 2x20, 4x10, including the map). Edit it rather than the YAML.
 - Env: `DATABASE_URL` (server); `TBS_TEST_DATABASE_URL` (enables the Postgres tests).

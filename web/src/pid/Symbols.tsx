@@ -1,7 +1,6 @@
-import type { AnalyserState, InstrumentState, LNode, LSymbol, PointState } from "../../api/types";
-import { fmtGas, GAS_KEYS, GAS_LABEL } from "../../lib/format";
-import type { FlowKind } from "../../lib/flow";
-import { nodeSize } from "../../lib/mimic";
+import type { AnalyserState, BankState, InstrumentState, LNode, LSymbol, PointState } from "../api/types";
+import { fmtGas, GAS_KEYS, GAS_LABEL } from "../lib/format";
+import type { FlowKind } from "./flow";
 
 /** Flow highlight colours: muted, distinct from the alarm colours (red/amber). */
 export const FLOW_COLOR: Record<FlowKind, string> = {
@@ -40,6 +39,20 @@ export interface NodeLook {
   valveOpen?: boolean; // a source whose valve is open, though nothing is flowing from it
   blocking?: boolean; // named in an interlock refusal
   analysers?: AnalyserState[];
+  bank?: BankState; // overview bank block
+  status?: StatusLook; // overview status tile
+}
+
+/** A status tile's content, worked out by the page from the live state. */
+export interface StatusLook {
+  level: "ok" | "warn" | "bad" | "unknown";
+  text: string;
+}
+
+/** A node's bounding box after rotation (w, h swap at 90/270). */
+export function nodeSize(n: LNode, sym: LSymbol): [number, number] {
+  const [w, h] = sym.size;
+  return n.rotation % 180 === 0 ? [w, h] : [h, w];
 }
 
 const ALARM_CLASS: Record<string, string> = { HighAlarm: "alarm", LowAlarm: "alarm", HighWarning: "warning", LowWarning: "warning" };
@@ -223,11 +236,84 @@ function Glyph({ n, sym, look }: { n: LNode; sym: LSymbol; look: NodeLook }) {
     }
     case "analyser_rack":
       return <Rack look={look} w={sym.size[0]} h={sym.size[1]} />;
+    case "bank_block":
+      return <BankBlock n={n} look={look} w={sym.size[0]} h={sym.size[1]} />;
+    case "status_tile": {
+      const st = look.status ?? { level: "unknown", text: "—" };
+      const [w, h] = sym.size;
+      return (
+        <>
+          <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={5} className={`body tile ${st.level}`} />
+          <text x={-w / 2 + 10} y={-h / 2 + 20} className="tile-title">
+            {n.label}
+          </text>
+          <text x={-w / 2 + 10} y={-h / 2 + 44} className={`tile-text ${st.level}`}>
+            {st.text}
+          </text>
+        </>
+      );
+    }
+    case "tube_bundle": {
+      const fill = look.flow ? FLOW_COLOR[look.flow] : undefined;
+      return (
+        <>
+          {[-8, -3, 2, 7].map((y) => (
+            <line key={y} x1={-30} y1={y} x2={30} y2={y} className="stub" style={fill ? { stroke: fill } : undefined} />
+          ))}
+        </>
+      );
+    }
     case "junction":
       return <circle r={2.5} className="junction" />;
     default:
       return null;
   }
+}
+
+/** A bank module on the overview: its state, current point and faults. */
+function BankBlock({ n, look, w, h }: { n: LNode; look: NodeLook; w: number; h: number }) {
+  const b = look.bank;
+  const fill = look.flow ? FLOW_COLOR[look.flow] : undefined;
+  const bad = !!b && (b.faults.length > 0 || b.state === "HazTrip" || b.state === "PumpInhibited");
+  const busy = !!b && b.state !== "Sampling" && !bad;
+  const as = look.analysers ?? [];
+  return (
+    <>
+      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={6} className={`body bank-block ${bad ? "bad" : busy ? "warn" : ""}`} style={fill ? { stroke: fill, strokeWidth: 2.5 } : undefined} />
+      <text x={-w / 2 + 12} y={-h / 2 + 24} className="block-title">
+        {n.label}
+      </text>
+      {b ? (
+        <>
+          <text x={-w / 2 + 12} y={-h / 2 + 52} className="block-line">
+            <tspan className="faint">State </tspan>
+            {b.state}
+            {b.mode !== "Auto" ? ` · ${b.mode}` : ""}
+          </text>
+          <text x={-w / 2 + 12} y={-h / 2 + 74} className="block-line">
+            <tspan className="faint">Sampling </tspan>
+            {b.current_point ?? "—"}
+            <tspan className="faint"> next </tspan>
+            {b.next_points.join(" ") || "—"}
+          </text>
+          <text x={-w / 2 + 12} y={-h / 2 + 96} className={`block-line ${b.faults.length ? "bad" : ""}`}>
+            <tspan className="faint">Faults </tspan>
+            {b.faults.length ? b.faults.join(", ") : "none"}
+          </text>
+          {as.map((a, i) => (
+            <text key={a.id} x={-w / 2 + 12} y={-h / 2 + 120 + i * 20} className="block-line">
+              <tspan className="faint">{a.id} </tspan>
+              {!a.comms_ok ? "no comms" : a.inhibited ? "inhibited" : a.status.length ? a.status[0] : "ok"}
+            </text>
+          ))}
+        </>
+      ) : (
+        <text x={-w / 2 + 12} y={-h / 2 + 52} className="block-line faint">
+          No data
+        </text>
+      )}
+    </>
+  );
 }
 
 /** The analyser rack: each analyser's live values and service state. */
@@ -270,7 +356,7 @@ function Rack({ look, w, h }: { look: NodeLook; w: number; h: number }) {
 
 /** Label text, kept upright and placed off the symbol. */
 function NodeLabel({ n, sym }: { n: LNode; sym: LSymbol }) {
-  if (!n.label || n.symbol === "tube" || n.symbol === "offsheet") return null;
+  if (!n.label || n.symbol === "tube" || n.symbol === "offsheet" || n.symbol === "bank_block" || n.symbol === "status_tile") return null;
   const [, h] = nodeSize(n, sym);
   const above = n.symbol === "gauge" || n.symbol === "bag_out" || n.symbol === "vent";
   const y = above ? n.y - h / 2 - 5 : n.y + h / 2 + 12;
@@ -283,9 +369,9 @@ function NodeLabel({ n, sym }: { n: LNode; sym: LSymbol }) {
 
 /** One layout node with its state overlays (fault, inhibited, pending, held, selected). */
 export function MimicNode({ n, sym, look, onClick }: { n: LNode; sym: LSymbol; look: NodeLook; onClick?: () => void }) {
-  if (n.symbol === "label") {
+  if (n.symbol === "label" || n.symbol === "annotation") {
     return (
-      <text x={n.x} y={n.y} className="section-label">
+      <text x={n.x} y={n.y} className={n.symbol === "label" ? "section-label" : "annotation"} data-node={n.id}>
         {n.label}
       </text>
     );

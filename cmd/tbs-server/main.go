@@ -23,6 +23,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
+	"github.com/timallfrey/tbs-sim/internal/pid"
 	"github.com/timallfrey/tbs-sim/internal/plcclient"
 )
 
@@ -55,7 +56,6 @@ func run() error {
 		webDir     = flag.String("web", "web/dist", "built HMI to serve at / (empty = API only; use the Vite dev server instead)")
 		upsShut    = flag.Duration("ups-shutdown", 30*time.Second, "shut down cleanly after the UPS reports a low battery for this long; 0 = never")
 		publicView = flag.Bool("public-view", true, "let anyone view without logging in (operating always needs a login)")
-		layoutDir  = flag.String("layouts", "layouts", "directory of System Maintenance mimic layouts")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -69,6 +69,15 @@ func run() error {
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		return err
+	}
+	// The P&IDs are generated from the config (PLAN.md §17): a config that
+	// can't be drawn can't be run.
+	sheets, err := pid.Sheets(cfg)
+	if err != nil {
+		return fmt.Errorf("config %s: %w", *configPath, err)
+	}
+	for _, p := range pid.Check(cfg, sheets) {
+		log.Warn("P&ID check", "sheet", p.Sheet, "problem", p.Msg, "warning_only", p.Warning)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -110,7 +119,7 @@ func run() error {
 		return err
 	}
 
-	apiSrv := api.New(svc, hub, log).WithPublicView(*publicView).WithLayouts(*layoutDir)
+	apiSrv := api.New(svc, hub, log).WithPublicView(*publicView)
 	if *webDir != "" {
 		if st, err := os.Stat(filepath.Join(*webDir, "index.html")); err == nil && !st.IsDir() {
 			apiSrv.WithWeb(*webDir)

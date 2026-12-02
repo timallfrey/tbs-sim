@@ -36,7 +36,6 @@ type Server struct {
 	up         websocket.Upgrader
 	webDir     string
 	publicView bool
-	layoutDir  string
 }
 
 // WithPublicView lets anyone view without logging in.
@@ -96,7 +95,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/audit", operate(s.auditLog))
 	mux.HandleFunc("GET /api/calibrations", view(s.calibrations))
 	mux.HandleFunc("POST /api/calibrations", operate(s.recordCalibration))
-	mux.HandleFunc("GET /api/layouts/{bank}", view(s.layout))
+	mux.HandleFunc("GET /api/pid", view(s.pidList))
+	mux.HandleFunc("GET /api/pid/{sheet}", view(s.pidSheet))
 	mux.HandleFunc("GET /api/calgases/{bank}", view(s.calGases))
 	mux.HandleFunc("GET /ws/live", view(s.live))
 	if s.webDir != "" {

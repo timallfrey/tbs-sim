@@ -1180,7 +1180,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 ### 16.4 Order of work (approved 2026-12-02)
 1. ✅ Contract definition file and generator; `ProgramVersion`; topology parameters; fixed numbering (§6.5–6.6). Config numbering, sim PLC, plant and app follow. Add `configs/1x10.yaml` (single analyser). *Done: see §16.5.*
 2. ✅ Sim PLC takes topology from parameters, with the topology-change rule once agreed (§12). Full standard bench plant. *Done: the PLC part landed in step 1; the plant in §16.6.*
-3. P&ID layout functions in `internal/pid`, replacing `layouts/standard.yaml`, with the binding check and overrides. The site HMI renders them through `web/src/pid/`.
+3. ✅ P&ID layout functions in `internal/pid`, replacing `layouts/standard.yaml`, with the binding check and overrides. The site HMI renders them through `web/src/pid/`. *Done: §16.7.*
 4. `internal/cfgpkg`: package build, sign, verify; dev key tooling.
 5. Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages.
 6. `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test.
@@ -1204,6 +1204,18 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 - **Unused hardware is idle, never faulted:** the PLC drives only what its block fits, so the rest of the full bench never appears in its tags.
 - **Watcher fix:** a reading from a bank slot the watcher's config doesn't describe no longer crashes it (analysers are now named by fixed number). This also matters in the app between a PLC topology change and the matching config becoming active.
 - **Test:** `TestTopologyChangeOnBench` starts a 2×20 bench, pushes the 4×10 block through `WriteParams`, and checks that all four banks sample their own tubes after the restart purge, with no faults and no crossed plumbing (P35's methane shows only on P35).
+
+### 16.7 Step 3 as built
+
+- **`internal/pid`** replaces `internal/layout` and `layouts/standard.yaml`:
+  - `BankSheet` is the bank module's layout function. It keeps the old drawing's geometry, but the sample line is a chain of inline elements, so equipment a bank doesn't have is simply not in the chain and the pipe runs straight through.
+  - `OverviewSheet` composes the site: status tiles for PLC comms, the room safety system, power/UPS and tube purge, then one block per bank fed by its tube bundle. Clicking a block opens that bank's sheet.
+  - Node and pipe IDs are stable (`v-bagin`, `mf-pv-P05`, `pump.out-v-inlet.a`), so overrides and tests survive regeneration.
+- **Overrides** (`site.pid` in the config: `nudge`, `annotations`, `point_order`) are applied on top, keyed by sheet and node. One whose node no longer exists is dropped and reported as a *warning*, never an error. Bindings can't be overridden.
+- **Binding check** (`pid.Check`): every device and instrument is drawn or listed in its sheet's ancillary panel; every bind resolves to a config ID of the right bank and kind; every symbol that needs a bind has one; every pipe starts and ends on its ports and runs only horizontally and vertically. All four example configs pass. `tbs-server` refuses to start on a config whose P&IDs can't be generated and logs any check problems; package validation (step 5) will refuse them.
+- **API:** `GET /api/pid` (sheets plus check result) and `GET /api/pid/{sheet}` replace `/api/layouts/{bank}`; the `-layouts` flag is gone, and so is the bank `layout` config field.
+- **HMI:** `web/src/pid/` holds the shared renderer (`PidSvg`, the symbols, the flow trace). The Maintenance tab opens on the overview, with a tab per bank. Sheets are fetched again when the active config changes, so a new package re-renders them. A sheet's ancillary devices appear in a side panel.
+- **Interim note:** every bank sheet still repeats the two room temperatures (as the old layout did). They are site-wide, so later they may belong on the overview only.
 
 ## 17. P&ID screens are generated from config (decided 2026-12-02)
 

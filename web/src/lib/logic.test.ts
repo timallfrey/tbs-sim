@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AppEvent, PointValue, State } from "../api/types";
 import { cowardScale, placeLabels } from "../components/CowardChart";
 import { conditions } from "../components/StatusBanner";
+import { statusOf } from "../components/mimic/OverviewCanvas";
 import { ticks, timeTicks } from "../components/TrendChart";
 import { alarmSummary, annunciated, initialLive, liveReducer, plcNowMs } from "../live/store";
 import { alarmState } from "../components/AlarmTable";
@@ -98,6 +99,20 @@ describe("status banner", () => {
   it("shows an unconfigured PLC as bad: nothing is sampled", () => {
     const s = state({ config: { ...state().config, unconfigured: true, in_sync: false } });
     expect(conditions("open", s)[0]).toMatchObject({ level: "bad", text: expect.stringMatching(/unconfigured/) });
+  });
+});
+
+describe("overview status tiles", () => {
+  it("say OK when all is well", () => {
+    for (const id of ["plc", "room", "power", "purge"]) expect(statusOf(id, state()).level).toBe("ok");
+  });
+  it("show a trip, battery and tube faults, and nothing live without comms", () => {
+    expect(statusOf("room", state({ room: { ...state().room, haz_power_ok: false } }))).toMatchObject({ level: "bad", text: expect.stringMatching(/Trip/) });
+    expect(statusOf("power", state({ ups: { ...state().ups, on_battery: true, low_battery: true, runtime_min: 4 } }))).toEqual({ level: "bad", text: "On battery · 4 min" });
+    const lost = state({ plc: { ...state().plc, comms_ok: false } });
+    expect(statusOf("plc", lost).level).toBe("bad");
+    expect(statusOf("room", lost).level).toBe("unknown");
+    expect(statusOf("plc", state({ config: { ...state().config, unconfigured: true } })).text).toBe("Unconfigured");
   });
 });
 

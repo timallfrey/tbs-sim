@@ -75,7 +75,7 @@ func newBench(t *testing.T, publicView bool) *bench {
 		t.Fatal(err)
 	}
 	go a.Run(ctx)
-	api := httptest.NewServer(New(a, hub, quiet).WithPublicView(publicView).WithLayouts(filepath.Join("..", "..", "layouts")).Handler())
+	api := httptest.NewServer(New(a, hub, quiet).WithPublicView(publicView).Handler())
 	t.Cleanup(api.Close)
 
 	for end := time.Now().Add(5 * time.Second); !a.State().PLC.CommsOK; time.Sleep(20 * time.Millisecond) {
@@ -192,11 +192,18 @@ func TestREST(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"nodes"`
 	}
-	if code := get(t, base+"/api/layouts/B", &lay); code != http.StatusOK || lay.Bank != "B" || len(lay.Nodes) < 60 {
-		t.Errorf("layout B: %d bank %q, %d nodes", code, lay.Bank, len(lay.Nodes))
+	if code := get(t, base+"/api/pid/bank-B", &lay); code != http.StatusOK || lay.Bank != "B" || len(lay.Nodes) < 60 {
+		t.Errorf("P&ID bank B: %d bank %q, %d nodes", code, lay.Bank, len(lay.Nodes))
 	}
-	if code := get(t, base+"/api/layouts/Z", nil); code != http.StatusNotFound {
-		t.Errorf("layout of an unknown bank: %d", code)
+	if code := get(t, base+"/api/pid/bank-Z", nil); code != http.StatusNotFound {
+		t.Errorf("P&ID of an unknown bank: %d", code)
+	}
+	var idx struct {
+		Sheets   []struct{ ID string } `json:"sheets"`
+		Problems []any                 `json:"problems"`
+	}
+	if code := get(t, base+"/api/pid", &idx); code != http.StatusOK || len(idx.Sheets) != 3 || idx.Sheets[0].ID != "overview" || len(idx.Problems) != 0 {
+		t.Errorf("P&ID index: %d %+v", code, idx)
 	}
 	var gases []struct {
 		Name     string             `json:"name"`

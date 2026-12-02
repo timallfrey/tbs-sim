@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Layout } from "../api/types";
 import { computeFlow } from "./flow";
-import fixture from "./layout-2x20-A.fixture.json";
+import fixture from "./bank-2x20-A.fixture.json";
 
 // The real standard layout, resolved by the server for 2x20 bank A
 // (written by internal/layout's tests).
