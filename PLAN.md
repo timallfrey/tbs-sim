@@ -1181,7 +1181,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 1. ✅ Contract definition file and generator; `ProgramVersion`; topology parameters; fixed numbering (§6.5–6.6). Config numbering, sim PLC, plant and app follow. Add `configs/1x10.yaml` (single analyser). *Done: see §16.5.*
 2. ✅ Sim PLC takes topology from parameters, with the topology-change rule once agreed (§12). Full standard bench plant. *Done: the PLC part landed in step 1; the plant in §16.6.*
 3. ✅ P&ID layout functions in `internal/pid`, replacing `layouts/standard.yaml`, with the binding check and overrides. The site HMI renders them through `web/src/pid/`. *Done: §16.7.*
-4. `internal/cfgpkg`: package build, sign, verify; dev key tooling.
+4. ✅ `internal/cfgpkg`: package build, sign, verify; dev key tooling. *Done: §16.8.*
 5. Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages.
 6. `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test.
 7. `tbs-eng` backend and UI: configurator, site details, preview with overrides, outputs, sim test, export.
@@ -1216,6 +1216,17 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 - **API:** `GET /api/pid` (sheets plus check result) and `GET /api/pid/{sheet}` replace `/api/layouts/{bank}`; the `-layouts` flag is gone, and so is the bank `layout` config field.
 - **HMI:** `web/src/pid/` holds the shared renderer (`PidSvg`, the symbols, the flow trace). The Maintenance tab opens on the overview, with a tab per bank. Sheets are fetched again when the active config changes, so a new package re-renders them. A sheet's ancillary devices appear in a side panel.
 - **Interim note:** every bank sheet still repeats the two room temperatures (as the old layout did). They are site-wide, so later they may belong on the overview only.
+
+### 16.8 Step 4 as built
+
+- **`internal/cfgpkg`** is the format in §15.3.
+  - `Build` hashes every file into the manifest, signs the exact manifest bytes with Ed25519, and writes a zip.
+  - `Read` accepts only flat, unique, bounded file names (20 MB limit), with a manifest (unknown fields rejected) and a signature.
+  - `Verify` checks the key is trusted, the signature is valid, every file matches its hash, and no file is missing or extra.
+  - `Validate` (only after `Verify`) checks what the package means: the config loads; `params.json` equals the block the config builds, and the manifest's checksum matches it; `pid.json` equals the P&ID this server generates, so a sheet nobody reviewed can't arrive; the P&ID check passes (stale overrides are warnings); the manifest's site and version match the config; and the package needs this server's PLC program version.
+- **Keys:** PEM Ed25519 (PKCS#8 private, PKIX public). The key ID is the first 16 hex digits of the public key's SHA-256. A trust directory holds `*.pub` files. `make dev-key` creates `~/.config/tbs-eng/dev-signing.key` (mode 0600, never overwritten) and puts the public key in `keys/`, whose `.gitignore` blocks `*.key`.
+- **Site ID:** configs gain `site.id` (default: the name as a slug). The example configs are all `bench-mine`, so 2×20 → 4×10 counts as the same site.
+- **CLI:** `tbs-eng keygen | pack | verify`; `make pack CONFIG=…` signs a package with the dev key. A package straight from a config records its design as "none (hand-written config)"; the Engineering Tool fills that in from step 6.
 
 ## 17. P&ID screens are generated from config (decided 2026-12-02)
 

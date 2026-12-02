@@ -5,3 +5,5 @@ node_modules/
 web/dist/
 .env
 .claude/settings.local.json
+
+*.tbspkg

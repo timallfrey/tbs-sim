@@ -84,6 +84,8 @@ make test-db                     # same plus the Postgres historian
 make check                       # gofmt check + go vet + tests
 go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -blank, -listen, -fake-app, …)
 go generate ./internal/contract  # after editing internal/contract/contract.yaml
+make dev-key                     # once: dev signing key in ~/.config/tbs-eng, public key in keys/
+make pack CONFIG=configs/4x10.yaml   # signed config package (tbs-eng pack)
 go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, -public-view, …)
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server useradd -username U -name "Name" -roles operate
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server passwd -username admin   # reset; ends their sessions
@@ -124,6 +126,8 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - recording to the historian;
   - the live `State` model, sent as `state` then `state_patch` (`patch.go`);
   - operator commands and the audit (`operate.go`).
+- `internal/cfgpkg`: the signed config package (PLAN.md §15.3): `Build`/`Read`/`Verify` (Ed25519, file hashes), `Contents` (a package's derived files from a config) and `Validate` (config, params and P&ID agree; program version). Keys and trust directories in `keys.go`; `keys/` is the bench trust directory.
+- `cmd/tbs-eng`: the Engineering Tool (internal, never shipped): `keygen`, `pack`, `verify`.
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
 - `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api` (role-gated; `auth.go` has login, commands, audit, calibrations), the live feed at `/ws/live`.
 - `internal/auth`: password hashing, session tokens, roles. Users live in the historian (`users.go`).
