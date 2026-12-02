@@ -143,7 +143,7 @@ def point(i, bank, port):
 
 
 def build(layout, site, cabinets, banks, consumers, gc_pod):
-    out = [HEADER.format(layout=layout), "version: 1", "site:", f'  name: "{site}"', "  cabinets:"]
+    out = [HEADER.format(layout=layout), "version: 1", "site:", "  id: bench-mine", f'  name: "{site}"', "  cabinets:"]
     for cid, cname in cabinets:
         out += [f"    - id: {cid}", f'      name: "{cname}"']
     out.append("  banks:")

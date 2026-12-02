@@ -13,6 +13,10 @@ type Config struct {
 
 // Site describes one tube bundle installation.
 type Site struct {
+	// ID identifies the installation; a config package is only ever
+	// installed on the site it names (PLAN.md §15). Default: the name,
+	// lower-cased with spaces as dashes.
+	ID                 string              `yaml:"id" json:"id"`
 	Name               string              `yaml:"name" json:"name"`
 	Cabinets           []Cabinet           `yaml:"cabinets" json:"cabinets"`
 	Banks              []Bank              `yaml:"banks" json:"banks"`   // 1..4

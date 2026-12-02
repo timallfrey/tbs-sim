@@ -1,4 +1,4 @@
-.PHONY: build sim scenario server db-setup db-reset test test-db vet fmt check web web-install web-build
+.PHONY: build sim scenario server db-setup db-reset test test-db vet fmt check web web-install web-build dev-key pack
 
 SPEED  ?= 60
 S      ?= normal
@@ -21,6 +21,16 @@ scenario:
 # Supervisory backend on :8090, following the sim on :8091. DB=memory to run without Postgres.
 server:
 	go run ./cmd/tbs-server -config $(CONFIG) -db $(or $(DB),$(DATABASE_URL))
+
+# This machine's dev signing key (once): ~/.config/tbs-eng/dev-signing.key,
+# public key into keys/ so the bench server trusts it (PLAN.md §15).
+DEV_KEY := $(HOME)/.config/tbs-eng/dev-signing.key
+dev-key:
+	@if [ -f "$(DEV_KEY)" ]; then echo "dev key exists: $(DEV_KEY)"; else go run ./cmd/tbs-eng keygen -key "$(DEV_KEY)" -out-pub keys; fi
+
+# Sign a config package from CONFIG with the dev key: make pack CONFIG=configs/4x10.yaml OUT=4x10.tbspkg
+pack: dev-key
+	go run ./cmd/tbs-eng pack -key "$(DEV_KEY)" -config $(CONFIG) -out $(or $(OUT),$(basename $(notdir $(CONFIG))).tbspkg)
 
 # One-time local Postgres/TimescaleDB setup (asks for sudo).
 db-setup:

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strings"
 
 	"github.com/timallfrey/tbs-sim/internal/contract"
 
@@ -44,6 +46,8 @@ func Parse(b []byte) (*Config, error) {
 	return &c, nil
 }
 
+var nonID = regexp.MustCompile(`[^a-z0-9]+`)
+
 // prepare applies defaults, validates, and assigns contract numbers.
 func (c *Config) prepare() error {
 	c.applyDefaults()
@@ -55,6 +59,9 @@ func (c *Config) prepare() error {
 }
 
 func (c *Config) applyDefaults() {
+	if c.Site.ID == "" {
+		c.Site.ID = strings.Trim(nonID.ReplaceAllString(strings.ToLower(c.Site.Name), "-"), "-")
+	}
 	for i := range c.Site.Points {
 		if c.Site.Points[i].Priority == 0 {
 			c.Site.Points[i].Priority = 1

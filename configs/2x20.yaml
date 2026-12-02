@@ -6,6 +6,7 @@
 
 version: 1
 site:
+  id: bench-mine
   name: "Bench Mine (2x20)"
   cabinets:
     - id: CAB1

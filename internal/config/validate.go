@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ func (e *ValidationError) Error() string {
 }
 
 type validator struct{ issues []Issue }
+
+var siteID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 func (v *validator) add(path, format string, args ...any) {
 	v.issues = append(v.issues, Issue{path, fmt.Sprintf(format, args...)})
@@ -64,6 +67,9 @@ func (c *Config) validate() error {
 	}
 	if strings.TrimSpace(s.Name) == "" {
 		v.add("site.name", "is required")
+	}
+	if s.ID != "" && !siteID.MatchString(s.ID) {
+		v.add("site.id", "%q: use lower-case letters, digits and dashes", s.ID)
 	}
 
 	cabinets := map[string]bool{}
