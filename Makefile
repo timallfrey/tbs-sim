@@ -1,4 +1,4 @@
-.PHONY: build sim scenario server db-setup db-reset test test-db vet fmt check web web-install web-build dev-key pack
+.PHONY: build sim scenario server db-setup db-reset test test-db vet fmt check web web-install web-build dev-key pack eng eng-web eng-build
 
 SPEED  ?= 60
 S      ?= normal
@@ -37,6 +37,18 @@ dev-key:
 # Sign a config package from CONFIG with the dev key: make pack CONFIG=configs/4x10.yaml OUT=4x10.tbspkg
 pack: dev-key
 	go run ./cmd/tbs-eng pack -key "$(DEV_KEY)" -config $(CONFIG) -out $(or $(OUT),$(basename $(notdir $(CONFIG))).tbspkg)
+
+# Norditech Engineering Tool (internal; never shipped): http://127.0.0.1:8092.
+# Builds its UI first; specs in specs/, packages signed with the dev key.
+eng: dev-key eng-build
+	go run ./cmd/tbs-eng serve -key "$(DEV_KEY)"
+
+# Engineering Tool UI dev server on :5174, proxying /api to tbs-eng serve on :8092.
+eng-web:
+	cd web && npm run dev:eng
+
+eng-build:
+	cd web && npm run --silent build:eng
 
 # One-time local Postgres/TimescaleDB setup (asks for sudo).
 db-setup:

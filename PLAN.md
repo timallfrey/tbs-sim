@@ -1185,7 +1185,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 4. ✅ `internal/cfgpkg`: package build, sign, verify; dev key tooling. *Done: §16.8.*
 5. ✅ Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages. *Done: §16.9.*
 6. ✅ `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test. *Done: §16.10.*
-7. `tbs-eng` backend and UI: configurator, site details, preview with overrides, outputs, sim test, export.
+7. ✅ `tbs-eng` backend and UI: configurator, site details, preview with overrides, outputs, sim test, export. *Done: §16.11.*
 8. Heating scenario and the end-to-end demo test (spec → package → server → sim → HMI), plus README.
 
 ### 16.5 Step 1 as built
@@ -1260,6 +1260,17 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 - **Sim test:** runs the candidate config in-process on the bench sim, flat out. Without a scenario it starts cold, so the restart purge counts, and runs long enough for two full cycles after it. It passes when every bank sampled every enabled point with no fault; faults during a scenario's scripted events are listed for review.
 - **`SpecFromConfig`** describes an existing config as a spec, keeping only what differs from the design defaults. All four example configs round-trip exactly (spec → config gives no `config.Diff`). `specs/bench-mine.yaml` is the 2×20 bench as a spec.
 - **CLI:** `tbs-eng export | simtest | spec-from-config` join `keygen | pack | verify`.
+
+### 16.11 Step 7 as built
+
+- **`tbs-eng serve`** (`make eng`, http://127.0.0.1:8092) serves the tool's UI and a small API over `internal/eng`: designs, specs (list, load, save to `specs/`), **preview** (everything regenerated from the spec being edited, with problems as data), scenarios, **sim test**, and **export** (signed with the dev key, downloaded as `<site>-v<version>.tbspkg`). It's an internal tool with no login, so it binds to localhost by default.
+- **UI** (`web/eng/`, a second Vite entry built to `web/dist-eng/` by `make eng-build`; `make eng-web` for the dev server on :5174). It shares `web/src/pid` (renderer) and the stylesheet with the site HMI; the HMI's own build never includes it. Tabs:
+  - **Configurator:** site ID and name, config version, design revision; the banks table (points, numbering, cabinet, 1 or 2 analysers, bag port, GC tap, crossover, cal inlets, purge pumps) with presets 1×10, 1×40, 2×20, 4×10. Changing the arrangement keeps every point's details by number. Details beyond the new total are kept aside, and come back if it grows. Sampling orders reset, because the points they named moved.
+  - **Site details:** a row per point number with its derived bank; missing details highlighted, and one click fills them with defaults.
+  - **P&ID:** the generated sheets in the shared renderer. Click a symbol to nudge it, add notes; overrides that no longer apply are listed. **Export SVG** is the as-built P&ID (PDF by printing it).
+  - **Outputs:** IO list (filter to in-use), commissioning checklist, PLC parameters, engineering config.
+  - **Sim test:** fresh air (cold start) or any scenario, with a pass/fail verdict per bank, faults, scenario events and peak CO.
+  - Problems from the spec, design envelope, config validation and P&ID check show live; export is disabled until there are none.
 
 ## 17. P&ID screens are generated from config (decided 2026-12-02)
 

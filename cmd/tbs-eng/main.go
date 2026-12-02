@@ -2,6 +2,7 @@
 // internal app, never shipped to sites. It specs a system, generates its
 // engineering config and P&ID, and exports a signed config package.
 //
+//	tbs-eng serve                            the Engineering Tool UI on http://127.0.0.1:8092
 //	tbs-eng keygen [-out-pub keys/]          make the dev signing key (once per machine)
 //	tbs-eng export -spec FILE -out PKG       generate everything from a spec and sign the package
 //	tbs-eng simtest -spec FILE [-scenario]   run the candidate config on the bench sim
@@ -45,6 +46,8 @@ func main() {
 		err = simtest(os.Args[2:])
 	case "spec-from-config":
 		err = specFromConfig(os.Args[2:])
+	case "serve":
+		err = serve(os.Args[2:])
 	default:
 		usage()
 	}
@@ -55,7 +58,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: tbs-eng keygen | export | simtest | spec-from-config | pack | verify  (-h on each for flags)")
+	fmt.Fprintln(os.Stderr, "usage: tbs-eng serve | keygen | export | simtest | spec-from-config | pack | verify  (-h on each for flags)")
 	os.Exit(2)
 }
 

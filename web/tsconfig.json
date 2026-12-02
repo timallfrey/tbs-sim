@@ -14,5 +14,5 @@
     "types": ["vitest/globals", "@testing-library/jest-dom", "node"],
     "resolveJsonModule": true
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "eng", "vite.config.ts", "vite.eng.config.ts"]
 }

@@ -100,6 +100,7 @@ First start with no users creates `admin` from `TBS_ADMIN_PASSWORD` (or logs a g
 HMI (`web/`, React + Vite + TypeScript):
 
 ```
+make eng                         # Engineering Tool (internal) on http://127.0.0.1:8092 (make eng-web: dev server :5174)
 make web-install                 # npm ci (once)
 make web                         # Vite dev server :5173, proxies /api and /ws to tbs-server :8090
 make web-build                   # web/dist; tbs-server serves it at / (-web flag)
@@ -147,6 +148,8 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - The UI never hard-codes calc constants: Coward geometry comes from `/api/coward`.
   - `pid/` is the P&ID renderer shared with the Engineering Tool: `PidSvg.tsx` (drawing, pan/zoom), `Symbols.tsx` (glyphs), `flow.ts` (live gas-path trace). It knows nothing about the PLC; callers supply each node's look. `lib/mimic.ts` has the pending-command logic (pending until acked **and** reported). `components/mimic/` holds the live layers (`MimicCanvas`, `OverviewCanvas`) and panels; `live/useCommands.ts` sends operator commands.
   - `live/AuthContext.tsx`: the logged-in user and `can(role)`. Hide controls a user can't use; the server enforces roles regardless.
+  - `pages/Configuration.tsx`: config packages (engineer): list, review drawer with the diff, approve, activate.
+- `web/eng/`: the Engineering Tool UI, a second Vite entry (`vite.eng.config.ts`, built to `web/dist-eng`), sharing `web/src/pid` and the stylesheet. `eng/types.ts` mirrors `internal/eng` and `internal/design`. Never imported by the site HMI.
 - `scripts/gen-example-configs.py` regenerates `configs/*.yaml` (1x10, 1x40, 2x20, 4x10, including the map). Edit it rather than the YAML.
 - Env: `DATABASE_URL` (server); `TBS_TEST_DATABASE_URL` (enables the Postgres tests).
 

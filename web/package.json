@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:eng": "vite --config vite.eng.config.ts",
+    "build:eng": "tsc --noEmit && vite build --config vite.eng.config.ts"
   },
   "dependencies": {
     "lucide-react": "^0.553.0",
