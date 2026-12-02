@@ -1,0 +1,41 @@
+# The server is lost mid-heating; the PLC's last-resort limits carry on
+# (PLAN.md §19 layer 1).
+#
+# - A heating at P31 (Longwall TG Corner, class "working") climbs from 4 to
+#   about 400 ppm CO over 2 h from 5 min. P31's tube is 1.2 km, so the
+#   analysers see it about 20 min later. The server raises its normal CO
+#   alarm first (alarm at 50 ppm).
+# - At 50 min the server is lost: the scenario drops the PLC link, which to
+#   the PLC is the same as the server being killed (no app heartbeat). For
+#   the real thing, stop tbs-server instead (Ctrl-C) and start it again
+#   after 2 h 15 min.
+# - The PLC sets ServerAlarmingLost for the site PLC once the heartbeat
+#   timeout runs out (15 s of wall time).
+# - When CO at P31 passes its last-resort limit (200 ppm in the example
+#   configs), the PLC latches it: Point.LRActive, LRAnyActive, TBS_SiteIF,
+#   and the beacon where one is fitted (4×10). No server needed.
+# - At 2 h 15 min the link returns (start the server again). The server records
+#   the trip from the PLC's state, with the PLC's trip time, as a critical
+#   last-resort alarm marked as recorded afterwards. It records the trip,
+#   not the readings: nothing in the gap is back-filled.
+# Gas values are illustrative demo data, not reference values.
+
+name: server-lost
+description: Server lost mid-heating; the PLC's last-resort CO limit trips and the site PLC is told; the server records it on return.
+config: ../configs/2x20.yaml
+duration: 3h
+seed: 19
+
+points:
+  P31: {co_ppm: 4, co2_pct: 0.1, ch4_pct: 0.2, o2_pct: 20.8}   # Longwall TG Corner
+
+events:
+  - at: 5m
+    note: Heating at the longwall tailgate corner
+    gas: {point: P31, ramp: {co_ppm: 400, co2_pct: 1.0, o2_pct: 19.9}, over: 2h}
+  - at: 50m
+    note: The server is lost (no app heartbeat reaches the PLC)
+    comms: {down: true}
+  - at: 2h15m
+    note: The server is back
+    comms: {down: false}

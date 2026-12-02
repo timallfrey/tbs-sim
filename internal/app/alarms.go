@@ -21,7 +21,7 @@ var conditionKinds = []string{
 	alarms.KindComms, alarms.KindRoomTrip, alarms.KindPumpInhibit, alarms.KindRoomAlarm, alarms.KindRoomFan,
 	alarms.KindUPS, alarms.KindUPSBypass, alarms.KindConfig, alarms.KindHeartbeat, alarms.KindHistorian,
 	alarms.KindBankFault, alarms.KindTube, alarms.KindStale,
-	alarms.KindDevice, alarms.KindInstrument, alarms.KindInhibit, alarms.KindNotify,
+	alarms.KindDevice, alarms.KindInstrument, alarms.KindInhibit, alarms.KindNotify, alarms.KindLastResort,
 }
 
 // bankKnockOn are the alarm kinds a bank state can explain.
@@ -162,7 +162,11 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 		s.appHBBadSince = wall
 	}
 	if !sys.AppHeartbeatOK && wall.Sub(s.commsUpAt) > heartbeatGrace && wall.Sub(s.appHBBadSince) > heartbeatPersist {
-		add("sys:app-heartbeat", alarms.KindHeartbeat, alarms.Warning, "", "", "The PLC is not receiving the app heartbeat")
+		msg := "The PLC is not receiving the app heartbeat"
+		if sys.ServerAlarmingLost {
+			msg += ": it is telling the site PLC that server alarming is lost"
+		}
+		add("sys:app-heartbeat", alarms.KindHeartbeat, alarms.Warning, "", "", msg)
 	}
 	if n := s.writer.dropped.Load(); n > 0 {
 		add("sys:historian", alarms.KindHistorian, alarms.Warning, "", "", fmt.Sprintf("%d historian write(s) lost", n))
@@ -235,6 +239,7 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 				fmt.Sprintf("%s not sampled for %s (expected about every %s)", p.ID, humanDur(now.Sub(last)), humanDur(time.Duration(rv)*time.Second)))
 		}
 	}
+	s.lastResortConditions(func(r alarms.Record) { cs = append(cs, r) })
 	return conditionKinds, cs
 }
 
@@ -282,6 +287,11 @@ func (s *Service) syncAlarms() {
 			s.bankSampling[b.ID] = sampling
 		}
 	}
+	commsOK := s.connected && !s.stale
+	if commsOK {
+		s.lastResortTrips(!s.lrWatching)
+	}
+	s.lrWatching = commsOK
 	kinds, conds := s.conditions(now)
 	if kinds != nil {
 		s.applyTransitions(s.alarms.SyncConditions(now, kinds, conds, s.suppression))

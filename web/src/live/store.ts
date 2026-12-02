@@ -96,7 +96,8 @@ export function alarmSummary(alarms: AlarmRecord[], nowMs = Date.now()) {
   const shown = annunciated(alarms, nowMs);
   return {
     unacked: shown.filter((a) => !a.acked).length,
-    activeAlarm: shown.filter((a) => a.active && a.severity === "alarm").length,
+    activeCritical: shown.filter((a) => a.active && a.severity === "critical").length,
+    activeAlarm: shown.filter((a) => a.active && a.severity !== "warning").length,
     activeWarning: shown.filter((a) => a.active && a.severity === "warning").length,
     total: shown.length,
   };

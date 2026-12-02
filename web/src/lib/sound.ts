@@ -1,7 +1,7 @@
 import type { AlarmRecord } from "../api/types";
 
 /** What the station's horn should do (PLAN.md §19). */
-export type Tone = "alarm" | "warning" | null;
+export type Tone = "critical" | "alarm" | "warning" | null;
 
 /** Alarms that need someone's attention: unacknowledged, not suppressed or shelved. */
 export function loudAlarms(alarms: AlarmRecord[], nowMs: number): AlarmRecord[] {
@@ -15,6 +15,7 @@ export function loudAlarms(alarms: AlarmRecord[], nowMs: number): AlarmRecord[] 
  */
 export function toneFor(loud: AlarmRecord[], silenced: Set<string>): Tone {
   const fresh = loud.filter((a) => !silenced.has(`${a.id}|${a.severity}`));
+  if (fresh.some((a) => a.severity === "critical")) return "critical";
   if (fresh.some((a) => a.severity === "alarm")) return "alarm";
   if (fresh.length) return "warning";
   return null;

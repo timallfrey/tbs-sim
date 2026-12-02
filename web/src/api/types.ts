@@ -44,7 +44,8 @@ export interface Trajectory {
   to: CowardPt;
 }
 
-export type Severity = "warning" | "alarm";
+/** critical = the PLC's last-resort limits (PLAN.md §19): the highest priority, never shelved. */
+export type Severity = "warning" | "alarm" | "critical";
 
 export interface AlarmRecord {
   id: string;
@@ -100,7 +101,7 @@ export interface Contact {
 }
 export interface Roster {
   name: string;
-  min_severity: "warning" | "alarm";
+  min_severity: "warning" | "alarm" | "critical";
   tiers: { after_min: number; contacts: Contact[] }[];
 }
 export interface OutboxEntry {
@@ -282,6 +283,29 @@ export interface PointState {
   latest: PointValue | null;
   alarm?: Severity;
   trajectory?: Trajectory;
+  last_resort: PointLRState;
+}
+
+/** A point's last-resort limits as the PLC runs them (read only: they change only with a config package). */
+export interface PointLRState {
+  class?: string;
+  enabled: boolean;
+  co_ppm?: number;
+  ch4_pct?: number;
+  o2_pct?: number;
+  active: ("CO" | "CH4" | "O2")[];
+  tripped_at?: string;
+  trip_gases?: string[];
+  trip_values: { COPpm: number; CO2Pct: number; CH4Pct: number; O2Pct: number };
+  cleared_at?: string;
+}
+
+/** The PLC's last-resort layer. */
+export interface LastResortState {
+  any_active: boolean;
+  server_alarming_lost: boolean;
+  points: number;
+  beacon?: boolean;
 }
 
 export interface AnalyserState {
@@ -332,6 +356,7 @@ export interface State {
   config: ConfigState;
   room: RoomState;
   ups: UPSState;
+  last_resort: LastResortState;
   banks: BankState[];
   points: PointState[];
   analysers: AnalyserState[];

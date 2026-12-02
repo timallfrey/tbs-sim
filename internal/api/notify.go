@@ -132,7 +132,15 @@ func (s *Server) mineInterface(w http.ResponseWriter, _ *http.Request) {
 		Alarms  []interfaceAlarm `json:"alarms"`
 		Highest int              `json:"highest_priority"` // 0 none
 		Unacked int              `json:"unacked"`
+		// LastResort is the PLC's last-resort layer as the server sees it.
+		// The site PLC also reads the PLC's own TBS_SiteIF, which keeps
+		// working without the server.
+		LastResort struct {
+			AnyActive bool `json:"any_active"`
+			Points    int  `json:"points"`
+		} `json:"last_resort"`
 	}{Site: st.Site, Time: now, PLCOK: st.PLC.CommsOK, InSync: st.Config.InSync, Alarms: []interfaceAlarm{}}
+	out.LastResort.AnyActive, out.LastResort.Points = st.LastResort.AnyActive, st.LastResort.Points
 	for _, a := range s.app.Alarms() {
 		state := "cleared_unacked"
 		switch {
@@ -145,10 +153,7 @@ func (s *Server) mineInterface(w http.ResponseWriter, _ *http.Request) {
 		case a.Active:
 			state = "active_acked"
 		}
-		p := 2
-		if a.Severity == alarms.Alarm {
-			p = 1
-		}
+		p := interfacePriority(a.Severity)
 		out.Alarms = append(out.Alarms, interfaceAlarm{ID: a.ID, Priority: p, Severity: string(a.Severity), State: state, Point: a.Point, Bank: a.Bank, Message: a.Message, Raised: a.RaisedAt})
 		if state == "active_unacked" || state == "active_acked" {
 			if out.Highest == 0 || p < out.Highest {
@@ -161,3 +166,7 @@ func (s *Server) mineInterface(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// interfacePriority is an alarm's priority in the mine interface data set:
+// 1 critical (the PLC's last-resort limits), 2 alarm, 3 warning.
+func interfacePriority(s alarms.Severity) int { return 4 - alarms.Rank(s) }

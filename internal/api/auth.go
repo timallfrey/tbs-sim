@@ -240,9 +240,10 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 // sample a point now, bag samples). Everything else needs a Technician.
 var operatorCodes = map[string]bool{"SampleNow": true, "RouteToBagPort": true, "RouteBagIn": true, "EndRoute": true}
 
-// privilegedMode: taking a bank over asks for the PIN again.
+// privilegedMode: taking a bank over, or clearing a last-resort limit,
+// asks for the PIN again (and needs a Technician: not in operatorCodes).
 func privilegedMode(oc app.OperatorCommand) bool {
-	return oc.Code == "SetMode" && (oc.Mode == "manual" || oc.Mode == "maintenance")
+	return oc.Code == "SetMode" && (oc.Mode == "manual" || oc.Mode == "maintenance") || oc.Code == "ClearLastResort"
 }
 
 // command: POST /api/commands with an app.OperatorCommand. 200 with the
@@ -262,7 +263,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, oc.Code+" needs the technician role")
 		return
 	}
-	if privilegedMode(oc) && !s.reauth(w, r, "SetMode", oc.Bank, body.PIN) {
+	if privilegedMode(oc) && !s.reauth(w, r, oc.Code, oc.Bank+oc.Point, body.PIN) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

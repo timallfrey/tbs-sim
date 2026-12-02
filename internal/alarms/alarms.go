@@ -31,10 +31,18 @@ type Severity string
 const (
 	Warning Severity = "warning"
 	Alarm   Severity = "alarm"
+	// Critical is the PLC's last-resort limits (PLAN.md §19): the highest
+	// priority, and never shelvable.
+	Critical Severity = "critical"
 )
+
+// Rank orders severities: critical 3, alarm 2, warning 1.
+func Rank(s Severity) int { return rank(s) }
 
 func rank(s Severity) int {
 	switch s {
+	case Critical:
+		return 3
 	case Alarm:
 		return 2
 	case Warning:
@@ -65,6 +73,7 @@ const (
 	KindInstrument  = "instrument"
 	KindInhibit     = "inhibit"
 	KindNotify      = "notify" // a notification couldn't be delivered
+	KindLastResort  = "last-resort"
 )
 
 // MaxShelve is the longest an alarm may be shelved.
@@ -82,6 +91,9 @@ type Record struct {
 	Value     *float64 `json:"value,omitempty"`
 	Limit     *float64 `json:"limit,omitempty"`
 	Condition bool     `json:"condition"` // set by SyncConditions rather than point evaluation
+	// Note goes on the raise transition (e.g. "recorded from the PLC's
+	// state after the server restarted").
+	Note string `json:"note,omitempty"`
 
 	Active       bool       `json:"active"`
 	Acked        bool       `json:"acked"`
@@ -208,13 +220,19 @@ func (e *Engine) set(now time.Time, spec Record, active bool) []Transition {
 		return out
 	}
 	if a == nil || !a.Active {
+		// A spec may carry when the condition really began (the PLC's own
+		// trip time, seen only after the app reconnects): raise it then.
+		at := now
+		if !spec.RaisedAt.IsZero() && spec.RaisedAt.Before(now) {
+			at = spec.RaisedAt
+		}
 		n := spec
-		n.Active, n.Acked, n.RaisedAt, n.ClearedAt, n.AckedAt, n.AckedBy = true, false, now, nil, nil, ""
+		n.Active, n.Acked, n.RaisedAt, n.ClearedAt, n.AckedAt, n.AckedBy = true, false, at, nil, nil, ""
 		if a != nil { // re-raised while still awaiting ack or shelved: keep the shelve
 			n.ShelvedUntil, n.ShelvedBy, n.ShelveReason = a.ShelvedUntil, a.ShelvedBy, a.ShelveReason
 		}
 		e.alarms[spec.ID] = &n
-		return append(out, e.tr(now, TRaise, &n, "", ""))
+		return append(out, e.tr(at, TRaise, &n, "", spec.Note))
 	}
 	prev := a.Severity
 	changed := a.Message != spec.Message
@@ -237,6 +255,7 @@ var (
 	ErrAlreadyAcked = errors.New("already acknowledged")
 	ErrShelveTime   = fmt.Errorf("shelve time must be between 1 minute and %v", MaxShelve)
 	ErrNotShelved   = errors.New("not shelved")
+	ErrNoShelve     = errors.New("last-resort alarms can't be shelved")
 )
 
 // Ack acknowledges an alarm.
@@ -263,6 +282,9 @@ func (e *Engine) Shelve(now time.Time, id, user string, d time.Duration, reason 
 	a, ok := e.alarms[id]
 	if !ok {
 		return nil, ErrUnknown
+	}
+	if a.Severity == Critical {
+		return nil, ErrNoShelve
 	}
 	if d < time.Minute || d > MaxShelve {
 		return nil, ErrShelveTime
@@ -343,6 +365,24 @@ func (e *Engine) SyncConditions(now time.Time, kinds []string, conds []Record, s
 		if a.Condition && a.Active && !want[a.ID] && slices.Contains(kinds, a.Kind) {
 			out = append(out, e.set(now, *a, false)...)
 		}
+	}
+	return out
+}
+
+// Backfill records an alarm that happened while nobody was watching (the
+// app was down): raised at raisedAt and, if clearedAt is set, cleared then.
+// A cleared one stays until acknowledged, so it is seen. Nothing happens if
+// the alarm is already raised.
+func (e *Engine) Backfill(spec Record, raisedAt time.Time, clearedAt *time.Time) []Transition {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if a := e.alarms[spec.ID]; a != nil && a.Active {
+		return nil
+	}
+	spec.RaisedAt = raisedAt
+	out := e.set(raisedAt.Add(time.Nanosecond), spec, true)
+	if clearedAt != nil {
+		out = append(out, e.set(*clearedAt, spec, false)...)
 	}
 	return out
 }

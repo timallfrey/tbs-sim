@@ -22,6 +22,15 @@ export interface Design extends DesignRef {
   points_per_purge_pump: number;
   analyser_model: string;
   envelope: Record<string, [number, number]>;
+  last_resort?: LastResort;
+}
+
+/** PLC last-resort limits by point class (PLAN.md §19); VERIFY placeholders. */
+export interface LastResort {
+  beacon: boolean;
+  hysteresis: { co_ppm: number; ch4_pct: number; o2_pct: number };
+  min_on_s: number;
+  classes: Record<string, { co_ppm?: number; ch4_pct?: number; o2_pct?: number }>;
 }
 
 export interface SpecBank {
@@ -49,6 +58,7 @@ export interface SpecPoint {
   enabled?: boolean;
   priority?: number;
   alarm_profile?: string;
+  class?: string; // last-resort point class
   [k: string]: unknown;
 }
 
@@ -65,6 +75,8 @@ export interface Spec {
   banks: SpecBank[];
   points: SpecPoint[];
   alarm_profiles?: Record<string, unknown>;
+  last_resort?: LastResort; // replaces the design's classes; omit to use them
+  lr_beacon?: boolean;
   map?: unknown;
   pid?: Overrides;
 }

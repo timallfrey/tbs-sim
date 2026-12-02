@@ -67,8 +67,8 @@ func Validate(rs []Roster) error {
 			bad("%s: a unique name is required", p)
 		}
 		names[r.Name] = true
-		if r.MinSeverity != "warning" && r.MinSeverity != "alarm" {
-			bad("%s: min_severity is warning or alarm", r.Name)
+		if sevRank(r.MinSeverity) == 0 {
+			bad("%s: min_severity is warning, alarm or critical (last-resort limits only)", r.Name)
 		}
 		if len(r.Tiers) == 0 {
 			bad("%s: at least one tier", r.Name)
@@ -197,6 +197,8 @@ func (e *Engine) Rosters() []Roster {
 
 func sevRank(s string) int {
 	switch s {
+	case "critical": // the PLC's last-resort limits
+		return 3
 	case "alarm":
 		return 2
 	case "warning":

@@ -55,9 +55,9 @@ export function AlarmSound() {
       o.start(ac.currentTime + at);
       o.stop(ac.currentTime + at + len + 0.05);
     };
-    const play = () => (tone === "alarm" ? (beep(880, 0), beep(660, 0.25)) : beep(660, 0));
+    const play = () => (tone === "critical" ? (beep(988, 0, 0.12), beep(660, 0.15, 0.12), beep(988, 0.3, 0.12), beep(660, 0.45, 0.12)) : tone === "alarm" ? (beep(880, 0), beep(660, 0.25)) : beep(660, 0));
     play();
-    const t = setInterval(play, tone === "alarm" ? 1500 : 5000);
+    const t = setInterval(play, tone === "critical" ? 1000 : tone === "alarm" ? 1500 : 5000);
     return () => clearInterval(t);
   }, [wanted, blocked, tone]);
 
@@ -84,7 +84,7 @@ export function AlarmSound() {
   }
   if (tone) {
     return (
-      <button className={`pill ${tone === "alarm" ? "bad" : "warn"}`} onClick={() => setSilenced(silenceKeys(loud))} title="Silence this station until a new alarm comes in (acknowledge to clear it)">
+      <button className={`pill ${tone === "warning" ? "warn" : "bad"}`} onClick={() => setSilenced(silenceKeys(loud))} title="Silence this station until a new alarm comes in (acknowledge to clear it)">
         <Volume2 size={13} /> Silence
       </button>
     );

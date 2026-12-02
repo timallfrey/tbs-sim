@@ -169,7 +169,7 @@ export function App() {
           </div>
         )}
         {tab === "config" && <Configurator spec={spec} setSpec={setSpec} setBanks={setBanks} designs={designs} design={design} total={total} parked={parked.length} />}
-        {tab === "points" && <SiteDetails spec={spec} setSpec={setSpec} total={total} />}
+        {tab === "points" && <SiteDetails spec={spec} setSpec={setSpec} total={total} design={design} />}
         {tab === "pid" && <PidTab spec={spec} setSpec={setSpec} preview={preview} />}
         {tab === "outputs" && <Outputs preview={preview} />}
         {tab === "sim" && <SimTest spec={spec} ok={!problems.length} />}
@@ -366,6 +366,15 @@ function Configurator({
             {parked > 0 && ` ${parked} point(s)' details are kept aside beyond the total.`}
           </span>
         </div>
+        <div className="row">
+          <label className="field inline" title="A local beacon/siren driven by the PLC whenever a last-resort limit is latched (site output, absent by default)">
+            <input type="checkbox" checked={!!spec.lr_beacon} onChange={(e) => setSpec({ ...spec, lr_beacon: e.target.checked || undefined })} />
+            Last-resort beacon/siren
+          </label>
+          <span className="muted">
+            PLC last-resort limits come from each point's class (Site details). Classes and levels are VERIFY placeholders from {design ? `${design.name} rev ${design.revision}` : "the design"}.
+          </span>
+        </div>
       </div>
     </>
   );
@@ -373,8 +382,14 @@ function Configurator({
 
 const DEFAULT_TUBE = { length_m: 1000, bore_mm: 6.35, purge_flow_lpm: 2.0 };
 
-function SiteDetails({ spec, setSpec, total }: { spec: Spec; setSpec: (s: Spec) => void; total: number }) {
+function SiteDetails({ spec, setSpec, total, design }: { spec: Spec; setSpec: (s: Spec) => void; total: number; design?: Design }) {
   const byN = new Map(spec.points.map((p) => [p.n, p]));
+  const lrClasses = (spec.last_resort ?? design?.last_resort)?.classes ?? {};
+  const classes = Object.keys(lrClasses).sort();
+  const classText = (k: string) => {
+    const c = lrClasses[k];
+    return [c.co_ppm != null && `CO ≥ ${c.co_ppm} ppm`, c.ch4_pct != null && `CH4 ≥ ${c.ch4_pct} %`, c.o2_pct != null && `O2 ≤ ${c.o2_pct} %`].filter(Boolean).join(", ") || "no limits";
+  };
   const bankOf: string[] = [];
   for (const b of spec.banks) for (let i = 0; i < (b.points || 0); i++) bankOf.push(b.id);
   const set = (n: number, patch: Partial<SpecPoint>) =>
@@ -412,6 +427,7 @@ function SiteDetails({ spec, setSpec, total }: { spec: Spec; setSpec: (s: Spec) 
             <th>On</th>
             <th>Priority</th>
             <th>Profile</th>
+            <th title="Last-resort point class: sets the PLC's last-resort limits">Class</th>
           </tr>
         </thead>
         <tbody>
@@ -463,6 +479,16 @@ function SiteDetails({ spec, setSpec, total }: { spec: Spec; setSpec: (s: Spec) 
                       .map((k) => (
                         <option key={k}>{k}</option>
                       ))}
+                  </select>
+                </td>
+                <td>
+                  <select value={p.class ?? ""} className={p.class ? "" : "bad-text"} onChange={(e) => set(n, { class: e.target.value || undefined })}>
+                    <option value="">class…</option>
+                    {classes.map((k) => (
+                      <option key={k} title={classText(k)}>
+                        {k}
+                      </option>
+                    ))}
                   </select>
                 </td>
               </tr>

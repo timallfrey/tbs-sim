@@ -19,6 +19,7 @@ type State struct {
 	Config      ConfigState       `json:"config"`
 	Room        RoomState         `json:"room"`
 	UPS         UPSState          `json:"ups"`
+	LastResort  LastResortState   `json:"last_resort"`
 	Banks       []BankState       `json:"banks"`
 	Points      []PointState      `json:"points"`
 	Analysers   []AnalyserState   `json:"analysers"`
@@ -162,8 +163,37 @@ type PointState struct {
 	// restart; its Time gives its true age). nil = never sampled.
 	Latest *historian.PointValue `json:"latest"`
 
-	Alarm      string                 `json:"alarm,omitempty"`      // worst annunciated active alarm: warning or alarm
+	Alarm      string                 `json:"alarm,omitempty"`      // worst annunciated active alarm: warning, alarm or critical
 	Trajectory *calc.TrajectoryResult `json:"trajectory,omitempty"` // latest CH4/O2 projection, if evaluated
+
+	LastResort PointLRState `json:"last_resort"`
+}
+
+// LastResortState is the PLC's last-resort layer (PLAN.md §19).
+type LastResortState struct {
+	AnyActive bool `json:"any_active"`
+	// ServerAlarmingLost is what the PLC tells the site PLC: it has lost
+	// the app heartbeat. Seen here only when the app is connected but its
+	// heartbeat isn't reaching the PLC.
+	ServerAlarmingLost bool  `json:"server_alarming_lost"`
+	Points             int   `json:"points"`           // points with a limit latched
+	Beacon             *bool `json:"beacon,omitempty"` // beacon output on; nil = not fitted
+}
+
+// PointLRState is a point's last-resort limits as the PLC runs them (its
+// active parameters: read only here, they change only with a config
+// package) and their state.
+type PointLRState struct {
+	Class      string         `json:"class,omitempty"` // from the config
+	Enabled    bool           `json:"enabled"`         // the PLC evaluates limits for this point
+	COPpm      *float32       `json:"co_ppm,omitempty"`
+	CH4Pct     *float32       `json:"ch4_pct,omitempty"`
+	O2Pct      *float32       `json:"o2_pct,omitempty"`
+	Active     []string       `json:"active"` // latched: CO, CH4, O2
+	TrippedAt  *time.Time     `json:"tripped_at,omitempty"`
+	TripGases  []string       `json:"trip_gases,omitempty"`
+	TripValues contract.Gases `json:"trip_values"`
+	ClearedAt  *time.Time     `json:"cleared_at,omitempty"`
 }
 
 // AnalyserState is one analyser.
@@ -248,6 +278,11 @@ func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags,
 	st.Room = RoomState{
 		HazPowerOK: sys.RoomHazPowerOK, HazVoltagePresent: sys.HazVoltagePresent,
 		SamplePumpPermit: sys.RoomSamplePumpPermit, FanOK: sys.RoomFanOK, Alarms: watch.RoomAlarms(sys.RoomAlarm),
+	}
+	st.LastResort = LastResortState{AnyActive: sys.LRAnyActive, ServerAlarmingLost: sys.ServerAlarmingLost}
+	if t.Device[contract.DeviceLRBeaconNumber-1].Kind == int32(contract.DeviceLRBeacon) {
+		on := t.Device[contract.DeviceLRBeaconNumber-1].Cmd
+		st.LastResort.Beacon = &on
 	}
 	st.UPS = UPSState{OnBattery: sys.UPSOnBattery, LowBattery: sys.UPSLowBattery, Bypass: sys.UPSBypass, RuntimeMin: sys.UPSRuntimeMin}
 
@@ -341,6 +376,10 @@ func buildState(cfg *config.Config, w *watch.Watcher, t *contract.Tags,
 		if r, ok := revisit[p.ID]; ok {
 			ps.RevisitS = &r
 		}
+		ps.LastResort = pointLR(p, &t.ParamActive.Point[p.Number-1], tp)
+		if tp.LRActive != 0 {
+			st.LastResort.Points++
+		}
 		st.Points = append(st.Points, ps)
 	}
 	return st
@@ -361,4 +400,40 @@ var calGasCodes = map[string]contract.CalGas{
 	config.CalZero: contract.CalGasZero, config.CalSpanCO: contract.CalGasSpanCO,
 	config.CalSpanCO2: contract.CalGasSpanCO2, config.CalSpanCH4: contract.CalGasSpanCH4,
 	config.CalAirAR: contract.CalGasAirAnalyserRm, config.CalAirPR: contract.CalGasAirPumpRm,
+}
+
+// lrNames are the LRGas bits by name.
+var lrNames = []struct {
+	bit  int32
+	name string
+}{{contract.LRCO, "CO"}, {contract.LRCH4, "CH4"}, {contract.LRO2, "O2"}}
+
+func lrList(bits int32) []string {
+	out := []string{}
+	for _, g := range lrNames {
+		if bits&g.bit != 0 {
+			out = append(out, g.name)
+		}
+	}
+	return out
+}
+
+func pointLR(p *config.Point, prm *contract.PointParams, tp *contract.Point) PointLRState {
+	r := PointLRState{Class: p.Class, Enabled: prm.LREnabled && prm.LRApply != 0, Active: lrList(tp.LRActive)}
+	if r.Enabled {
+		f := func(bit int32, v float32) *float32 {
+			if prm.LRApply&bit == 0 {
+				return nil
+			}
+			return &v
+		}
+		r.COPpm, r.CH4Pct, r.O2Pct = f(contract.LRCO, prm.LRCOHiHiPpm), f(contract.LRCH4, prm.LRCH4HiHiPct), f(contract.LRO2, prm.LRO2LoLoPct)
+	}
+	if t := plcTime(tp.LRTripUs); !t.IsZero() {
+		r.TrippedAt, r.TripGases, r.TripValues = &t, lrList(tp.LRTripBits), tp.LRTripValue
+	}
+	if t := plcTime(tp.LRClearUs); !t.IsZero() && tp.LRActive == 0 {
+		r.ClearedAt = &t
+	}
+	return r
 }

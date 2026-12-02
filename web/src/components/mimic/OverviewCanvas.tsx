@@ -24,6 +24,10 @@ export function OverviewCanvas({ sheet, state, onOpen }: { sheet: Layout; state:
     }
     if (n.symbol === "tube_bundle" && n.bind && !stale && banks.get(n.bind.id)?.state === "Sampling") l.flow = "purge";
     if (n.symbol === "status_tile" && n.bind) l.status = statusOf(n.bind.id, state);
+    if (n.symbol === "beacon" && n.bind && !stale) {
+      const d = state.devices.find((x) => x.id === n.bind!.id);
+      l.on = l.cmd = d?.cmd;
+    }
     return [l, undefined];
   };
   return (
@@ -61,6 +65,13 @@ export function statusOf(id: string, s: State): StatusLook {
     case "purge": {
       const faults = s.points.filter((p) => p.tube_fault).length;
       return faults ? { level: "warn", text: `${faults} tube fault${faults > 1 ? "s" : ""}` } : { level: "ok", text: "All tubes OK" };
+    }
+    case "lastresort": {
+      const lr = s.last_resort;
+      if (!lr) return { level: "unknown", text: "—" };
+      if (lr.any_active) return { level: "bad", text: `LATCHED · ${lr.points} point${lr.points === 1 ? "" : "s"}` };
+      if (lr.server_alarming_lost) return { level: "warn", text: "PLC reports server alarming lost" };
+      return { level: "ok", text: "None latched" };
     }
   }
   return { level: "unknown", text: "—" };

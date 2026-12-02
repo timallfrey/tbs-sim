@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -720,7 +721,8 @@ func TestNotifications(t *testing.T) {
 			Priority  int
 		} `json:"alarms"`
 	}
-	if get(t, b.base+"/api/interface", &mi); mi.Highest != 1 || len(mi.Alarms) == 0 {
+	// sys:comms is an alarm: priority 2 (1 is the PLC's last-resort limits).
+	if get(t, b.base+"/api/interface", &mi); mi.Highest != 2 || len(mi.Alarms) == 0 {
 		t.Errorf("mine interface %+v", mi)
 	}
 
@@ -925,4 +927,40 @@ func TestGCSamples(t *testing.T) {
 	if rs, _ := b.store.PointLabResults(context.Background(), "P11", 10); len(rs) != 0 {
 		t.Errorf("unmatched analysis recorded: %+v", rs)
 	}
+}
+
+// Clearing a PLC last-resort latch goes through the handshake, needs a
+// Technician, their PIN again and a reason, and is audited.
+func TestClearLastResort(t *testing.T) {
+	b := newBench(t)
+	op, tech := client(t, b.base, "op"), client(t, b.base, "tech")
+	for end := time.Now().Add(5 * time.Second); !b.app.State().PLC.AppHeartbeatOK; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no app heartbeat at the PLC")
+		}
+	}
+	body := func(pin, reason string) string {
+		return `{"code":"ClearLastResort","point":"P31","pin":"` + pin + `","reason":"` + reason + `"}`
+	}
+	if code := post(t, op, b.base+"/api/commands", body(pins["op"], "checked"), nil); code != http.StatusForbidden {
+		t.Errorf("operator: %d", code)
+	}
+	if code := post(t, tech, b.base+"/api/commands", body("000000", "checked"), nil); code != http.StatusUnauthorized {
+		t.Errorf("wrong PIN: %d", code)
+	}
+	if code := post(t, tech, b.base+"/api/commands", body(pins["tech"], ""), nil); code != http.StatusBadRequest {
+		t.Errorf("no reason: %d", code)
+	}
+	var res app.CommandResult
+	if code := post(t, tech, b.base+"/api/commands", body(pins["tech"], "gas checked by hand"), &res); code != http.StatusOK || !res.Accepted {
+		t.Fatalf("clear: %d %+v", code, res)
+	}
+	var audit []historian.AuditEntry
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		audit, _ = b.store.Audit(context.Background(), 50)
+		if slices.ContainsFunc(audit, func(e historian.AuditEntry) bool { return e.Action == "ClearLastResort" && e.Result == "accepted" }) {
+			return
+		}
+	}
+	t.Errorf("clear not audited: %+v", audit)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/contract"
 	"github.com/timallfrey/tbs-sim/internal/historian"
+	"github.com/timallfrey/tbs-sim/internal/watch"
 )
 
 // OperatorCommand is a request from an operator, by config IDs. It becomes
@@ -45,6 +46,7 @@ var operatorCodes = map[contract.CmdCode]bool{
 	contract.CmdSetDevice: true, contract.CmdSetInhibit: true, contract.CmdSetAnalyserInhibit: true,
 	contract.CmdRouteBagIn: true, contract.CmdRouteBagOut: true, contract.CmdRouteToGC: true,
 	contract.CmdStartCalRoute: true, contract.CmdEndRoute: true, contract.CmdResetTubeFault: true,
+	contract.CmdClearLastResort: true,
 }
 
 var modeNames = map[string]contract.BankMode{
@@ -213,6 +215,14 @@ func (s *Service) Operate(ctx context.Context, user *historian.User, oc Operator
 		cmd.Arg, to = float32(g), "cal "+oc.Gas
 	case contract.CmdSetDevice:
 		to = onOffText(oc.Arg == 1)
+	case contract.CmdClearLastResort:
+		if cmd.Point == 0 {
+			return CommandResult{}, fmt.Errorf("%w: clear the last-resort limits of which point?", ErrBadCommand)
+		}
+		if strings.TrimSpace(oc.Reason) == "" {
+			return CommandResult{}, fmt.Errorf("%w: clearing a last-resort limit needs a reason", ErrBadCommand)
+		}
+		from, to = "latched: "+watch.LRGasNames(tags.Point[cmd.Point-1].LRActive), "cleared"
 	case contract.CmdSetInhibit, contract.CmdSetAnalyserInhibit:
 		to = "in service"
 		if oc.Arg == 1 {

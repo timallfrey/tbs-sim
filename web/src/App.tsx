@@ -37,6 +37,11 @@ function TopBar() {
         <Bell size={13} />
         {sum.total ? `${sum.activeAlarm} alarm · ${sum.activeWarning} warning${sum.unacked ? ` · ${sum.unacked} unacked` : ""}` : "No alarms"}
       </Link>
+      {s?.last_resort?.any_active && (
+        <Link to="/alarms" className="pill bad lr-pill" title="The PLC's last-resort limits are latched (they work without the server)">
+          LAST RESORT · {s.last_resort.points} point{s.last_resort.points === 1 ? "" : "s"}
+        </Link>
+      )}
       <span className={`pill ${live.conn === "open" ? "ok" : "bad"}`} title="Connection from this screen to the server">
         <span className="dot" />
         Server

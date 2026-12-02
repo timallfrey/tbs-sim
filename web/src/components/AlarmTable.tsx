@@ -67,7 +67,7 @@ export function AlarmTable({ alarms, now, showPoint = true }: { alarms: AlarmRec
             return (
               <tr key={a.id} className={`alarm-row ${a.severity} ${quiet ? "quiet" : ""} ${!a.acked && !a.suppressed ? "unacked" : ""}`}>
                 <td>
-                  <span className={`sev ${a.severity}`}>{a.severity === "alarm" ? "ALARM" : "WARN"}</span>
+                  <span className={`sev ${a.severity}`}>{a.severity === "critical" ? "LAST RESORT" : a.severity === "alarm" ? "ALARM" : "WARN"}</span>
                 </td>
                 <td className="num" title={fmtDateTime(a.raised_at)}>
                   {fmtAge((now - Date.parse(a.raised_at)) / 1000)} ago

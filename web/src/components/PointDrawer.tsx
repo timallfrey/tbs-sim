@@ -12,6 +12,7 @@ import { AlarmTable } from "./AlarmTable";
 import { CowardChart, type Trail } from "./CowardChart";
 import { TrendChart, type LabMark } from "./TrendChart";
 import { LabResultCard } from "./LabResults";
+import { LastResortSection } from "./LastResort";
 import { Age, GasTags, Segmented, ZoneChip } from "./ui";
 
 const WINDOWS = [
@@ -242,6 +243,7 @@ export function PointDrawer({ id, onClose }: { id: string; onClose: () => void }
               <p className="muted">No lab or GC results for this point.</p>
             )}
           </section>
+          {p.last_resort && <LastResortSection point={p.id} lr={p.last_resort} />}
           <section>
             <h3>Tube</h3>
             <dl className="kv">

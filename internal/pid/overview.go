@@ -23,7 +23,7 @@ func OverviewSheet(cfg *config.Config) (*Sheet, error) {
 		{"plc", "PLC comms"}, {"room", "Room safety system"}, {"power", "Power and UPS"}, {"purge", "Tube purge"},
 		{"lastresort", "Last-resort limits"},
 	}
-	width := max(left+float64(n)*(blockW+gap)+40, float64(len(tiles))*(tileW+20)+120)
+	width := max(left+float64(n)*(blockW+gap)+40, float64(len(tiles))*(tileW+20)+180)
 	b := newBuilder("overview", "Site overview", "", width, 520)
 	b.node("lbl-site", "label", 20, 22, 0, cfg.Site.Name, nil)
 	for i, t := range tiles {
@@ -32,7 +32,7 @@ func OverviewSheet(cfg *config.Config) (*Sheet, error) {
 	// Site devices beside the tiles: the last-resort beacon, when fitted.
 	for _, d := range cfg.PlantDevices() {
 		if d.Kind == config.DevLRBeacon {
-			b.node("beacon", "beacon", 20+float64(len(tiles))*(tileW+20)+30, tileY+32, 0, d.Label, &Bind{"device", d.ID})
+			b.node("beacon", "beacon", 20+float64(len(tiles))*(tileW+20)+70, tileY+32, 0, d.Label, &Bind{"device", d.ID})
 		}
 	}
 	b.node("lbl-banks", "label", 20, blockY-120, 0, "Banks", nil)

@@ -83,7 +83,7 @@ export function MineMap({
               </circle>
             )}
             {p.alarm && (
-              <circle cx={cp.map.x} cy={cp.map.y} r={r * 1.45} fill="none" stroke={p.alarm === "alarm" ? "var(--bad)" : "var(--warn)"} strokeWidth={label * 0.3}>
+              <circle cx={cp.map.x} cy={cp.map.y} r={r * 1.45} fill="none" stroke={p.alarm === "warning" ? "var(--warn)" : "var(--bad)"} strokeWidth={label * 0.3}>
                 <title>{`Active ${p.alarm}`}</title>
               </circle>
             )}

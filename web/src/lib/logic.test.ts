@@ -59,9 +59,10 @@ function state(over: Partial<State> = {}): State {
   return {
     site: "t",
     plc: { connected: true, comms_ok: true, heartbeat: 1, clock: "2026-01-01T00:00:00Z", app_heartbeat_ok: true, last_update: "" },
-    config: { app_version: 1, app_checksum: "", plc_version: 1, plc_checksum: "", running_defaults: false, unconfigured: false, program_version: 2, app_program: 2, in_sync: true, auto_push: true, pending_settings: 0 },
+    config: { app_version: 1, app_checksum: "", plc_version: 1, plc_checksum: "", running_defaults: false, unconfigured: false, program_version: 3, app_program: 3, in_sync: true, auto_push: true, pending_settings: 0 },
     room: { haz_power_ok: true, haz_voltage_present: true, sample_pump_permit: true, fan_ok: true, alarms: [] },
     ups: { on_battery: false, low_battery: false, bypass: false, runtime_min: 60 },
+    last_resort: { any_active: false, server_alarming_lost: false, points: 0 },
     banks: [],
     points: [],
     analysers: [],
@@ -179,7 +180,7 @@ describe("alarms", () => {
       alarm({ id: "e", shelved_until: "2026-01-01T00:30:00Z" }), // shelve expired
     ];
     expect(annunciated(as, now).map((a) => a.id)).toEqual(["a", "b", "e"]);
-    expect(alarmSummary(as, now)).toEqual({ unacked: 2, activeAlarm: 2, activeWarning: 1, total: 3 });
+    expect(alarmSummary(as, now)).toEqual({ unacked: 2, activeCritical: 0, activeAlarm: 2, activeWarning: 1, total: 3 });
   });
   it("names alarm states", () => {
     expect(alarmState(alarm({}), now)).toBe("Active, unacknowledged");
@@ -252,7 +253,7 @@ describe("roles and stations", () => {
 });
 
 describe("alarm sound", () => {
-  const al = (id: string, severity: "warning" | "alarm", extra: Partial<AlarmRecord> = {}) =>
+  const al = (id: string, severity: "warning" | "alarm" | "critical", extra: Partial<AlarmRecord> = {}) =>
     ({ id, kind: "level", severity, message: id, condition: false, active: true, acked: false, raised_at: "2026-01-01T00:00:00Z", ...extra }) as AlarmRecord;
   it("sounds the worst loud alarm, not acknowledged, suppressed or shelved ones", () => {
     const now = Date.parse("2026-01-01T01:00:00Z");
@@ -267,5 +268,7 @@ describe("alarm sound", () => {
     expect(toneFor(loud, quiet)).toBeNull();
     expect(toneFor([al("a", "alarm")], quiet)).toBe("alarm");
     expect(toneFor([...loud, al("b", "warning")], quiet)).toBe("warning");
+    // The PLC's last-resort limits sound above everything else.
+    expect(toneFor([al("c", "critical"), al("d", "alarm")], new Set())).toBe("critical");
   });
 });

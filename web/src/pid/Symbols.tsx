@@ -263,6 +263,15 @@ function Glyph({ n, sym, look }: { n: LNode; sym: LSymbol; look: NodeLook }) {
         </>
       );
     }
+    case "beacon":
+      // Last-resort beacon/siren: a dome on a base, rays when sounding.
+      return (
+        <>
+          <path d="M -12 8 A 12 12 0 0 1 12 8 Z" className={`body ${on ? "filled alarm-fill" : ""}`} />
+          <rect x={-15} y={8} width={30} height={6} className="body" />
+          {on && [-60, -30, 0, 30, 60].map((a) => <line key={a} x1={0} y1={-14} x2={0} y2={-20} transform={`rotate(${a} 0 4)`} className="stub alarm-ray" />)}
+        </>
+      );
     case "junction":
       return <circle r={2.5} className="junction" />;
     default:

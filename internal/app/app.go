@@ -107,6 +107,9 @@ type Service struct {
 	traj              map[string]calc.TrajectoryResult // latest projection per point
 	samplingSince     map[string]time.Time             // per bank: when it last resumed sampling
 	bankSampling      map[string]bool
+	lrSeen            map[string]int64 // per point: the latest last-resort trip recorded (PLC µs)
+	lrBackfilled      map[string]bool  // per point: its latest trip was recorded after the fact
+	lrWatching        bool             // comms were up at the last alarm sync
 	startedAt         time.Time
 	commsUpAt         time.Time
 	lowBatterySince   time.Time
@@ -143,7 +146,7 @@ func New(o Options) (*Service, error) {
 		ranges: rangeState{}, latest: map[string]historian.PointValue{},
 		revisit: revisitEstimates(o.Config, params),
 		alarms:  alarms.New(), trend: map[string][]calc.TrendSample{}, traj: map[string]calc.TrajectoryResult{},
-		samplingSince: map[string]time.Time{}, bankSampling: map[string]bool{},
+		samplingSince: map[string]time.Time{}, bankSampling: map[string]bool{}, lrSeen: map[string]int64{}, lrBackfilled: map[string]bool{},
 		userNames: map[int32]string{},
 	}
 	s.base = o.Config
@@ -209,6 +212,7 @@ func (s *Service) Run(ctx context.Context) error {
 	s.startedAt = s.o.Now().UTC()
 	s.loadLatest(ctx)
 	s.restoreAlarms(ctx)
+	s.loadLRSeen(ctx)
 	s.recordOutage(ctx)
 	s.appEvent(ctx, "app", historian.SeverityInfo, "app started", map[string]any{
 		"config_version": s.prm().ConfigVersion, "site": s.conf().Site.Name,
@@ -277,7 +281,7 @@ func (s *Service) stateLocked() State {
 		if a.Point == "" || !a.Active || a.Suppressed != "" || a.Shelved(s.clock()) {
 			continue
 		}
-		if sev[a.Point] == "" || a.Severity == alarms.Alarm {
+		if alarms.Rank(a.Severity) > alarms.Rank(alarms.Severity(sev[a.Point])) {
 			sev[a.Point] = string(a.Severity)
 		}
 	}
@@ -471,6 +475,8 @@ func (s *Service) onWatchEvent(ctx context.Context, t *contract.Tags, e watch.Ev
 	case watch.KindReading:
 		s.onReading(ctx, t, e)
 		return
+	case watch.KindLastResort:
+		return // trips are recorded with their PLC time and provenance (lastresort.go)
 	}
 	ev := historian.Event{
 		Time: e.Time, Source: historian.SourcePLC, Kind: e.Kind, Severity: severity(e.Level),

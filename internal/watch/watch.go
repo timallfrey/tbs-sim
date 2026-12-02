@@ -15,21 +15,22 @@ import (
 
 // Event kinds.
 const (
-	KindScenario   = "scenario"
-	KindSystem     = "system"
-	KindState      = "state"
-	KindMode       = "mode"
-	KindPoint      = "point"
-	KindReading    = "reading"
-	KindBankFault  = "bank-fault"
-	KindTubeFault  = "tube-fault"
-	KindAnalyser   = "analyser"
-	KindCmd        = "cmd"
-	KindDevice     = "device"
-	KindRoute      = "route"
-	KindMaint      = "maintenance"
-	KindAnalog     = "instrument"
-	KindLastResort = "last-resort"
+	KindScenario        = "scenario"
+	KindSystem          = "system"
+	KindState           = "state"
+	KindMode            = "mode"
+	KindPoint           = "point"
+	KindReading         = "reading"
+	KindBankFault       = "bank-fault"
+	KindTubeFault       = "tube-fault"
+	KindAnalyser        = "analyser"
+	KindCmd             = "cmd"
+	KindDevice          = "device"
+	KindRoute           = "route"
+	KindMaint           = "maintenance"
+	KindAnalog          = "instrument"
+	KindLastResort      = "last-resort" // a trip
+	KindLastResortClear = "last-resort-clear"
 )
 
 // Event is one change seen in the PLC's tags.
@@ -223,7 +224,7 @@ func (w *Watcher) Diff(now time.Time, cur contract.Tags) []Event {
 				Msg: fmt.Sprintf("LAST-RESORT %s %s tripped (CO %.0f ppm, CH4 %.2f %%, O2 %.2f %%)", pt, LRGasNames(cp.LRTripBits), v.COPpm, v.CH4Pct, v.O2Pct)})
 		}
 		if cleared := pp.LRActive &^ cp.LRActive; cleared != 0 {
-			add(Event{Kind: KindLastResort, Bank: bank, Point: pt, Msg: fmt.Sprintf("last-resort %s %s cleared", pt, LRGasNames(cleared))})
+			add(Event{Kind: KindLastResortClear, Bank: bank, Point: pt, Msg: fmt.Sprintf("last-resort %s %s cleared", pt, LRGasNames(cleared))})
 		}
 	}
 

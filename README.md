@@ -115,6 +115,18 @@ The **Samples** tab (and **Bag sample…** in a point's drawer) takes bag and di
 - **Direct GC:** only on banks with the GC pod (4×10 bank A in the examples). The server reads the bench GC at `/gc` on the sim (`-gc`, default http://localhost:8091/gc): about 4 min (plant time) after the route starts, the result arrives on its own. The GC samples once per route, so then press **End GC route** to put the bank back on its cycle (otherwise it waits for the route timeout).
 - `goaf-heating` puts H2, ethylene and ethane at P09 that only a bag or the GC can see. To try the GC: `make scenario S=goaf-heating SPEED=120 CONFIG=configs/4x10.yaml` and `make server CONFIG=configs/4x10.yaml DB=memory`.
 
+## Last-resort limits (PLC)
+
+The PLC has its own simple limits per point (CO and CH4 high-high, O2 low-low), set by the point's **class** in the config package (`site.last_resort`; the levels are placeholders). They work with no server:
+
+- A limit **latches** in the PLC on a valid reading beyond it. It clears once a reading is back past the hysteresis after the minimum on-time, or when a Technician clears it from the point's drawer (**Clear latch…**, PIN and reason). If the gas is still beyond the limit, it trips again at the next reading.
+- The site PLC reads `TBS_SiteIF`: each point's latch, any latch, and **ServerAlarmingLost**, which the PLC sets when the server's heartbeat stops.
+- The optional beacon/siren (4×10 example) sounds while any limit is latched (Maintenance → Overview).
+- The HMI shows latches as **LAST RESORT** alarms (critical, can't be shelved) and a blinking top-bar pill. The point drawer shows the limits the PLC is running, read only.
+- A trip that happened while the server was down is recorded when it comes back, at the PLC's trip time, and marked as recorded afterwards. Readings from the gap are not.
+
+Try it: `make scenario S=server-lost SPEED=120` with `make server`. For the real thing, stop the server (Ctrl-C) once the CO alarm is up at P31, wait for the sim log's `LAST-RESORT P31 … tripped`, then start the server again.
+
 ## Signing on
 
 **Viewing never needs a sign-on.** Every page is visible to anyone; signing off, or 15 minutes without activity, returns the station to viewing.
@@ -171,6 +183,7 @@ make scenario S=explosive-demo SPEED=20
 | `pump-inhibit`   | The room system inhibits the sample pumps for 15 min.                                                                                         | 1 h 30 min          | 60                  |
 | `mains-failure`  | Mains fails, the UPS runs flat, power returns 20 min later.                                                                                   | 4 h                 | 60                  |
 | `ups-bypass`     | The UPS is left in bypass for an hour.                                                                                                        | 1 h 30 min          | 60                  |
+| `server-lost`    | The server is lost mid-heating at P31: the PLC tells the site PLC, latches its last-resort CO limit on its own, and the server records the trip when it returns. Keep `SPEED` ≤ 300. | 3 h                 | 120                 |
 | `comms-lost`     | The PLC link drops for 15 min: stale data, then recovery with a recorded gap.                                                                 | 1 h                 | 60                  |
 
 Each file in `scenarios/` explains itself at the top. Scenarios use `configs/2x20.yaml`, the server's default; `CONFIG=configs/4x10.yaml` runs one on another config (every point a scenario names exists on every example config).

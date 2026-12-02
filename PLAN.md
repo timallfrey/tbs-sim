@@ -133,7 +133,7 @@ tbs-eng (Engineering Tool)                          site
   - trip handling and restart sequence;
   - heartbeats.
 - Analyser comms, scaling and status bits.
-- Last-resort local alarm limits (decision pending; see §12). These drive a beacon or site flag if the server is down.
+- **Last-resort limits** (decided 2026-12-03, §19.2): per-point CO/CH4 high-high and O2 low-low on valid readings, latched with hysteresis and a minimum on-time. They drive the optional beacon and the site PLC data set (`TBS_SiteIF`), with or without the server. The PLC also tells the site PLC when it has lost the app heartbeat (`ServerAlarmingLost`).
 
 ### Parameters (retained in the PLC, written by the app, validated by the PLC)
 - **Topology** (from 2026-12-02; draft in §6.5): banks fitted, point-to-bank assignment, purge pump group per point, analysers fitted per bank slot, options present per bank. This replaces the topology the M1–M5 sim took from the hardware build.
@@ -141,7 +141,7 @@ tbs-eng (Engineering Tool)                          site
 - Dwell, stabilisation and read-window times.
 - Flow and vacuum fault thresholds and delays.
 - **Restart purge time.** The app computes it from tube lengths, bores and purge flows (the longest-tube transit plus a margin).
-- Last-resort alarm limits (if adopted).
+- Last-resort limits: per point, from its class in the engineering config (enabled, which limits apply, the levels); site hysteresis and minimum on-time (§19.2).
 
 Rules for parameters:
 - The PLC range-checks every write and rejects anything out of bounds.
@@ -282,7 +282,8 @@ TBS_System
   UPSLowBattery      BOOL
   UPSBypass          BOOL
   UPSRuntimeMin      REAL
-  LocalAlarm         DINT    // last-resort PLC alarms (if adopted)
+  LRAnyActive        BOOL    // a last-resort limit is latched on some point (§19.2)
+  ServerAlarmingLost BOOL    // no app heartbeat: only last-resort limits are active
 
 TBS_Bank[4]
   Enabled            BOOL    // fitted
@@ -458,6 +459,8 @@ TBS_PointParams           // added members
 
 - **Validation adds:** at least one bank fitted; a fitted point lies in a fitted bank; each bank's points are one block, banks in order (unfitted spare ports may sit inside or between blocks); each fitted bank has at least one point, a slot-1 analyser and 1–4 purge pumps; purge groups exist in the bank; only known option bits; a crossover names another fitted bank. Unfitted points must have no bank and not be enabled.
 - **Applying a topology change** while the PLC is running is an open safety question (§12). Ordinary parameter changes keep their current rule: they take effect at the next point change.
+
+**Program version 3 (2026-12-03, §19.2):** last-resort limits. `PointParams` gain `LREnabled`, `LRApply` (LRGas bits CO/CH4/O2), `LRCOHiHiPpm`, `LRCH4HiHiPct`, `LRO2LoLoPct`; a new `Params.Site` (`SiteParams`) holds `Options` (SiteOption bits: the beacon, which is topology), `LRHyst…` and `LRMinOnS`. Status: `Point.LRActive`, `LRTripCount`, `LRTripUs`, `LRTripBits`, `LRTripValue`, `LRClearUs`; `System.LRAnyActive` and `ServerAlarmingLost` (replacing the reserved `LocalAlarm`); a new tag `TBS_SiteIF` (heartbeat, both flags, `LRActive[40]`) for the site PLC; device kind `LRBeacon` at site device number 121; command `ClearLastResort` (16, `Point`; 0 = every point). Checksum goldens re-checked against Python zlib.
 
 **As built (M5.5 step 1):** the members above are in `contract.yaml` (program version 2), and both sides validate them. The sample pump, purge pumps, inlet, analyser bypass, cooler and condensate pump are standard in every fitted bank, so they have no option bit. The checksum golden values changed with the new members and were re-checked against Python zlib.
 
@@ -1083,7 +1086,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Program version scheme: one DINT, exact match between package and PLC? Or major.minor, with a package accepting any minor at or above its own?
 - [ ] Standard design revision 1: confirm the bank module's equipment list, which items are options, and the IO grouping (IO-Link masters of 8 points? valve terminals?). The §6.6 numbering assumes up to 4 purge pumps per bank slot.
 - [ ] Spare manifold ports: are they unfitted point numbers (current numbering), or does every port in a bank's block always have a tube?
-- [ ] Design revision TBS-STD rev 1 (`internal/design/designs/tbs-std-r1.yaml`): standard analyser ranges, default range switching, timings, fault bands, and the design envelope bounds are all placeholders copied from the bench configs.
+- [ ] Design revisions TBS-STD rev 1 and rev 2 (`internal/design/designs/`; rev 2 adds program v3 and the last-resort classes): standard analyser ranges, default range switching, timings, fault bands, and the design envelope bounds are all placeholders copied from the bench configs.
 - [ ] Signing: who holds the production signing key, on what (HSM, YubiKey, offline laptop), and how a site's trust list is installed and rotated. The PoC uses a dev Ed25519 key.
 - [ ] Two-person approval (M5.6 as built, review §15.4): disabling a point and any CO/CO2/CH4/O2 level change; approver is a different Site Admin or Engineer; requests expire after 24 h. Should priority changes or ratio levels need it too? Should an approval re-check with the requester present (on the same station)?
 - [ ] Alarm limits envelope: as built, each profile metric may carry an engineered `adjust: [min, max]` range in the package (Engineer). The example ranges are placeholders: which bounds do sites accept for each profile and gas?
@@ -1092,7 +1095,11 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 
 **Product**
 - [ ] Which states (QLD / NSW) we're targeting. Regulatory requirements differ.
-- [ ] Last-resort alarms in the PLC: yes or no, and which limits? (§19 assumes yes: layer 1.) **Not built in M5.6**: it changes the PLC program and contract, so it needs a decision first.
+- [x] Last-resort alarms in the PLC: **decided 2026-12-03, built (§19.2).**
+- [ ] **Last-resort classes and levels** (for the ex-Simtars people and each mine's TARP): which point classes, which limits each class gets (CO / CH4 high-high, O2 low-low), and at what levels. Example configs and TBS-STD rev 2 carry placeholders: working CO 200 ppm, CH4 3 %, O2 17 %; return CO 200, CH4 3; seal_goaf CO 500. Hysteresis 20 ppm / 0.2 % / 0.5 %, minimum on-time 300 s. Write guards CO 1–10000 ppm, CH4 0.1–100 %, O2 1–20.9 %.
+- [ ] Last-resort interpretations (§19.2, review): highest CO/CH4 and lowest O2 of the bank's in-service analysers; judged only when every in-service analyser was healthy for the read window; minimum on-time means a latch stays at least that long; the HMI clear needs a Technician, their PIN and a reason, and clears at once (a limit still exceeded trips again at the next reading); a PLC running on safe defaults has no last-resort limits; latches survive a PLC power cycle (retained tags); the beacon follows any latch, with no lamp test from the HMI.
+- [ ] Mine interface priorities changed with last-resort alarms: 1 critical (last resort), 2 alarm, 3 warning (was 1 alarm, 2 warning). Confirm with the site PLC mapping.
+- [ ] Should `ServerAlarmingLost` also set when the server is up but its alarm engine or historian is failing (a server-side "alarming healthy" bit in the heartbeat)? As built it follows the app heartbeat only.
 - [ ] Notifications (M5.6, review §19.1): retry policy (3 tries), escalation semantics (tiers by minutes since raise; escalation and re-raise notify again), respond links (24 h, single use, acknowledge only), SMS gateway and SMTP relay choices for sites, and whether notification failures should escalate to a second roster.
 - [x] Production controller family: **Allen-Bradley Logix** (decided 2026-12-02, §4.1).
 - [ ] Target controller model (CompactLogix 5380?) and whether its firmware has an OPC UA server.
@@ -1115,6 +1122,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 | M5.5 | Standard program + Engineering Tool demo | Contract generated from its definition file, with `ProgramVersion`, topology parameters and fixed numbering (§6.5–6.6); the sim PLC takes topology from parameters; P&ID generated from config (§17); signed config packages with import, verify, validate, diff, approve, activate, verify and rollback (§15); `tbs-eng` specs a system and exports a package (§16). Demo: spec 2×20, run a heating scenario, re-spec as 4×10, install it on the server, and the sim and HMI follow with no code changes. Example configs `1x10` (single analyser), `1x40`, `2x20` and `4x10` all load, validate, render and run |
 | M5.6 ✅ | Site access + operational settings + alerting | Roles Viewer/Operator/Technician/Site Admin/Engineer with username + PIN and an inactivity timeout to view-only (§18); station permissions; operational settings layer with audit and two-person approval (§15); audible HMI alarms and notifications with rosters (§19) |
 | M6 ✅ | Bag sampling + lab results | Bag workflow with QR label, result import, Ellicott with H2, analyser cross-check; direct GC samples from the bench GC (§9 "as built") |
+| LR ✅ | PLC last-resort limits | Contract v3; per-point limits by class, latched in the PLC; `ServerAlarmingLost` and `TBS_SiteIF` for the site PLC; optional beacon; critical alarm class with back-fill of unseen trips; scenario `server-lost` (§19.2) |
 | M7 | Real devices | S715 over Modbus and Balluff over REST bound to tags on the bench |
 | M8 | Feedback round | Put it in front of ex-Simtars staff and techs; build the QoL backlog |
 
@@ -1322,7 +1330,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 
 ### 16.10 Step 6 as built
 
-- **Design revisions** (`internal/design`, embedded `designs/tbs-std-r1.yaml`): TBS-STD rev 1 fixes the limits (4 banks, 40 points), the IO module size (8 points), the default purge grouping (10 points per pump), the analyser model and standard ranges (low, high, single), the default range switching, timings and fault bands, and the **design envelope** (tube length 10–8000 m, bore 3–12 mm, purge flow 0.5–10 L/min, flush, stabilise, read window). **Every value is a VERIFY placeholder** copied from the bench configs (§12). A revision records the PLC program version it is built for.
+- **Design revisions** (`internal/design`, embedded `designs/tbs-std-r1.yaml`): TBS-STD rev 1 fixes the limits (4 banks, 40 points), the IO module size (8 points), the default purge grouping (10 points per pump), the analyser model and standard ranges (low, high, single), the default range switching, timings and fault bands, and the **design envelope** (tube length 10–8000 m, bore 3–12 mm, purge flow 0.5–10 L/min, flush, stabilise, read window). **Every value is a VERIFY placeholder** copied from the bench configs (§12). A revision records the PLC program version it is built for. *Rev 2 (2026-12-03) is for program v3 and adds the last-resort classes (§19.2); rev 1 is kept as published.*
 - **Spec** (`internal/eng`): the design revision, the config version to generate, the site, and the banks as **counts and options** (points, analysers 1–2, bag port, GC tap, crossover, cal inlets, purge pumps, sampling order, plus optional overrides of the design's ranges, switching, timing and faults). Site details are keyed by **point number**, so re-speccing 2×20 → 4×10 keeps every point's name, tube and map position; only the bank assignment moves.
 - **Validation:** banks within the design; analysers 1 or 2; at most 40 points; every point number 1..N described once, with a name; unique IDs; tube and timing values inside the envelope. The generated config then passes the config's own validation and the P&ID check.
 - **Generators:** `Generate` (spec → engineering config YAML, with a "don't edit" header; analysers named `A-LO`/`A-HI` or `C-1`); `IOList` (rows per channel by the IO layout rule: point modules PT-M1… by point number, bank modules B1-DO/DI/AI/COM by slot, spare channels marked, unused modules listed as not fitted, i.e. inhibited) and CSV; `Checklist` (Markdown, per point, bank, analyser, cal inlet and option); parameters come from the config (`params.json`).
@@ -1415,7 +1423,7 @@ These are interpretations made in M5.6; the ones needing review are in §12.
 
 ### 19.1 As built (M5.6 step 3)
 
-- **Layer 1, PLC last-resort limits: not built.** It would change the PLC program and the tag contract, and whether to have it is still open (§12, "Last-resort alarms in the PLC"). `TBS_System.LocalAlarm` stays reserved.
+- **Layer 1, PLC last-resort limits:** built after M6, see §19.2.
 - **Layer 2, audible alarms:** each HMI station sounds while an unacknowledged, unsuppressed, unshelved alarm is loud: two tones every 1.5 s for alarms, one every 5 s for warnings (WebAudio, no sound files).
   - When the browser blocks sound until someone interacts (after a reboot), the top bar shows a blinking **"Click to enable alarm sound"**, so a silent station is never mistaken for a quiet site.
   - **Silence** is local to the station and lasts until a new alarm or an escalation; acknowledging is what ends it.
@@ -1426,7 +1434,33 @@ These are interpretations made in M5.6; the ones needing review are in §12.
   - **Delivery:** 3 tries with backoff. A contact whose last delivery failed raises an alarm (`sys:notify:…`) that clears when a later delivery succeeds. Every send and failure is an event.
   - **Remote "acknowledged, responding":** each message carries `<-public-url>/respond/<token>`. The token is random, single-use, lasts 24 h (wall time) and can do nothing but acknowledge that one alarm. The page acknowledges it as "remote: <contact>" with the note "responding (via sms)", and it is audited. Clearing and shelving remain HMI-only.
   - Tokens live in server memory: a restart voids outstanding links.
-- **Layer 3, mine control room:** `GET /api/interface` publishes the data set: system health and every alarm with its priority (1 alarm, 2 warning) and state (active unacknowledged/acknowledged, cleared unacknowledged, shelved, suppressed), plus the highest active priority and the unacknowledged count. Mapping it to the site PLC comes later.
+- **Layer 3, mine control room:** `GET /api/interface` publishes the data set: system health and every alarm with its priority (1 alarm, 2 warning) and state (active unacknowledged/acknowledged, cleared unacknowledged, shelved, suppressed), plus the highest active priority and the unacknowledged count. Mapping it to the site PLC comes later. *Since §19.2: priority 1 critical (last resort), 2 alarm, 3 warning; and a `last_resort` summary.*
 - **Layer 4, off-site watchdog:** still documentation only.
 - **HMI:** the sound control in the top bar; **Settings → Notifications** (Site Admin) for the roster editor, test send and bench outbox.
 
+
+### 19.2 PLC last-resort limits (decided 2026-12-03; built)
+
+**Decision:** build layer 1, parameter-driven. Every value is a VERIFY placeholder; real classes and levels come from the domain team and each mine's trigger-action response plan (§12).
+
+- **Engineering config** (`site.last_resort`, `internal/config/lastresort.go`):
+  - point **classes** (e.g. `working`, `return`, `seal_goaf`) with the limits each applies: CO high-high (ppm), CH4 high-high (%), O2 low-low (%);
+  - every point names its class; a point may override a value its class applies, or turn its limits off;
+  - site hysteresis per gas, minimum on-time, and the optional **beacon/siren** (`beacon: true`, absent by default).
+  - Validation (config, so the Engineering Tool and the server both run it): every limit must sit **outside the point's normal alarm levels and their adjust range** (CO/CH4 above the highest level or adjust maximum, O2 below the lowest), so it trips only on genuine extremes. Values within the contract write guards.
+  - Pushed as parameters like the rest (contract v3, §6.5). The beacon is topology (a site device), so fitting it restarts the banks like any topology change.
+- **PLC** (`internal/sim/plc/lastresort.go`):
+  - judged on each **completed valid reading** of the point, only while its bank is Sampling or Holding (never during a room trip, pump inhibit, restart purge or stabilise, a calibration, bag or GC route, or Manual), and only when every in-service analyser of the bank was healthy for the whole read window;
+  - the reading judged is the highest CO and CH4 and the lowest O2 of the bank's analysers (an over-range low-range analyser reads low, so this is the conservative choice);
+  - a limit **latches**; it clears only on a reading back past the limit by the hysteresis **and** after the minimum on-time, or by `ClearLastResort` from the HMI (through the handshake); limits turned off by parameters drop their latch;
+  - each trip records its time, gases, the reading, and a count; `LRAnyActive` follows the latches, and so does the beacon output;
+  - **`ServerAlarmingLost`** = the app heartbeat has stopped (the PLC's 15 s watchdog). It is in `TBS_System` and in **`TBS_SiteIF`**, the data set the site PLC reads, with every point's latch: the mine control room learns that full alarm processing is down and only last-resort limits are active.
+- **Server** (`internal/app/lastresort.go`):
+  - latches are condition alarms of their own class, **critical**: above alarm, never suppressed, **never shelvable**, their own (faster) sound, "LAST RESORT" in lists and a blinking top-bar pill;
+  - each trip is an event with the PLC's trip time; **a trip the server didn't see happen** (it was down, or comms were) is recorded on its first look at the PLC: the alarm is raised at the PLC's trip time and the event and alarm log say it was recorded afterwards. One that tripped and cleared unseen is back-filled as cleared-unacknowledged so someone sees it. Only the trip is recorded, never the readings from the gap;
+  - which trips are recorded is remembered from the events, so a restart doesn't record one twice;
+  - the point drawer shows the point's class and the limits **as the PLC runs them** (its active parameters), read only, with the state and last trip; a Technician can clear a latch (PIN again, reason, audited);
+  - the site overview has a last-resort tile and draws the beacon; `/api/interface` gives priority 1 to last-resort alarms;
+  - notification rosters may use `min_severity: critical` (last-resort only).
+- **Engineering Tool:** TBS-STD **rev 2** (program v3) carries the default classes; rev 1 is untouched and the tool refuses to build a package from a design for another program version. Specs carry each point's class and override and the beacon option; the configurator has a class column and a beacon checkbox. The IO list has the beacon output and `TBS_SiteIF`; the commissioning checklist has trip, beacon and server-lost tests.
+- **Scenario `server-lost`:** a heating at P31; the server is lost at 50 min (the link drops, which the PLC can't tell from a killed server); `ServerAlarmingLost` sets; the CO passes the last-resort limit and the PLC latches it; the server returns at 2 h 15 and records the trip. Run it at `SPEED` ≤ 300: the PLC's heartbeat watchdog is 15 s of wall time, so faster runs end the outage before it notices. `TestScenarioServerLost` kills and restarts the app for real.

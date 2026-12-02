@@ -78,6 +78,7 @@ make sim                         # tbs-sim on configs/2x20.yaml, tag server :809
 make scenario S=tube-blockage SPEED=600   # SPEED=0 = flat out
 make scenario S=explosive-demo SPEED=20   # gas alarms (explosive, CH4, CO, Graham's) within minutes
 make scenario S=goaf-heating SPEED=120    # the M5.5 demo heating (README "Demo"); CONFIG=configs/4x10.yaml for the GC pod
+make scenario S=server-lost SPEED=120     # server lost mid-heating: PLC last-resort trip, recorded on return (SPEED ≤ 300)
 make server                      # packs CONFIG with the dev key, tbs-server -bootstrap on :8090 (DB=memory: no Postgres)
 make db-setup                    # one-time local Postgres/TimescaleDB setup (sudo)
 make test                        # go test ./... (configs load, scenarios play, app end-to-end)
@@ -130,7 +131,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - operator commands and the audit (`operate.go`);
   - the config package lifecycle (`packages.go`): import, detail with diff, approve, activate (safe point, push, verify, then swap the active config, which is an atomic pointer), and `LoadActive` at start.
 - `internal/cfgpkg`: the signed config package (PLAN.md §15.3): `Build`/`Read`/`Verify` (Ed25519, file hashes), `Contents` (a package's derived files from a config) and `Validate` (config, params and P&ID agree; program version). Keys and trust directories in `keys.go`; `keys/` is the bench trust directory.
-- `internal/design`: standard design revisions (embedded YAML, never edited once published): limits, options, defaults, envelope.
+- `internal/design`: standard design revisions (embedded YAML, never edited once published): limits, options, defaults, envelope, last-resort classes (rev 2). A revision names its PLC program version; bump the contract's `program_version` → publish a new revision.
 - `internal/eng`: the Engineering Tool's engine: the spec (banks as counts and options, site details by point number), `Generate` (spec → config), `SpecFromConfig`, IO list, commissioning checklist, `Build`/`Export` (signed package), `SimTest`. `specs/` holds example specs.
 - `cmd/tbs-eng`: the Engineering Tool (internal, never shipped): `keygen`, `export`, `simtest`, `spec-from-config`, `pack`, `verify`.
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
@@ -143,6 +144,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 - `internal/app/settings.go`: operational settings: overrides on the package config (the effective config is what the app runs and pushes), engineered limits (`adjust` ranges), the two-person rule, approvals, re-application after activation. `internal/historian/settings.go` stores them; `internal/api/settings.go` and `web/src/pages/Settings.tsx` expose them.
 - `internal/notify`: alarm notifications: rosters and validation, the escalation engine (tiers, respond tokens, failures), senders (webhook, SMTP, SMS gateway, bench outbox). `internal/app/notify.go` wires it in (rosters as an operational setting, failed deliveries as alarms, remote "responding" acks); `internal/api/notify.go` has the roster API, the `/respond/{token}` page and the mine interface data set (`/api/interface`). `web/src/components/AlarmSound.tsx` + `lib/sound.ts` are the station's audible alarm.
 - `internal/app/samples.go`: bag and GC samples (request through `Operate`, fill, cancel, end GC route), lab results (entry, CSV import, `ResultView` with indicators and the cross-check). `internal/app/gc.go` collects the direct GC's analyses (`-gc`) and records them as `gc_direct` against the GS- sample. `internal/gcclient` is the GC's PoC protocol and client; the bench GC is `internal/sim/process/gc.go`, served by tbs-sim at `/gc` (`internal/sim/gcserver`). `calc/explosibility.go` (combined combustibles, Le Chatelier) and `calc/lab.go` (lab indicators, cross-check). `web/src/pages/Samples.tsx`, `components/LabResults.tsx`.
+- PLC last-resort limits (PLAN.md §19.2): `internal/config/lastresort.go` (classes, overrides, validation against the alarm levels), `internal/sim/plc/lastresort.go` (latching, `ServerAlarmingLost`, `TBS_SiteIF`, beacon), `internal/app/lastresort.go` (critical alarms, trips recorded from PLC state after a restart), `web/src/components/LastResort.tsx` (drawer section). Scenario `server-lost`; `TestScenarioServerLost`.
 - `internal/app/values.go`: per-reading reported values (range selection with per-point hysteresis, Coward zone) and revisit estimates.
 - `web/src`:
   - `api/types.ts` mirrors the server JSON; keep it in step with `internal/app/state.go` and `internal/historian`.

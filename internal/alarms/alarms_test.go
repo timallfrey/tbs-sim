@@ -223,3 +223,40 @@ func TestSuppressedAtRaise(t *testing.T) {
 		t.Errorf("suppressed alarm clearing: %v", kinds(ts))
 	}
 }
+
+// Last-resort alarms (PLAN.md §19): critical, raised at the PLC's trip time
+// even when first seen later, back-filled as cleared-unacknowledged when
+// they tripped and cleared unseen, and never shelved.
+func TestLastResortAlarms(t *testing.T) {
+	e := New()
+	now := t0.Add(2 * time.Hour)
+	trip := t0.Add(80 * time.Minute)
+	spec := Record{ID: "point:P31:last-resort", Kind: KindLastResort, Severity: Critical, Point: "P31", Message: "LAST RESORT P31",
+		RaisedAt: trip, Note: "recorded from the PLC's state"}
+	ts := e.SyncConditions(now, []string{KindLastResort}, []Record{spec}, nil)
+	if len(ts) != 1 || ts[0].Kind != TRaise || !ts[0].Time.Equal(trip) || !ts[0].Alarm.RaisedAt.Equal(trip) || ts[0].Note == "" {
+		t.Fatalf("raise %+v", ts)
+	}
+	if _, err := e.Shelve(now, spec.ID, "op", time.Hour, "noisy"); err != ErrNoShelve {
+		t.Errorf("shelve: %v", err)
+	}
+	if Rank(Critical) <= Rank(Alarm) {
+		t.Error("critical doesn't outrank alarm")
+	}
+	// Already raised: a back-fill does nothing.
+	if ts := e.Backfill(spec, trip, nil); len(ts) != 0 {
+		t.Errorf("backfill over a live alarm: %+v", ts)
+	}
+
+	// Tripped and cleared while unseen: raised then cleared at the PLC's
+	// times, and kept until acknowledged.
+	e2 := New()
+	cleared := t0.Add(95 * time.Minute)
+	ts = e2.Backfill(Record{ID: "point:P02:last-resort", Kind: KindLastResort, Severity: Critical, Point: "P02", Condition: true}, trip, &cleared)
+	if len(ts) != 2 || ts[0].Kind != TRaise || !ts[0].Time.Equal(trip) || ts[1].Kind != TClear || !ts[1].Time.Equal(cleared) {
+		t.Fatalf("backfill transitions %+v", ts)
+	}
+	if a, ok := e2.Get("point:P02:last-resort"); !ok || a.Active || a.Acked {
+		t.Errorf("after backfill: %+v (listed %v), want cleared-unacknowledged", a, ok)
+	}
+}
