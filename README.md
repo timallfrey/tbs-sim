@@ -74,6 +74,22 @@ Engineering config reaches the server only as a **signed config package** (PLAN.
 - Rolling back is approving and activating an earlier package again.
 - Packages are refused if they're signed by a key not in `keys/`, changed after signing, made for another site, or made for another PLC program version.
 
+## Demo: one PLC program, any arrangement (M5.5)
+
+The same simulated PLC program runs a 2×20 bench, then the site is re-specced as 4×10 in the Engineering Tool and installed as a signed package. No code changes, no restarts.
+
+1. Once: `make dev-key` (and `make web-install`).
+2. Terminal 1, the bench: `make scenario S=goaf-heating SPEED=120 DURATION=48h` (2×20; the heating builds over 12 h of plant time, 6 min at 120×).
+3. Terminal 2, the site server: `make web-build && make server DB=memory`. It installs `configs/2x20.yaml` as package v1. Open http://localhost:8090 and log in as `admin` (the password is printed once in the server's log, or set `TBS_ADMIN_PASSWORD`).
+4. Terminal 3, the Engineering Tool: `make eng`, then open http://127.0.0.1:8092. The `bench-mine` spec is the same 2×20 site.
+   - **Configurator:** click **4×10**; set banks C and D to 1 analyser; set the config version to 2 and the site name to taste. Every point keeps its name, tube and map position, and only its bank changes.
+   - Look at **P&ID** and **Outputs** (IO list, checklist), and run a **Sim test**.
+   - **Sign and export package**: it downloads `bench-mine-v2.tbspkg`.
+5. HMI, **Configuration** → **Install a package…** → pick the file. Review what it changes ("Arrangement 2×20 → 4×10", P31 bank B → bank D, …). **Approve**, then **Activate** with your password.
+6. Watch it follow: the PLC confirms the new parameters, the bench re-plumbs (logged in terminal 1), every bank runs its restart purge (about a minute at 120×), and the HMI shows four banks: Maintenance → Overview, the points list, the map. P31's heating is now read by analyser D-1.
+
+Activation is refused while any bank is in Maintenance or running a route (a topology change needs every bank in Auto). Rolling back is approving and activating package v1 again.
+
 ## Logging in
 
 Anyone can **view** without logging in. **Operating** needs a login: acknowledging or shelving alarms, maintenance mode, devices, routes and calibration. (`tbs-server -public-view=false` requires a login to view as well.)
@@ -122,6 +138,7 @@ make scenario S=explosive-demo SPEED=20
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------- |
 | `explosive-demo` | A seal breach to explosive, a seal drifting into explosive, a methane build-up and a heating (CO, Graham's ratio). Alarms within ~40–90 min. | 3 h                 | 20                  |
 | `normal`         | Normal operation: fresh air, returns, fuel-rich and inert goaf seals. Raises no alarms.                                                       | 2 h                 | 60                  |
+| `goaf-heating`   | Slow heating behind 102 Goaf Seal (P09), then a faster one at the longwall TG corner (P31): CO, CO2 and Graham's ratio climb. The M5.5 demo. | 12 h                | 120                 |
 | `sealed-area`    | Air ingress drives a seal toward explosive over hours: a trajectory warning with an ETA, then the explosive alarm.                            | 12 h                | 600                 |
 | `tube-blockage`  | P07's tube blocks 25 min in.                                                                                                                  | 1 h 30 min          | 60                  |
 | `analyser-fault` | Analyser A-LO loses comms from 20 to 60 min; the bank runs degraded.                                                                          | 1 h 30 min          | 60                  |

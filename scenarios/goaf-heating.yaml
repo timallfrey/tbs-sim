@@ -1,0 +1,33 @@
+# Scenario 2 (PLAN.md §8): slow goaf heating, for the Engineering Tool demo
+# (PLAN.md §16.3).
+#
+# Two heatings develop over hours:
+# - P09 (102 Goaf Seal): CO climbs from 8 to about 160 ppm over 8 h, with
+#   CO2 rising and O2 falling, so Graham's ratio climbs through its
+#   warning and alarm levels.
+# - P31 (Longwall TG Corner): a later, faster heating from 3 h. P31 is in
+#   bank B on 2×20 and moves to bank D (one analyser) on 4×10, so after a
+#   re-spec its readings come from analyser D-1.
+# Every point named here exists on every example config.
+#
+# H2 and C2H4 (the bag/GC path) come with M6.
+# Gas values are illustrative demo data, not reference values.
+
+name: goaf-heating
+description: Slow goaf heating at P09 and a later heating at P31; CO, CO2 and Graham's ratio climb.
+config: ../configs/2x20.yaml
+duration: 12h
+seed: 2
+
+points:
+  P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}   # Main Return
+  P09: {co_ppm: 8,  co2_pct: 0.6,  ch4_pct: 1.5,  o2_pct: 20.2}   # 102 Goaf Seal
+  P31: {co_ppm: 4,  co2_pct: 0.1,  ch4_pct: 0.2,  o2_pct: 20.8}   # Longwall TG Corner
+
+events:
+  - at: 20m
+    note: Heating develops behind 102 Goaf Seal
+    gas: {point: P09, ramp: {co_ppm: 160, co2_pct: 1.6, o2_pct: 19.2}, over: 8h}
+  - at: 3h
+    note: Heating at the longwall tailgate corner
+    gas: {point: P31, ramp: {co_ppm: 120, co2_pct: 0.7, o2_pct: 20.0}, over: 5h}

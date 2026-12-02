@@ -549,7 +549,7 @@ These are interpretations made in the sim. Each one is listed in §12 for the do
 Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quickly. Initial set:
 
 1. **Normal operation:** fresh-air points, a goaf/seal point with low O2 and elevated CH4, a return.
-2. **Slow goaf heating:** CO rises over hours, then CO2, then H2 and C2H4 on the bag/GC path. Graham's ratio climbs.
+2. **Slow goaf heating:** CO rises over hours, then CO2, then H2 and C2H4 on the bag/GC path. Graham's ratio climbs. (Built in M5.5 as `goaf-heating`, without H2/C2H4 until M6.)
 3. **Sealed area approaching explosive:** CH4/O2 trajectory moving through the fuel-rich zone toward the explosive region.
 4. **Tube blockage:** purge flow drops on one tube mid-cycle.
 5. **Tube leak:** O2 reads high and CH4 reads low on one point, with a vacuum change.
@@ -1186,7 +1186,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 5. ✅ Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages. *Done: §16.9.*
 6. ✅ `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test. *Done: §16.10.*
 7. ✅ `tbs-eng` backend and UI: configurator, site details, preview with overrides, outputs, sim test, export. *Done: §16.11.*
-8. Heating scenario and the end-to-end demo test (spec → package → server → sim → HMI), plus README.
+8. ✅ Heating scenario and the end-to-end demo test (spec → package → server → sim → HMI), plus README. *Done: §16.12.*
 
 ### 16.5 Step 1 as built
 
@@ -1271,6 +1271,18 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
   - **Outputs:** IO list (filter to in-use), commissioning checklist, PLC parameters, engineering config.
   - **Sim test:** fresh air (cold start) or any scenario, with a pass/fail verdict per bank, faults, scenario events and peak CO.
   - Problems from the spec, design envelope, config validation and P&ID check show live; export is disabled until there are none.
+
+### 16.12 Step 8 as built: the demo
+
+- **Scenario 2, `goaf-heating`** (12 h): a slow heating behind 102 Goaf Seal (P09: CO 8 → ~160 ppm over 8 h, CO2 up, O2 down, Graham's ratio climbing), then a faster one at the longwall TG corner from 3 h (P31). P31 is in bank B on 2×20 and bank D (one analyser) on 4×10, which makes the re-spec visible in the data. H2 and C2H4 wait for M6.
+- **`TestDemoStory`** (`internal/app/demo_test.go`) runs the whole story through the real components in about 10 s:
+  1. the `bench-mine` spec is exported as a signed package and bootstrapped;
+  2. the bench runs the heating;
+  3. the spec is changed to 4×10 and exported;
+  4. it is imported (the diff headlines "2×20 → 4×10" and P31's move), approved and activated;
+  5. the PLC reports four banks and D-1 fitted, the app shows four banks and five P&ID sheets, and P31's next reading comes from analyser D-1.
+- **README** "Demo" walks through the same story by hand: bench, server, Engineering Tool, Configuration tab.
+- **M5.5 is complete.** All four example configs load, validate, render (P&ID check), round-trip through a spec, and run in the sim.
 
 ## 17. P&ID screens are generated from config (decided 2026-12-02)
 
