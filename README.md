@@ -33,11 +33,11 @@ make server           # the app (on :8090), following the sim
 
 Then open **http://localhost:8090**.
 
-| What | Where |
-|---|---|
-| HMI and API | http://localhost:8090 (`/api/...`, live feed at `/ws/live`) |
-| Sim tag server | `ws://localhost:8091/tags` |
-| HMI dev server (only when working on the HMI) | `make web`, then http://localhost:5173 |
+| What                                          | Where                                                           |
+| --------------------------------------------- | --------------------------------------------------------------- |
+| HMI and API                                   | http://localhost:8090 (`/api/...`, live feed at `/ws/live`) |
+| Sim tag server                                | `ws://localhost:8091/tags`                                    |
+| HMI dev server (only when working on the HMI) | `make web`, then http://localhost:5173                        |
 
 Stopping and restarting either side is fine: the server reconnects to the sim, and the HMI reconnects to the server.
 
@@ -45,12 +45,12 @@ Stopping and restarting either side is fine: the server reconnects to the sim, a
 
 `make sim` and `make server` take these variables:
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `SPEED` | `60` | Sim speed × real time (1–600; `0` = as fast as possible). See [Sim speed](#sim-speed-compresses-everything) below. |
-| `CONFIG` | `configs/2x20.yaml` | Site config. **The sim and the server must use the same one.** |
-| `DB` | local Postgres | `DB=memory` runs the server without a database. |
-| `DURATION` | the scenario's length (`make sim`: forever) | Sim time to run, e.g. `DURATION=24h`. |
+| Variable     | Default                                       | Meaning                                                                                                               |
+| ------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `SPEED`    | `60`                                        | Sim speed × real time (1–600; `0` = as fast as possible). See [Sim speed](#sim-speed-compresses-everything) below. |
+| `CONFIG`   | `configs/2x20.yaml`                         | Site config. **The sim and the server must use the same one.**                                                  |
+| `DB`       | local Postgres                                | `DB=memory` runs the server without a database.                                                                     |
+| `DURATION` | the scenario's length (`make sim`: forever) | Sim time to run, e.g. `DURATION=24h`.                                                                               |
 
 Example configs:
 
@@ -88,12 +88,12 @@ TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server useradd \
   -db 'postgres:///tbs?host=/var/run/postgresql' -username jo -name "Jo Smith" -roles operate
 ```
 
-| Role | Can |
-|---|---|
-| `view` | Look at everything. |
-| `operate` | Alarm actions, maintenance mode, device control, routes, calibration checks. |
-| `configure` | Push the site configuration to the PLC. |
-| `admin` | All of the above. |
+| Role          | Can                                                                          |
+| ------------- | ---------------------------------------------------------------------------- |
+| `view`      | Look at everything.                                                          |
+| `operate`   | Alarm actions, maintenance mode, device control, routes, calibration checks. |
+| `configure` | Push the site configuration to the PLC.                                      |
+| `admin`     | All of the above.                                                            |
 
 ## Scenarios
 
@@ -103,18 +103,18 @@ TBS_NEW_PASSWORD='at-least-8-chars' go run ./cmd/tbs-server useradd \
 make scenario S=explosive-demo SPEED=20
 ```
 
-| Scenario | What it shows | Length (plant time) | Suggested `SPEED` |
-|---|---|---|---|
-| `explosive-demo` | A seal breach to explosive, a seal drifting into explosive, a methane build-up and a heating (CO, Graham's ratio). Alarms within ~40–90 min. | 3 h | 20 |
-| `normal` | Normal operation: fresh air, returns, fuel-rich and inert goaf seals. Raises no alarms. | 2 h | 60 |
-| `sealed-area` | Air ingress drives a seal toward explosive over hours: a trajectory warning with an ETA, then the explosive alarm. | 12 h | 600 |
-| `tube-blockage` | P07's tube blocks 25 min in. | 1 h 30 min | 60 |
-| `analyser-fault` | Analyser A-LO loses comms from 20 to 60 min; the bank runs degraded. | 1 h 30 min | 60 |
-| `room-trip` | Hazardous-area power trips for 20 min: one trip state, no flood of knock-on faults. | 4 h | 60 |
-| `pump-inhibit` | The room system inhibits the sample pumps for 15 min. | 1 h 30 min | 60 |
-| `mains-failure` | Mains fails, the UPS runs flat, power returns 20 min later. | 4 h | 60 |
-| `ups-bypass` | The UPS is left in bypass for an hour. | 1 h 30 min | 60 |
-| `comms-lost` | The PLC link drops for 15 min: stale data, then recovery with a recorded gap. | 1 h | 60 |
+| Scenario           | What it shows                                                                                                                                 | Length (plant time) | Suggested `SPEED` |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------- |
+| `explosive-demo` | A seal breach to explosive, a seal drifting into explosive, a methane build-up and a heating (CO, Graham's ratio). Alarms within ~40–90 min. | 3 h                 | 20                  |
+| `normal`         | Normal operation: fresh air, returns, fuel-rich and inert goaf seals. Raises no alarms.                                                       | 2 h                 | 60                  |
+| `sealed-area`    | Air ingress drives a seal toward explosive over hours: a trajectory warning with an ETA, then the explosive alarm.                            | 12 h                | 600                 |
+| `tube-blockage`  | P07's tube blocks 25 min in.                                                                                                                  | 1 h 30 min          | 60                  |
+| `analyser-fault` | Analyser A-LO loses comms from 20 to 60 min; the bank runs degraded.                                                                          | 1 h 30 min          | 60                  |
+| `room-trip`      | Hazardous-area power trips for 20 min: one trip state, no flood of knock-on faults.                                                           | 4 h                 | 60                  |
+| `pump-inhibit`   | The room system inhibits the sample pumps for 15 min.                                                                                         | 1 h 30 min          | 60                  |
+| `mains-failure`  | Mains fails, the UPS runs flat, power returns 20 min later.                                                                                   | 4 h                 | 60                  |
+| `ups-bypass`     | The UPS is left in bypass for an hour.                                                                                                        | 1 h 30 min          | 60                  |
+| `comms-lost`     | The PLC link drops for 15 min: stale data, then recovery with a recorded gap.                                                                 | 1 h                 | 60                  |
 
 Each file in `scenarios/` explains itself at the top. Scenarios use `configs/2x20.yaml`, the server's default.
 
@@ -166,11 +166,11 @@ make check      # formatting, go vet, then the tests: what CI should run
 
 ## Layout of the repo
 
-| Path | What |
-|---|---|
-| `cmd/tbs-sim`, `cmd/tbs-server` | The two programs. |
-| `configs/` | Example site configs (generated by `scripts/gen-example-configs.py`: edit that, not the YAML). |
-| `scenarios/` | Sim scenarios. |
-| `layouts/` | Maintenance mimic layouts. |
-| `internal/` | The Go code; [CLAUDE.md](CLAUDE.md) has a map. |
-| `web/` | The HMI (React, Vite, TypeScript). |
+| Path                                | What                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `cmd/tbs-sim`, `cmd/tbs-server` | The two programs.                                                                                |
+| `configs/`                        | Example site configs (generated by `scripts/gen-example-configs.py`: edit that, not the YAML). |
+| `scenarios/`                      | Sim scenarios.                                                                                   |
+| `layouts/`                        | Maintenance mimic layouts.                                                                       |
+| `internal/`                       | The Go code; [CLAUDE.md](CLAUDE.md) has a map.                                                    |
+| `web/`                            | The HMI (React, Vite, TypeScript).                                                               |
