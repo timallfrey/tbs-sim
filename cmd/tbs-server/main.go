@@ -21,6 +21,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/app"
 	"github.com/timallfrey/tbs-sim/internal/auth"
 	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
+	"github.com/timallfrey/tbs-sim/internal/gcclient"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
 	"github.com/timallfrey/tbs-sim/internal/notify"
@@ -63,6 +64,7 @@ func run() error {
 		smtpAddr   = flag.String("smtp", "", "SMTP relay host:port for email notifications (empty = bench outbox)")
 		smtpFrom   = flag.String("smtp-from", "tbs@localhost", "From address for email notifications")
 		smsURL     = flag.String("sms-gateway", "", "SMS gateway URL (POST {to, text}); empty = bench outbox")
+		gcURL      = flag.String("gc", "http://localhost:8091/gc", "direct-sampling GC's results endpoint (tbs-sim's bench GC); empty = none")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -132,6 +134,10 @@ func run() error {
 	if *smsURL != "" {
 		senders[notify.ChannelSMS] = notify.SMSGateway{URL: *smsURL}
 	}
+	var gc app.GCSource
+	if *gcURL != "" {
+		gc = &gcclient.Client{URL: *gcURL}
+	}
 	var svc *app.Service
 	notifier := notify.New(cfg.Site.Name, *publicURL, senders, func(r notify.Result) {
 		if svc != nil {
@@ -139,7 +145,7 @@ func run() error {
 		}
 	})
 	svc, err = app.New(app.Options{
-		Notify: notifier,
+		Notify: notifier, GC: gc,
 		Config: cfg, Active: active, Trust: trust, PLC: plcclient.NewSim(*plcURL, log), Store: store, Hub: hub, Log: log,
 		AutoPush: *autoPush, TubeSampleInterval: tube,
 		ShutdownOnLowBattery: *upsShut,

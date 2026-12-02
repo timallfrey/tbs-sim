@@ -77,7 +77,7 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 make sim                         # tbs-sim on configs/2x20.yaml, tag server :8091 (CONFIG=…, SPEED=…)
 make scenario S=tube-blockage SPEED=600   # SPEED=0 = flat out
 make scenario S=explosive-demo SPEED=20   # gas alarms (explosive, CH4, CO, Graham's) within minutes
-make scenario S=goaf-heating SPEED=120    # the M5.5 demo heating (README "Demo")
+make scenario S=goaf-heating SPEED=120    # the M5.5 demo heating (README "Demo"); CONFIG=configs/4x10.yaml for the GC pod
 make server                      # packs CONFIG with the dev key, tbs-server -bootstrap on :8090 (DB=memory: no Postgres)
 make db-setup                    # one-time local Postgres/TimescaleDB setup (sudo)
 make test                        # go test ./... (configs load, scenarios play, app end-to-end)
@@ -87,7 +87,7 @@ go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -blank, -lis
 go generate ./internal/contract  # after editing internal/contract/contract.yaml
 make dev-key                     # once: dev signing key in ~/.config/tbs-eng, public key in keys/
 make pack CONFIG=configs/4x10.yaml   # signed config package (tbs-eng pack)
-go run ./cmd/tbs-server -h       # all server flags (-bootstrap, -trust, -idle-timeout, -local-station, -public-url, -smtp, -sms-gateway, …)
+go run ./cmd/tbs-server -h       # all server flags (-bootstrap, -trust, -idle-timeout, -local-station, -public-url, -smtp, -sms-gateway, -gc, …)
 go run ./cmd/tbs-server useradd -username U -name "Name" -roles technician   # PIN from TBS_NEW_PIN, else a printed one-time PIN
 go run ./cmd/tbs-server pin -username admin   # Norditech reset: one-time PIN, ends their sessions
 make db-reset                    # clear bench history, keep users (asks first)
@@ -142,6 +142,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 - Scenario end-to-end tests: `internal/app/scenario_test.go` (sim → tag server → client → app), about 25 s; skipped with `go test -short`.
 - `internal/app/settings.go`: operational settings: overrides on the package config (the effective config is what the app runs and pushes), engineered limits (`adjust` ranges), the two-person rule, approvals, re-application after activation. `internal/historian/settings.go` stores them; `internal/api/settings.go` and `web/src/pages/Settings.tsx` expose them.
 - `internal/notify`: alarm notifications: rosters and validation, the escalation engine (tiers, respond tokens, failures), senders (webhook, SMTP, SMS gateway, bench outbox). `internal/app/notify.go` wires it in (rosters as an operational setting, failed deliveries as alarms, remote "responding" acks); `internal/api/notify.go` has the roster API, the `/respond/{token}` page and the mine interface data set (`/api/interface`). `web/src/components/AlarmSound.tsx` + `lib/sound.ts` are the station's audible alarm.
+- `internal/app/samples.go`: bag and GC samples (request through `Operate`, fill, cancel, end GC route), lab results (entry, CSV import, `ResultView` with indicators and the cross-check). `internal/app/gc.go` collects the direct GC's analyses (`-gc`) and records them as `gc_direct` against the GS- sample. `internal/gcclient` is the GC's PoC protocol and client; the bench GC is `internal/sim/process/gc.go`, served by tbs-sim at `/gc` (`internal/sim/gcserver`). `calc/explosibility.go` (combined combustibles, Le Chatelier) and `calc/lab.go` (lab indicators, cross-check). `web/src/pages/Samples.tsx`, `components/LabResults.tsx`.
 - `internal/app/values.go`: per-reading reported values (range selection with per-point hysteresis, Coward zone) and revisit estimates.
 - `web/src`:
   - `api/types.ts` mirrors the server JSON; keep it in step with `internal/app/state.go` and `internal/historian`.

@@ -178,6 +178,16 @@ function SampleDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
   }, [id]);
   // Follow the route while it's live (the PLC may time it out).
   useEffect(load, [load, live.state?.banks.map((b) => b.route?.kind ?? "").join()]);
+  // A GC result arrives on its own: look for it while the sample waits.
+  const waiting = d?.state === "analysing";
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [waiting, load]);
+  useEffect(() => {
+    if (d?.state === "resulted") onChanged();
+  }, [d?.state, onChanged]);
 
   const act = async (f: () => Promise<unknown>) => {
     try {
@@ -268,6 +278,16 @@ function SampleDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
                     )}
                   </>
                 )}
+                {d.kind === "gc" && d.route_holds && (
+                  <button
+                    className="btn primary"
+                    disabled={!canControl("operator")}
+                    title="The GC takes one sample per route: end it once the result is in, so the bank goes back to its cycle"
+                    onClick={() => act(() => api.endSampleRoute(id))}
+                  >
+                    End GC route
+                  </button>
+                )}
                 {(d.state === "routing" || d.state === "filled" || d.state === "analysing") && (
                   <button
                     className="btn"
@@ -286,6 +306,13 @@ function SampleDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
                   </a>
                 )}
               </div>
+              {d.kind === "gc" && d.state === "analysing" && (
+                <p className="muted">
+                  {d.route_holds
+                    ? "The GC flushes its loop with this tube's gas, injects once and reports a few minutes later. The bank is held off its cycle until the route ends."
+                    : "The route has ended; waiting for the GC's result."}
+                </p>
+              )}
               {d.results.map((r) => (
                 <LabResultCard key={r.id} r={r} />
               ))}

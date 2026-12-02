@@ -49,6 +49,7 @@ type Plant struct {
 	purgeFor [contract.MaxPoints]int      // purge pump pulling each tube; -1 = none
 	bankDev  [contract.MaxBanks]bankPlant
 	bagGas   [contract.MaxBanks]Composition
+	gc       GC
 	plumbing contract.Params // the topology the bench is plumbed for (Replumb)
 }
 
@@ -87,6 +88,9 @@ func New(cfg *config.Config, seed uint64, start time.Time) *Plant {
 	p.Replumb(cfg.TopologyParams())
 	return p
 }
+
+// GC returns the bench gas chromatograph (safe to read from any goroutine).
+func (p *Plant) GC() *GC { return &p.gc }
 
 // Source returns the gas source at a point.
 func (p *Plant) Source(pointID string) (*Source, error) {
@@ -273,6 +277,7 @@ func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *
 		in.SampleFlowLpm[b] = p.sensor(flow)
 		in.SampleVacuumKPa[b] = p.sensor(vac)
 		massFlow[b] = flow * 60
+		p.gc.step(now, dt, b, flow > 0 && p.on(bp.gc), gas, p.rng)
 		// Bag out, the GC and the analyser bypass take the gas away from the
 		// analysers, which then see room air.
 		if flow == 0 || p.on(bp.bagOut) || p.on(bp.gc) || p.on(bp.bypass) {

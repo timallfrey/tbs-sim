@@ -18,6 +18,7 @@ import (
 
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/sim"
+	"github.com/timallfrey/tbs-sim/internal/sim/gcserver"
 	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
 	"github.com/timallfrey/tbs-sim/internal/sim/tagserver"
 )
@@ -39,7 +40,7 @@ func run() error {
 		cold         = flag.Bool("cold", false, "cold start: run the restart sequence before sampling")
 		defaults     = flag.Bool("defaults", false, "start the PLC on safe default timings (retained values lost, topology kept)")
 		blank        = flag.Bool("blank", false, "start the PLC with no retained parameters, as after a PLC swap: unconfigured until the app pushes")
-		listen       = flag.String("listen", ":8091", "tag server address for the app (PoC tag protocol at /tags); empty = off")
+		listen       = flag.String("listen", ":8091", "tag server address for the app (PoC tag protocol at /tags, bench GC at /gc); empty = off")
 		fakeApp      = flag.String("fake-app", "auto", "keep the app heartbeat alive without an app: on, off, or auto (on only when -listen is empty)")
 		verbose      = flag.Bool("v", false, "also log every point selection")
 		startAt      = flag.String("start", "", "sim clock start, RFC 3339 (default: now)")
@@ -136,6 +137,7 @@ func run() error {
 		commsHook = ts.SetAvailable
 		mux := http.NewServeMux()
 		mux.Handle("/tags", ts)
+		mux.Handle("/gc", gcserver.Handler(s.Plant().GC()))
 		srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 		ln, err := net.Listen("tcp", *listen)
 		if err != nil {
@@ -146,7 +148,7 @@ func run() error {
 			ts.Close()
 			srv.Close()
 		}()
-		log.Info("tag server listening", "addr", ln.Addr().String(), "path", "/tags", "fake_app", fake)
+		log.Info("tag server listening", "addr", ln.Addr().String(), "path", "/tags", "gc", "/gc", "fake_app", fake)
 	}
 
 	summary := func() {

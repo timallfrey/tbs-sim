@@ -10,7 +10,11 @@
 #   re-spec its readings come from analyser D-1.
 # Every point named here exists on every example config.
 #
-# H2 and C2H4 (the bag/GC path) come with M6.
+# H2, C2H4 and C2H6 aren't seen by the bank analysers: only a bag sample
+# (lab) or the GC shows them. Ethane is in the seam gas from the start;
+# hydrogen climbs with the heating, and ethylene appears only from 4 h,
+# as the heating advances. On 4×10, bank A has the GC pod, so P09 can be
+# sampled directly (Samples → direct GC).
 # Gas values are illustrative demo data, not reference values.
 
 name: goaf-heating
@@ -21,13 +25,16 @@ seed: 2
 
 points:
   P02: {co_ppm: 6,  co2_pct: 0.25, ch4_pct: 0.35, o2_pct: 20.6}   # Main Return
-  P09: {co_ppm: 8,  co2_pct: 0.6,  ch4_pct: 1.5,  o2_pct: 20.2}   # 102 Goaf Seal
+  P09: {co_ppm: 8,  co2_pct: 0.6,  ch4_pct: 1.5,  o2_pct: 20.2, h2_ppm: 5, c2h6_ppm: 4}   # 102 Goaf Seal
   P31: {co_ppm: 4,  co2_pct: 0.1,  ch4_pct: 0.2,  o2_pct: 20.8}   # Longwall TG Corner
 
 events:
   - at: 20m
     note: Heating develops behind 102 Goaf Seal
-    gas: {point: P09, ramp: {co_ppm: 160, co2_pct: 1.6, o2_pct: 19.2}, over: 8h}
+    gas: {point: P09, ramp: {co_ppm: 160, co2_pct: 1.6, o2_pct: 19.2, h2_ppm: 450}, over: 8h}
+  - at: 4h
+    note: Ethylene appears behind 102 Goaf Seal (bag/GC only)
+    gas: {point: P09, ramp: {c2h4_ppm: 4, c2h6_ppm: 9}, over: 4h20m}
   - at: 3h
     note: Heating at the longwall tailgate corner
     gas: {point: P31, ramp: {co_ppm: 120, co2_pct: 0.7, o2_pct: 20.0}, over: 5h}

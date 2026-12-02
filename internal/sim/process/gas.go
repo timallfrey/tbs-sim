@@ -13,8 +13,9 @@ type Composition struct {
 	CO2Pct  float64
 	CH4Pct  float64
 	O2Pct   float64
-	H2Ppm   float64 // bag/GC path only
+	H2Ppm   float64 // bag/GC path only (the analysers don't see it)
 	C2H4Ppm float64 // bag/GC path only
+	C2H6Ppm float64 // bag/GC path only
 }
 
 // Air is fresh air.
@@ -26,14 +27,15 @@ func Mix(a, b Composition, f float64) Composition {
 	return Composition{
 		COPpm: m(a.COPpm, b.COPpm), CO2Pct: m(a.CO2Pct, b.CO2Pct), CH4Pct: m(a.CH4Pct, b.CH4Pct),
 		O2Pct: m(a.O2Pct, b.O2Pct), H2Ppm: m(a.H2Ppm, b.H2Ppm), C2H4Ppm: m(a.C2H4Ppm, b.C2H4Ppm),
+		C2H6Ppm: m(a.C2H6Ppm, b.C2H6Ppm),
 	}
 }
 
 func (c *Composition) fields() [nGases]*float64 {
-	return [nGases]*float64{&c.COPpm, &c.CO2Pct, &c.CH4Pct, &c.O2Pct, &c.H2Ppm, &c.C2H4Ppm}
+	return [nGases]*float64{&c.COPpm, &c.CO2Pct, &c.CH4Pct, &c.O2Pct, &c.H2Ppm, &c.C2H4Ppm, &c.C2H6Ppm}
 }
 
-const nGases = 6
+const nGases = 7
 
 // GasValues is a partial composition: nil fields are left unchanged.
 type GasValues struct {
@@ -43,10 +45,11 @@ type GasValues struct {
 	O2Pct   *float64 `yaml:"o2_pct"`
 	H2Ppm   *float64 `yaml:"h2_ppm"`
 	C2H4Ppm *float64 `yaml:"c2h4_ppm"`
+	C2H6Ppm *float64 `yaml:"c2h6_ppm"`
 }
 
 func (g *GasValues) fields() [nGases]*float64 {
-	return [nGases]*float64{g.COPpm, g.CO2Pct, g.CH4Pct, g.O2Pct, g.H2Ppm, g.C2H4Ppm}
+	return [nGases]*float64{g.COPpm, g.CO2Pct, g.CH4Pct, g.O2Pct, g.H2Ppm, g.C2H4Ppm, g.C2H6Ppm}
 }
 
 // Empty reports whether no gas is set.

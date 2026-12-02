@@ -41,6 +41,11 @@ type Options struct {
 	// Notify sends alarm notifications (nil = off).
 	Notify *notify.Engine
 
+	// GC is the direct-sampling GC's interface (nil = none); GCPoll is how
+	// often it's read (default 5 s).
+	GC     GCSource
+	GCPoll time.Duration
+
 	// AutoPush pushes the master config's parameters whenever the PLC's
 	// differ (after a PLC swap, lost retained memory, a new config).
 	AutoPush bool
@@ -191,6 +196,9 @@ func (s *Service) Run(ctx context.Context) error {
 	start(s.publishLoop)
 	if s.o.Notify != nil {
 		start(s.o.Notify.Run)
+	}
+	if s.o.GC != nil {
+		start(s.gcLoop)
 	}
 
 	// The writer stops last, so the final events reach the historian.

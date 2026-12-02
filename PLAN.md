@@ -549,7 +549,7 @@ These are interpretations made in the sim. Each one is listed in §12 for the do
 Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quickly. Initial set:
 
 1. **Normal operation:** fresh-air points, a goaf/seal point with low O2 and elevated CH4, a return.
-2. **Slow goaf heating:** CO rises over hours, then CO2, then H2 and C2H4 on the bag/GC path. Graham's ratio climbs. (Built in M5.5 as `goaf-heating`, without H2/C2H4 until M6.)
+2. **Slow goaf heating:** CO rises over hours, then CO2, then H2 and C2H4 on the bag/GC path. Graham's ratio climbs. (Built in M5.5 as `goaf-heating`; H2, C2H4 and C2H6 at P09 added in M6, seen only by a bag or the GC.)
 3. **Sealed area approaching explosive:** CH4/O2 trajectory moving through the fuel-rich zone toward the explosive region.
 4. **Tube blockage:** purge flow drops on one tube mid-cycle.
 5. **Tube leak:** O2 reads high and CH4 reads low on one point, with a vacuum change.
@@ -906,6 +906,48 @@ These are interpretations made in M5. The ones needing review are in §12.
   - Comms loss greys the whole mimic, stops all flow highlighting, and shows a banner. It recovers without a reload. Before anything has been heard from the PLC, states are shown as unknown.
   - **Calibration check:** live readings per analyser against the cylinder, a steadiness tick (spread over 30 s within 2 % of the reading, or a per-gas floor), accept or abort (recorded with what each analyser read), then the route ends. It records; it doesn't adjust analysers. The steadiness rule is a display aid and a **placeholder** (§12).
 
+### Bag sampling, lab results and the GC as built (M6)
+
+These are interpretations made in M6. The ones needing review are in §12.
+
+- **Samples** (`internal/app/samples.go`, `internal/historian/samples.go`, migration `0008_samples.sql`):
+  - A sample is a **bag** (for the lab) or a **direct GC** sample. IDs are `BS-YYMMDD-NNN` and `GS-YYMMDD-NNN`, numbered per UTC day.
+  - States: bag `routing → filled → resulted`; GC `analysing → resulted`; either may be `cancelled` with a reason.
+  - **Requesting** sends one command through the handshake (`RouteToBagPort` / `RouteToGC`, operator role, approved station, own PIN). A PLC refusal is returned in plain words, and nothing is recorded.
+  - **Filling** a bag is refused unless the PLC still holds that bag route (it may have timed out or tripped). The record takes the fill time (PLC clock), the operator, and the point's reported analyser values at that moment (with analyser and age). Then the route ends through the command path.
+  - **Cancelling** ends the route if it still holds.
+  - **Label:** a printable page with the sample ID, point, fill time and a QR code (`TBS|site|ID|point|fill time`).
+- **Lab results:**
+  - Entered by a Technician, or imported from CSV. Columns: `sample_id`, `lab_id`, `analysed_at`, then any of `h2_pct`, `co_ppm`, `co2_pct`, `ch4_pct`, `o2_pct`, `n2_pct`, `c2h4_ppm`, `c2h6_ppm`, `ar_pct`. Local times are taken in the site zone (default Australia/Brisbane).
+  - Only the gases the lab reported are stored. An empty cell means "not measured", never zero.
+  - Each row is checked on its own: known gases, 0–100 % or 0–10⁶ ppm, analysed no earlier than an hour before the fill.
+  - A sum far from 100 % is a warning on the result, not a refusal: the lab's sheet is the record.
+- **What a result shows:**
+  - lab-only indicators (C2H4 presence, C2H4/C2H6, H2/CO);
+  - Graham's and Young's ratios on measured N2 (+Ar) when the lab reports N2;
+  - combined combustibles with H2 (Le Chatelier, below);
+  - the **cross-check** against the analysers at fill, flagging any gas off by more than its tolerance.
+
+  Results also appear in the point drawer and as diamond markers on the trends, at the analysis time and marked as lab data.
+- **Combined combustibles** (`calc/explosibility.go`):
+  - CH4, CO and H2 add up as total combustibles against O2.
+  - The mixture's triangle comes from each gas's LEL, UEL and nose by Le Chatelier's rule. The nose O2 is weighted by each gas's share of the nose mixture.
+  - Zones use the same geometry as the Coward diagram (shared code).
+  - Without H2 the label always says "CH4 + CO only: H2 not measured". The live Coward diagram stays CH4–air; combined combustibles are shown only with lab and GC results.
+- **Direct GC** (`internal/gcclient`, `internal/app/gc.go`):
+  - The GC isn't part of the PLC contract. The PLC only routes a tube to the bank's GC tap.
+  - The GC reports its analyses on its own interface. PoC protocol: JSON over HTTP, `GET /gc?after=N`, documented in `gcclient`. Each result gives the tap (bank slot) and injection time; the GC doesn't know points.
+  - The server (`-gc URL`) polls it every 5 s. It records each analysis as `gc_direct` against the GC sample on that tap's bank whose route started most recently before the injection, and no longer ago than the bank's route timeout.
+  - An analysis already recorded (same tap and injection time) is skipped, so collecting again after a restart is harmless.
+  - An analysis that no waiting sample accounts for is reported as an event and **not recorded**: a value is never attached to a point it can't be traced to. Only logged for the backlog found at start.
+  - "GC not reachable" and "reachable again" are events.
+  - The GC samples once per route. The route then holds the bank off its cycle until an operator ends it (**End GC route** in the sample) or the PLC's route timeout ends it (§12).
+- **Bench GC** (`internal/sim/process/gc.go`, served by tbs-sim at `/gc`):
+  - It flushes its loop for 90 s of continuous flow through a bank's tap, injects once, and reports 150 s later.
+  - It reports H2, CO, CO2, CH4, O2, C2H4 and C2H6 with 1 % noise, and N2 as the balance with argon in it (no separate Ar).
+  - The bench gas model carries H2, C2H4 and C2H6, which scenarios can script. The bank analysers never see them.
+  - Model values, not domain values.
+
 ## 10. Calculations (must be verified by the domain team)
 
 All constants live in **one package** (`calc/constants.go`), each with a source reference and a `// VERIFY` marker until the domain team signs it off. Every calculation needs table-driven tests with reference values supplied by the domain team.
@@ -921,17 +963,24 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
     - **Unknown:** CH4 or O2 missing, or the reading was invalid.
   - **Input clamp:** CH4 < 0 is taken as 0, and O2 above the air line is taken as on it (just below it, numerically). Analyser noise around fresh air must not flip the zone. **VERIFY.**
   - The HMI's zone shading comes from `calc.CowardRegions()`, so drawing and classification can't disagree.
-- **Combined combustibles / Ellicott:**
+- **Combined combustibles / Ellicott:** (built in M6: `calc/explosibility.go`)
   - Le Chatelier mixing of CH4, CO, H2.
-  - Without H2, label the result "CH4 + CO only — H2 not measured".
-  - Method and constants from the domain team. **VERIFY.**
+  - Without H2, label the result "CH4 + CO only: H2 not measured".
+  - Method and constants from the domain team. **VERIFY.** As built:
+    - CO limits 12.5–74 %, nose 13.5 % at 5.6 % O2;
+    - H2 limits 4–75 %, nose 4.2 % at 5.0 % O2;
+    - the mixture nose O2 is weighted by each gas's share of the nose mixture.
+- **Lab results** (built in M6: `calc/lab.go`; **VERIFY**):
+  - C2H4 "present" at ≥ 1 ppm.
+  - Gases must add to 100 ± 2 % (checked only when O2, N2, CO2 and CH4 are all reported).
+  - Cross-check tolerances against the analysers at fill: the larger of 10 % of the lab value and CO 5 ppm, CO2 0.05 %, CH4 0.1 %, O2 0.3 %.
 - **Fire indicators** (built in M4: `calc/fire.go`; formulas to be confirmed; N2 by difference, argon included, noted as an assumption when not measured; O2 deficiency = 0.265 × N2 − O2; ratios not valid below 0.3 % O2 deficiency; Young's uses CO2 above fresh air):
   - Graham's ratio: CO / O2 deficiency.
   - Young's ratio: CO2 / O2 deficiency.
   - CO/CO2 ratio.
   - Trickett ratio, shown with its validity conditions.
   - CO make (needs airflow at the location; config field, optional).
-  - Lab/GC only: C2H4 presence, C2H4/C2H6, H2/CO.
+  - Lab/GC only: C2H4 presence, C2H4/C2H6, H2/CO (built in M6). With N2 measured, the O2 deficiency uses N2 + Ar instead of N2 by difference.
 - **Gas age:** transit = tube internal volume / purge flow. Shown as metadata; values are timestamped at analysis time.
 - **Trajectory:** a fit over the last N readings of a point on the Coward diagram, projected forward. Warn if the projection enters the explosive zone within a configurable horizon. Simple and explainable; no black box.
   - Built in M4 (`calc/trajectory.go`): least squares on CH4 and O2 against time over the last 8 valid readings.
@@ -983,7 +1032,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Coward input clamp (§10): treat O2 above the air line as on it, and CH4 < 0 as 0. Should readings well above the line be flagged as suspect instead?
 - [ ] Range cross-check tolerances per gas (`calc.CrossCheck…`), and the overlap region to check in.
 - [ ] Staleness thresholds in the HMI (due at 1.25 × revisit + 60 s, stale at 2 × + 60 s), and zone names and colours. Walk them through with operators.
-- [ ] Should the Coward diagram also show CO and H2 contributions, or stay CH4–air with combined combustibles on Ellicott only (M6)?
+- [ ] Should the Coward diagram also show CO and H2 contributions, or stay CH4–air with combined combustibles on Ellicott only? *As built in M6: the live Coward stays CH4–air; combined combustibles only on lab/GC results.*
 - [ ] Alarm levels and deadbands in the example profiles (`default`, `seal`): CO, CO2, CH4, O2, Graham's ratio. What profiles do sites actually use?
 - [ ] Fire-indicator formulas and validity thresholds (O2 deficiency ≥ 0.3 %, CO2 excess ≥ 0.05 %), and whether Young's ratio uses excess CO2.
 - [ ] Trajectory: window (8 readings), minimum samples and span (5, 30 min), horizons (12 h ventilated, 24 h seal). Warning only, or escalate as the ETA shortens?
@@ -1012,6 +1061,15 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] S715 Modbus signal list; RS232 vs RS485 on our units; Ethernet converter fitted?
 - [ ] Balluff bench unit firmware version and REST write support.
 - [ ] Full IO list and P&ID from our hardware builds. This is the ground truth for the tag contract.
+
+**Bag sampling, lab and GC (M6, review §9 "as built")**
+- [ ] CO and H2 explosive limits and noses, and the Le Chatelier nose-O2 weighting (`calc/constants.go`, `calc/explosibility.go`). Should CO2 and N2 inerting be taken into account?
+- [ ] Lab checks: C2H4 "present" threshold (1 ppm), sum tolerance (±2 %), cross-check tolerances (10 % or CO 5 ppm, CO2 0.05 %, CH4 0.1 %, O2 0.3 %). Should C2H4/C2H6 and H2/CO have alarm or guidance levels?
+- [ ] Should lab and GC results raise alarms (e.g. C2H4 present, explosive with H2), or only inform as now?
+- [ ] **Ending the GC route** (touches the command path, so it needs a decision): as built, the GC samples once per route, and an operator ends the route (**End GC route**) or the PLC's route timeout does. Options: the app sends `EndRoute` itself once the GC reports it has injected; or the PLC ends it on a "sample taken" contact from the GC; or a GC route has its own short PLC timeout.
+- [ ] GC result matching: by tap and injection time against the latest GC sample routed on that bank within the route timeout. A GC route started from the maintenance mimic (no sample) could be attributed to an earlier sample whose route ended. Should the mimic's GC route create a sample too, or should the app keep each route's end time?
+- [ ] Real GC interface (micro-GC model, protocol, what it reports, whether Ar is separated from O2), and scheduled GC sampling (§9 item 7: not built).
+- [ ] Sample numbering per UTC day (`BS-`/`GS-YYMMDD-NNN`), label contents, and the lab CSV format: does the lab have its own format we should import instead?
 
 **Standard program, packages and the Engineering Tool (2026-12-02)**
 - [x] **Topology change on a running PLC** (§6.5): **agreed 2026-12-02.** The PLC refuses it unless every bank is in Auto with no route (`RejectedMode` / `ReasonTopologyBusy`). It then stops all banks, sets outputs to the auto safe state, and runs the full restart sequence. The in-progress reading is discarded and one event is logged. *As built: applied at once when accepted, not at the next point change (the two can't both hold when the reading in progress is discarded).*
@@ -1056,7 +1114,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 | M5 | Maintenance HMI | System Maintenance mimic (layout-as-data, flow-path highlighting, stale/pending/inhibited states); maintenance mode with pending→confirmed device control, bag in/out and manual cal workflows; users and roles (view/operate/configure); audit log; sim plant and contract additions |
 | M5.5 | Standard program + Engineering Tool demo | Contract generated from its definition file, with `ProgramVersion`, topology parameters and fixed numbering (§6.5–6.6); the sim PLC takes topology from parameters; P&ID generated from config (§17); signed config packages with import, verify, validate, diff, approve, activate, verify and rollback (§15); `tbs-eng` specs a system and exports a package (§16). Demo: spec 2×20, run a heating scenario, re-spec as 4×10, install it on the server, and the sim and HMI follow with no code changes. Example configs `1x10` (single analyser), `1x40`, `2x20` and `4x10` all load, validate, render and run |
 | M5.6 ✅ | Site access + operational settings + alerting | Roles Viewer/Operator/Technician/Site Admin/Engineer with username + PIN and an inactivity timeout to view-only (§18); station permissions; operational settings layer with audit and two-person approval (§15); audible HMI alarms and notifications with rosters (§19) |
-| M6 | Bag sampling + lab results | Bag workflow with QR label, result import, Ellicott with H2, analyser cross-check |
+| M6 ✅ | Bag sampling + lab results | Bag workflow with QR label, result import, Ellicott with H2, analyser cross-check; direct GC samples from the bench GC (§9 "as built") |
 | M7 | Real devices | S715 over Modbus and Balluff over REST bound to tags on the bench |
 | M8 | Feedback round | Put it in front of ex-Simtars staff and techs; build the QoL backlog |
 
@@ -1286,7 +1344,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 
 ### 16.12 Step 8 as built: the demo
 
-- **Scenario 2, `goaf-heating`** (12 h): a slow heating behind 102 Goaf Seal (P09: CO 8 → ~160 ppm over 8 h, CO2 up, O2 down, Graham's ratio climbing), then a faster one at the longwall TG corner from 3 h (P31). P31 is in bank B on 2×20 and bank D (one analyser) on 4×10, which makes the re-spec visible in the data. H2 and C2H4 wait for M6.
+- **Scenario 2, `goaf-heating`** (12 h): a slow heating behind 102 Goaf Seal (P09: CO 8 → ~160 ppm over 8 h, CO2 up, O2 down, Graham's ratio climbing), then a faster one at the longwall TG corner from 3 h (P31). P31 is in bank B on 2×20 and bank D (one analyser) on 4×10, which makes the re-spec visible in the data. Since M6, H2 climbs at P09 with the heating and ethylene appears from 4 h, on the bag/GC path only.
 - **`TestDemoStory`** (`internal/app/demo_test.go`) runs the whole story through the real components in about 10 s:
   1. the `bench-mine` spec is exported as a signed package and bootstrapped;
   2. the bench runs the heating;

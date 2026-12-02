@@ -24,11 +24,14 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/auth"
 	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
 	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/gcclient"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
 	"github.com/timallfrey/tbs-sim/internal/notify"
 	"github.com/timallfrey/tbs-sim/internal/plcclient"
 	"github.com/timallfrey/tbs-sim/internal/sim"
+	"github.com/timallfrey/tbs-sim/internal/sim/gcserver"
+	"github.com/timallfrey/tbs-sim/internal/sim/process"
 	"github.com/timallfrey/tbs-sim/internal/sim/tagserver"
 )
 
@@ -57,10 +60,16 @@ func newBench(t *testing.T) *bench { return newBenchAccess(t, 15*time.Minute, tr
 // newBenchAccess runs a bench with a given inactivity timeout, and whether
 // loopback counts as an approved station.
 func newBenchAccess(t *testing.T, idle time.Duration, localStation bool) *bench {
+	return newBenchWith(t, "2x20", idle, localStation, nil)
+}
+
+// newBenchWith runs a bench on an example config; setup (if any) prepares
+// the plant before the sim starts.
+func newBenchWith(t *testing.T, name string, idle time.Duration, localStation bool, setup func(*sim.Sim)) *bench {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	cfg, err := config.Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
+	cfg, err := config.Load(filepath.Join("..", "..", "configs", name+".yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +77,15 @@ func newBenchAccess(t *testing.T, idle time.Duration, localStation bool) *bench 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if setup != nil {
+		setup(s)
+	}
 	s.PLC().UseWallClockWatchdog(time.Now)
 	ts := tagserver.New(s.PLC(), quiet)
-	tsrv := httptest.NewServer(ts)
+	mux := http.NewServeMux()
+	mux.Handle("/", ts)
+	mux.Handle("/gc", gcserver.Handler(s.Plant().GC()))
+	tsrv := httptest.NewServer(mux)
 	t.Cleanup(tsrv.Close)
 	t.Cleanup(ts.Close)
 	go s.Run(ctx, 600, 0)
@@ -96,7 +111,7 @@ func newBenchAccess(t *testing.T, idle time.Duration, localStation bool) *bench 
 		})
 	notifier.SetRetry(time.Millisecond)
 	a, err = app.New(app.Options{
-		Notify: notifier, PLCStaleAfter: 500 * time.Millisecond,
+		Notify: notifier, PLCStaleAfter: 500 * time.Millisecond, GC: &gcclient.Client{URL: tsrv.URL + "/gc"}, GCPoll: 100 * time.Millisecond,
 		Config: cfg, Trust: cfgpkg.Trust{cfgpkg.KeyID(pub): pub}, PLC: plcclient.NewSim("ws"+strings.TrimPrefix(tsrv.URL, "http"), quiet),
 		Store: store, Hub: hub, Log: quiet, AutoPush: true, StatePeriod: 50 * time.Millisecond, CmdTimeout: 500 * time.Millisecond,
 	})
@@ -848,4 +863,66 @@ func mustLatest(b *bench, point string) (any, bool) {
 		}
 	}
 	return nil, false
+}
+
+// Direct GC (PLAN.md §9): the PLC routes the tube to the bank's GC tap, the
+// GC's analysis comes back on its own interface and is recorded against the
+// GC sample as gc_direct, once; an analysis no sample can account for is
+// not recorded.
+func TestGCSamples(t *testing.T) {
+	b := newBenchWith(t, "4x10", 15*time.Minute, true, func(s *sim.Sim) {
+		s.Plant().SetSource("P09", process.NewSource(process.Composition{COPpm: 90, CO2Pct: 1.0, CH4Pct: 1.8, O2Pct: 19.4, H2Ppm: 300, C2H4Ppm: 2, C2H6Ppm: 5}))
+	})
+	op := client(t, b.base, "op")
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if _, ok := mustLatest(b, "P09"); ok && b.app.State().PLC.AppHeartbeatOK {
+			break
+		}
+	}
+	if code := post(t, op, b.base+"/api/samples", `{"point":"P11","kind":"gc"}`, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("GC sample on bank B (no GC tap): %d", code)
+	}
+	var smp historian.Sample
+	if code := post(t, op, b.base+"/api/samples", `{"point":"P09","kind":"gc"}`, &smp); code != http.StatusCreated || smp.State != "analysing" || !strings.HasPrefix(smp.ID, "GS-") {
+		t.Fatalf("request: %d %+v", code, smp)
+	}
+	var d app.SampleDetail
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if get(t, b.base+"/api/samples/"+smp.ID, &d); len(d.Results) > 0 {
+			break
+		}
+	}
+	if len(d.Results) != 1 || d.State != "resulted" {
+		t.Fatalf("no GC result: %+v", d)
+	}
+	r := d.Results[0]
+	if r.Source != historian.SourceGC || r.EnteredBy != "gc" || !strings.HasPrefix(r.LabID, "GC-T1-") || !r.Indicators.Explosive.H2Measured || !r.Indicators.C2H4.Valid || r.Indicators.C2H4.Value != 1 {
+		t.Errorf("GC result %+v", r)
+	}
+	if h2 := r.Gases["h2_pct"]; h2 < 0.025 || h2 > 0.035 {
+		t.Errorf("H2 %g %%, want about 0.03", h2)
+	}
+	if !d.RouteHolds {
+		t.Error("the GC route ended on its own")
+	}
+	if code := post(t, op, b.base+"/api/samples/"+smp.ID+"/end-route", `{}`, nil); code != http.StatusOK {
+		t.Fatalf("end route: %d", code)
+	}
+	if get(t, b.base+"/api/samples/"+smp.ID, &d); d.RouteHolds {
+		t.Error("route still holds after end-route")
+	}
+
+	// Collected again (server restart): not recorded twice.
+	res, _ := b.sim.Plant().GC().Results(0)
+	for _, g := range res {
+		b.app.RecordGC(context.Background(), gcclient.Result{Seq: g.Seq, Tap: g.Tap, InjectedAt: g.InjectedAt, AnalysedAt: g.AnalysedAt, Gases: g.Gases}, false)
+	}
+	// An analysis from bank B's tap: no GC sample there.
+	b.app.RecordGC(context.Background(), gcclient.Result{Seq: 99, Tap: 2, InjectedAt: res[0].InjectedAt, AnalysedAt: res[0].AnalysedAt, Gases: res[0].Gases}, false)
+	if rs, _ := b.store.LabResults(context.Background(), smp.ID); len(rs) != 1 {
+		t.Errorf("%d results after collecting again", len(rs))
+	}
+	if rs, _ := b.store.PointLabResults(context.Background(), "P11", 10); len(rs) != 0 {
+		t.Errorf("unmatched analysis recorded: %+v", rs)
+	}
 }

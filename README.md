@@ -106,6 +106,15 @@ The **Settings** tab (anyone can look) is where a site changes what it may witho
 - On the bench, SMS and email go to the **outbox** on that tab, not to real phones: set `-sms-gateway` / `-smtp` to send for real. Webhooks are posted for real. Links in messages use `-public-url` (default http://localhost:8090).
 - The mine control room's view of alarm states and priorities is at `/api/interface`.
 
+## Samples and lab results
+
+The **Samples** tab (and **Bag sample…** in a point's drawer) takes bag and direct-GC samples:
+
+- **Bag:** an Operator picks the point and **Route to the bag port**; the PLC holds the bank on that point. Fill the bag, then **Bag filled** in the sample: that records who, when and what the analysers read, and ends the route. **Print label** gives the sample ID with a QR code. If the route timed out first (the bank's manual timeout), cancel and request again.
+- **Lab results:** a Technician enters them in the sample, or **Import lab CSV…** for many (columns `sample_id, lab_id, analysed_at, h2_pct, co_ppm, co2_pct, ch4_pct, o2_pct, n2_pct, c2h4_ppm, c2h6_ppm, ar_pct`; leave a gas empty if the lab didn't report it). Each result shows the lab-only indicators, combined combustibles with H2, and how it compares with the analysers at fill. Results also appear in the point drawer and as diamonds on its trends.
+- **Direct GC:** only on banks with the GC pod (4×10 bank A in the examples). The server reads the bench GC at `/gc` on the sim (`-gc`, default http://localhost:8091/gc): about 4 min (plant time) after the route starts, the result arrives on its own. The GC samples once per route, so then press **End GC route** to put the bank back on its cycle (otherwise it waits for the route timeout).
+- `goaf-heating` puts H2, ethylene and ethane at P09 that only a bag or the GC can see. To try the GC: `make scenario S=goaf-heating SPEED=120 CONFIG=configs/4x10.yaml` and `make server CONFIG=configs/4x10.yaml DB=memory`.
+
 ## Signing on
 
 **Viewing never needs a sign-on.** Every page is visible to anyone; signing off, or 15 minutes without activity, returns the station to viewing.
@@ -164,7 +173,7 @@ make scenario S=explosive-demo SPEED=20
 | `ups-bypass`     | The UPS is left in bypass for an hour.                                                                                                        | 1 h 30 min          | 60                  |
 | `comms-lost`     | The PLC link drops for 15 min: stale data, then recovery with a recorded gap.                                                                 | 1 h                 | 60                  |
 
-Each file in `scenarios/` explains itself at the top. Scenarios use `configs/2x20.yaml`, the server's default.
+Each file in `scenarios/` explains itself at the top. Scenarios use `configs/2x20.yaml`, the server's default; `CONFIG=configs/4x10.yaml` runs one on another config (every point a scenario names exists on every example config).
 
 **A scenario stops at its length.** When it ends, the sim exits and the server shows *PLC comms lost*. To keep it going (the gases hold their final values):
 

@@ -165,6 +165,32 @@ func (s *Service) CancelSample(ctx context.Context, user *historian.User, id, re
 	return nil
 }
 
+// EndSampleRoute ends a GC sample's route once the GC has its sample: the
+// bank goes back to sampling and the sample keeps waiting for the GC's
+// result. (The GC injects once per route; until the route ends the bank
+// is held off its cycle, up to the PLC's route timeout.)
+func (s *Service) EndSampleRoute(ctx context.Context, user *historian.User, id string) error {
+	smp, err := s.store.Sample(ctx, id)
+	if err != nil {
+		return err
+	}
+	if smp.Kind != historian.SampleGC || (smp.State != historian.SampleAnalysing && smp.State != historian.SampleResulted) {
+		return fmt.Errorf("%w: %s isn't a GC sample on its route", ErrSample, id)
+	}
+	if !s.routeHolds(smp) {
+		return fmt.Errorf("%w: the GC route for %s has already ended", ErrSample, smp.PointID)
+	}
+	res, err := s.Operate(ctx, user, OperatorCommand{Code: "EndRoute", Bank: smp.BankID})
+	if err != nil {
+		return err
+	}
+	if !res.Accepted {
+		return fmt.Errorf("%w: the PLC refused: %s", ErrSample, res.Message)
+	}
+	s.AuditAction(user, "sample-end-route", id, "GC route ended", "")
+	return nil
+}
+
 // LabEntry is a result to record against a sample.
 type LabEntry struct {
 	SampleID   string             `json:"sample_id"`
@@ -299,7 +325,9 @@ func (s *Service) SampleDetail(ctx context.Context, id string) (*SampleDetail, e
 	if p := s.conf().Point(smp.PointID); p != nil {
 		d.PointName = p.Name
 	}
-	d.RouteHolds = (smp.State == historian.SampleRouting || smp.State == historian.SampleAnalysing) && s.routeHolds(smp)
+	// A GC route outlasts its result until someone ends it (or the timeout).
+	open := smp.State == historian.SampleRouting || smp.State == historian.SampleAnalysing || (smp.Kind == historian.SampleGC && smp.State == historian.SampleResulted)
+	d.RouteHolds = open && s.routeHolds(smp)
 	rs, err := s.store.LabResults(ctx, id)
 	if err != nil {
 		return nil, err

@@ -64,6 +64,7 @@ export const api = {
   sample: (id: string) => get<SampleDetail>(`/api/samples/${encodeURIComponent(id)}`),
   requestSample: (point: string, kind: "bag" | "gc", note: string) => post<Sample>("/api/samples", { point, kind, note }),
   fillSample: (id: string, note: string) => post<Sample>(`/api/samples/${encodeURIComponent(id)}/filled`, { note }),
+  endSampleRoute: (id: string) => post<{ result: string }>(`/api/samples/${encodeURIComponent(id)}/end-route`, {}),
   cancelSample: (id: string, reason: string) => post<{ result: string }>(`/api/samples/${encodeURIComponent(id)}/cancel`, { reason }),
   addLabResult: (id: string, r: { lab_id: string; analysed_at: string; gases: Record<string, number>; note: string }) =>
     post<LabResultView>(`/api/samples/${encodeURIComponent(id)}/results`, r),

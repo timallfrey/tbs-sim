@@ -135,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/samples/{id}", view(s.sampleDetail))
 	mux.HandleFunc("POST /api/samples/{id}/filled", operator(s.sampleFill))
 	mux.HandleFunc("POST /api/samples/{id}/cancel", operator(s.sampleCancel))
+	mux.HandleFunc("POST /api/samples/{id}/end-route", operator(s.sampleEndRoute))
 	mux.HandleFunc("POST /api/samples/{id}/results", technician(s.sampleResult))
 	mux.HandleFunc("GET /api/samples/{id}/label", view(s.sampleLabel))
 	mux.HandleFunc("POST /api/lab/import", technician(s.labImport))

@@ -19,8 +19,10 @@ type routeRig struct {
 	seq int32
 }
 
-func newRouteRig(t *testing.T) *routeRig {
-	cfg, err := config.Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
+func newRouteRig(t *testing.T) *routeRig { return newRouteRigFor(t, "2x20") }
+
+func newRouteRigFor(t *testing.T, name string) *routeRig {
+	cfg, err := config.Load(filepath.Join("..", "..", "configs", name+".yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,3 +147,49 @@ func TestStuckPumpFaults(t *testing.T) {
 }
 
 func ptr(v float64) *float64 { return &v }
+
+// The bench GC analyses the tube routed to its tap, once per route, and
+// reports what the analysers can't see (H2, C2s) with N2 as the balance.
+func TestGCAnalysesTheRoutedTube(t *testing.T) {
+	r := newRouteRigFor(t, "4x10") // GC pod on bank A
+	src := process.NewSource(process.Composition{COPpm: 120, CO2Pct: 1.2, CH4Pct: 2.0, O2Pct: 18.5, H2Ppm: 400, C2H4Ppm: 3, C2H6Ppm: 6})
+	if err := r.s.Plant().SetSource("P01", src); err != nil {
+		t.Fatal(err)
+	}
+	r.run(10 * time.Minute) // the tube fills with the new gas
+	if res, _ := r.s.Plant().GC().Results(0); len(res) != 0 {
+		t.Fatalf("GC analysed with nothing routed: %+v", res)
+	}
+	if a := r.cmd(contract.Cmd{Code: int32(contract.CmdRouteToGC), Bank: 2, Point: 11}); contract.CmdResult(a.Result) == contract.ResultOK {
+		t.Error("bank B has no GC tap but the route was accepted")
+	}
+	r.ok(contract.Cmd{Code: int32(contract.CmdRouteToGC), Bank: 1, Point: 1})
+	routed := r.s.Now()
+	r.run(10 * time.Minute) // flush, inject, run; the route still holds
+	res, latest := r.s.Plant().GC().Results(0)
+	if len(res) != 1 || latest != 1 {
+		t.Fatalf("want one analysis per route, got %d: %+v", len(res), res)
+	}
+	g := res[0]
+	if g.Tap != 1 || g.InjectedAt.Before(routed) || g.AnalysedAt.Sub(g.InjectedAt) < time.Minute {
+		t.Errorf("result %+v (routed at %s)", g, routed)
+	}
+	for k, want := range map[string]float64{"co_ppm": 120, "co2_pct": 1.2, "ch4_pct": 2.0, "o2_pct": 18.5, "h2_pct": 0.04, "c2h4_ppm": 3, "c2h6_ppm": 6, "n2_pct": 78.29} {
+		if math.Abs(g.Gases[k]-want) > 0.05*want+0.02 {
+			t.Errorf("%s = %g, want about %g", k, g.Gases[k], want)
+		}
+	}
+	if _, ok := g.Gases["ar_pct"]; ok {
+		t.Error("the GC reports argon in the N2 balance, not on its own")
+	}
+	if more, _ := r.s.Plant().GC().Results(1); len(more) != 0 {
+		t.Errorf("results after seq 1: %+v", more)
+	}
+	r.ok(contract.Cmd{Code: int32(contract.CmdEndRoute), Bank: 1})
+	r.run(time.Minute)
+	r.ok(contract.Cmd{Code: int32(contract.CmdRouteToGC), Bank: 1, Point: 1})
+	r.run(5 * time.Minute)
+	if res, _ := r.s.Plant().GC().Results(1); len(res) != 1 {
+		t.Errorf("a second route gives a second analysis: %+v", res)
+	}
+}

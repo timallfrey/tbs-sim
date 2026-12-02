@@ -20,11 +20,14 @@ const (
 	vacuumPerKmKPa  = 8
 	deadheadVacKPa  = 85 // sample pump running with no route open
 	calFlowLpm      = 1.5
-	noiseFracOfSpan = 0.002 // analyser noise σ as a fraction of range span
-	underRangeFrac  = 0.02  // analyser output may read this far below range min
-	sensorNoiseFrac = 0.01  // flow/vacuum transmitter noise σ, fraction of reading
-	upsFullRuntime  = 60.0  // minutes
-	upsLowRuntime   = 10.0  // minutes
+	noiseFracOfSpan = 0.002             // analyser noise σ as a fraction of range span
+	underRangeFrac  = 0.02              // analyser output may read this far below range min
+	sensorNoiseFrac = 0.01              // flow/vacuum transmitter noise σ, fraction of reading
+	upsFullRuntime  = 60.0              // minutes
+	upsLowRuntime   = 10.0              // minutes
+	gcFlushTime     = 90 * time.Second  // GC loop flush before it injects
+	gcRunTime       = 150 * time.Second // GC injection → result
+	gcNoiseFrac     = 0.01              // GC noise σ, fraction of reading
 )
 
 // Tube fault models.

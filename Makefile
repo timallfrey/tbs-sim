@@ -15,8 +15,9 @@ sim:
 
 # A scenario from scenarios/, e.g. make scenario S=tube-blockage SPEED=600 (SPEED=0: flat out).
 # DURATION=24h runs past the scenario's own length (gases hold their final values).
+# CONFIG=… on the command line runs it on another example config.
 scenario:
-	go run ./cmd/tbs-sim -scenario scenarios/$(S).yaml -speed $(SPEED) $(if $(DURATION),-duration $(DURATION))
+	go run ./cmd/tbs-sim -scenario scenarios/$(S).yaml -speed $(SPEED) $(if $(DURATION),-duration $(DURATION)) $(if $(filter command line,$(origin CONFIG)),-config $(CONFIG))
 
 # Supervisory backend on :8090, following the sim on :8091. DB=memory to run without Postgres.
 # Engineering config comes only from signed packages (PLAN.md §15): this

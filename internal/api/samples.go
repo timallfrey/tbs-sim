@@ -100,6 +100,14 @@ func (s *Server) sampleCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"result": "cancelled"})
 }
 
+func (s *Server) sampleEndRoute(w http.ResponseWriter, r *http.Request) {
+	if err := s.app.EndSampleRoute(r.Context(), userOf(r), r.PathValue("id")); err != nil {
+		writeSampleError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"result": "route ended"})
+}
+
 func (s *Server) sampleResult(w http.ResponseWriter, r *http.Request) {
 	var e app.LabEntry
 	if !decode(w, r, &e) {
