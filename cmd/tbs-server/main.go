@@ -23,6 +23,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
+	"github.com/timallfrey/tbs-sim/internal/notify"
 	"github.com/timallfrey/tbs-sim/internal/plcclient"
 )
 
@@ -58,6 +59,10 @@ func run() error {
 		upsShut    = flag.Duration("ups-shutdown", 30*time.Second, "shut down cleanly after the UPS reports a low battery for this long; 0 = never")
 		idle       = flag.Duration("idle-timeout", 15*time.Minute, "inactivity before a station goes back to view-only")
 		localSt    = flag.Bool("local-station", true, "treat this machine (loopback) as an approved control station; turn off behind a reverse proxy")
+		publicURL  = flag.String("public-url", "http://localhost:8090", "this server's URL as phones and mail clients reach it (for respond links in notifications)")
+		smtpAddr   = flag.String("smtp", "", "SMTP relay host:port for email notifications (empty = bench outbox)")
+		smtpFrom   = flag.String("smtp-from", "tbs@localhost", "From address for email notifications")
+		smsURL     = flag.String("sms-gateway", "", "SMS gateway URL (POST {to, text}); empty = bench outbox")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -117,7 +122,24 @@ func run() error {
 		tube = -1
 	}
 	hub := live.NewHub()
-	svc, err := app.New(app.Options{
+	// Notifications (PLAN.md §19): webhooks always; email and SMS through a
+	// relay/gateway when configured, else the bench outbox (nothing leaves).
+	outbox := &notify.Outbox{}
+	senders := map[string]notify.Sender{notify.ChannelWebhook: notify.Webhook{}, notify.ChannelEmail: outbox, notify.ChannelSMS: outbox}
+	if *smtpAddr != "" {
+		senders[notify.ChannelEmail] = notify.Email{Addr: *smtpAddr, From: *smtpFrom}
+	}
+	if *smsURL != "" {
+		senders[notify.ChannelSMS] = notify.SMSGateway{URL: *smsURL}
+	}
+	var svc *app.Service
+	notifier := notify.New(cfg.Site.Name, *publicURL, senders, func(r notify.Result) {
+		if svc != nil {
+			svc.Notified(r)
+		}
+	})
+	svc, err = app.New(app.Options{
+		Notify: notifier,
 		Config: cfg, Active: active, Trust: trust, PLC: plcclient.NewSim(*plcURL, log), Store: store, Hub: hub, Log: log,
 		AutoPush: *autoPush, TubeSampleInterval: tube,
 		ShutdownOnLowBattery: *upsShut,
@@ -130,7 +152,7 @@ func run() error {
 		return err
 	}
 
-	apiSrv := api.New(svc, hub, log).WithAccess(*idle, *localSt)
+	apiSrv := api.New(svc, hub, log).WithAccess(*idle, *localSt).WithOutbox(outbox)
 	if *webDir != "" {
 		if st, err := os.Stat(filepath.Join(*webDir, "index.html")); err == nil && !st.IsDir() {
 			apiSrv.WithWeb(*webDir)

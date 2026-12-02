@@ -87,7 +87,7 @@ go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -blank, -lis
 go generate ./internal/contract  # after editing internal/contract/contract.yaml
 make dev-key                     # once: dev signing key in ~/.config/tbs-eng, public key in keys/
 make pack CONFIG=configs/4x10.yaml   # signed config package (tbs-eng pack)
-go run ./cmd/tbs-server -h       # all server flags (-bootstrap, -trust, -plc, -db, -auto-push, -public-view, …)
+go run ./cmd/tbs-server -h       # all server flags (-bootstrap, -trust, -idle-timeout, -local-station, -public-url, -smtp, -sms-gateway, …)
 go run ./cmd/tbs-server useradd -username U -name "Name" -roles technician   # PIN from TBS_NEW_PIN, else a printed one-time PIN
 go run ./cmd/tbs-server pin -username admin   # Norditech reset: one-time PIN, ends their sessions
 make db-reset                    # clear bench history, keep users (asks first)
@@ -141,6 +141,7 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 - `internal/calc/fire.go` and `trajectory.go`: fire indicators and the Coward trajectory projection.
 - Scenario end-to-end tests: `internal/app/scenario_test.go` (sim → tag server → client → app), about 25 s; skipped with `go test -short`.
 - `internal/app/settings.go`: operational settings: overrides on the package config (the effective config is what the app runs and pushes), engineered limits (`adjust` ranges), the two-person rule, approvals, re-application after activation. `internal/historian/settings.go` stores them; `internal/api/settings.go` and `web/src/pages/Settings.tsx` expose them.
+- `internal/notify`: alarm notifications: rosters and validation, the escalation engine (tiers, respond tokens, failures), senders (webhook, SMTP, SMS gateway, bench outbox). `internal/app/notify.go` wires it in (rosters as an operational setting, failed deliveries as alarms, remote "responding" acks); `internal/api/notify.go` has the roster API, the `/respond/{token}` page and the mine interface data set (`/api/interface`). `web/src/components/AlarmSound.tsx` + `lib/sound.ts` are the station's audible alarm.
 - `internal/app/values.go`: per-reading reported values (range selection with per-point hysteresis, Coward zone) and revisit estimates.
 - `web/src`:
   - `api/types.ts` mirrors the server JSON; keep it in step with `internal/app/state.go` and `internal/historian`.

@@ -99,6 +99,13 @@ The **Settings** tab (anyone can look) is where a site changes what it may witho
 - A request waiting for a second person shows on the tab's badge. Another Site Admin approves it in **Approvals** (asking for their PIN); the requester can withdraw it. Requests expire after 24 h.
 - Every change is audited with the old value, the new value and the reason. Changes to points reach the PLC through the normal parameter push.
 
+## Alarm sound and notifications
+
+- **Sound:** each HMI screen sounds while an unacknowledged alarm is loud. After a browser restart it can't play until someone clicks: the top bar then blinks **Click to enable alarm sound**. **Silence** quiets this screen until a new alarm arrives; acknowledging the alarm is what ends it.
+- **Notifications:** Settings → **Notifications** (Site Admin) holds the rosters: who gets which alarms, by SMS, email or webhook, escalating tier by tier while an alarm stays unacknowledged. Each message has a link to acknowledge it as "responding" (clearing and shelving stay at the HMI). A failed delivery raises an alarm.
+- On the bench, SMS and email go to the **outbox** on that tab, not to real phones: set `-sms-gateway` / `-smtp` to send for real. Webhooks are posted for real. Links in messages use `-public-url` (default http://localhost:8090).
+- The mine control room's view of alarm states and priorities is at `/api/interface`.
+
 ## Signing on
 
 **Viewing never needs a sign-on.** Every page is visible to anyone; signing off, or 15 minutes without activity, returns the station to viewing.

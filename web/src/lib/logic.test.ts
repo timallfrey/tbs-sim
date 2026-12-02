@@ -4,6 +4,7 @@ import { cowardScale, placeLabels } from "../components/CowardChart";
 import { conditions } from "../components/StatusBanner";
 import { statusOf } from "../components/mimic/OverviewCanvas";
 import { controlBlockOf, roleCheck } from "../live/AuthContext";
+import { loudAlarms, silenceKeys, toneFor } from "./sound";
 import { ticks, timeTicks } from "../components/TrendChart";
 import { alarmSummary, annunciated, initialLive, liveReducer, plcNowMs } from "../live/store";
 import { alarmState } from "../components/AlarmTable";
@@ -247,5 +248,24 @@ describe("roles and stations", () => {
     expect(controlBlockOf(me(["technician"], false), "technician")).toMatch(/station/);
     expect(controlBlockOf(me(["technician"], true, true), "technician")).toMatch(/PIN/);
     expect(controlBlockOf(me(["operator"]), "technician")).toMatch(/Technician/);
+  });
+});
+
+describe("alarm sound", () => {
+  const al = (id: string, severity: "warning" | "alarm", extra: Partial<AlarmRecord> = {}) =>
+    ({ id, kind: "level", severity, message: id, condition: false, active: true, acked: false, raised_at: "2026-01-01T00:00:00Z", ...extra }) as AlarmRecord;
+  it("sounds the worst loud alarm, not acknowledged, suppressed or shelved ones", () => {
+    const now = Date.parse("2026-01-01T01:00:00Z");
+    const loud = loudAlarms([al("a", "warning"), al("b", "alarm", { acked: true }), al("c", "alarm", { suppressed: "room trip" }), al("d", "alarm", { shelved_until: "2026-01-01T02:00:00Z" })], now);
+    expect(loud.map((a) => a.id)).toEqual(["a"]);
+    expect(toneFor(loud, new Set())).toBe("warning");
+    expect(toneFor([...loud, al("e", "alarm")], new Set())).toBe("alarm");
+  });
+  it("stays silenced until a new alarm or an escalation", () => {
+    const loud = [al("a", "warning")];
+    const quiet = silenceKeys(loud);
+    expect(toneFor(loud, quiet)).toBeNull();
+    expect(toneFor([al("a", "alarm")], quiet)).toBe("alarm");
+    expect(toneFor([...loud, al("b", "warning")], quiet)).toBe("warning");
   });
 });

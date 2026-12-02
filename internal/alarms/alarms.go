@@ -64,6 +64,7 @@ const (
 	KindDevice      = "device"
 	KindInstrument  = "instrument"
 	KindInhibit     = "inhibit"
+	KindNotify      = "notify" // a notification couldn't be delivered
 )
 
 // MaxShelve is the longest an alarm may be shelved.

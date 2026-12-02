@@ -1034,7 +1034,8 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 
 **Product**
 - [ ] Which states (QLD / NSW) we're targeting. Regulatory requirements differ.
-- [ ] Last-resort alarms in the PLC: yes or no, and which limits? (§19 now assumes yes: layer 1.)
+- [ ] Last-resort alarms in the PLC: yes or no, and which limits? (§19 assumes yes: layer 1.) **Not built in M5.6**: it changes the PLC program and contract, so it needs a decision first.
+- [ ] Notifications (M5.6, review §19.1): retry policy (3 tries), escalation semantics (tiers by minutes since raise; escalation and re-raise notify again), respond links (24 h, single use, acknowledge only), SMS gateway and SMTP relay choices for sites, and whether notification failures should escalate to a second roster.
 - [x] Production controller family: **Allen-Bradley Logix** (decided 2026-12-02, §4.1).
 - [ ] Target controller model (CompactLogix 5380?) and whether its firmware has an OPC UA server.
 - [ ] ODVA question re a Logix tag-access client.
@@ -1054,7 +1055,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 | M4 | Alarms + state handling | Alarm engine; room trip, pump inhibit, UPS and comms-lost states with suppression; scenarios 7–11 |
 | M5 | Maintenance HMI | System Maintenance mimic (layout-as-data, flow-path highlighting, stale/pending/inhibited states); maintenance mode with pending→confirmed device control, bag in/out and manual cal workflows; users and roles (view/operate/configure); audit log; sim plant and contract additions |
 | M5.5 | Standard program + Engineering Tool demo | Contract generated from its definition file, with `ProgramVersion`, topology parameters and fixed numbering (§6.5–6.6); the sim PLC takes topology from parameters; P&ID generated from config (§17); signed config packages with import, verify, validate, diff, approve, activate, verify and rollback (§15); `tbs-eng` specs a system and exports a package (§16). Demo: spec 2×20, run a heating scenario, re-spec as 4×10, install it on the server, and the sim and HMI follow with no code changes. Example configs `1x10` (single analyser), `1x40`, `2x20` and `4x10` all load, validate, render and run |
-| M5.6 | Site access + operational settings + alerting | Roles Viewer/Operator/Technician/Site Admin/Engineer with username + PIN and an inactivity timeout to view-only (§18); station permissions; operational settings layer with audit and two-person approval (§15); audible HMI alarms and notifications with rosters (§19) |
+| M5.6 ✅ | Site access + operational settings + alerting | Roles Viewer/Operator/Technician/Site Admin/Engineer with username + PIN and an inactivity timeout to view-only (§18); station permissions; operational settings layer with audit and two-person approval (§15); audible HMI alarms and notifications with rosters (§19) |
 | M6 | Bag sampling + lab results | Bag workflow with QR label, result import, Ellicott with H2, analyser cross-check |
 | M7 | Real devices | S715 over Modbus and Balluff over REST bound to tags on the bench |
 | M8 | Feedback round | Put it in front of ex-Simtars staff and techs; build the QoL backlog |
@@ -1353,3 +1354,21 @@ These are interpretations made in M5.6; the ones needing review are in §12.
    - A remote "acknowledged, responding" reply is fine. Clearing and shelving happen only at the HMI.
 3. **Mine control room** via the site PLC interface: publish alarm states and priorities (§9 mine interface).
 4. **Off-site "system silent" watchdog:** a production concern; document only.
+
+### 19.1 As built (M5.6 step 3)
+
+- **Layer 1, PLC last-resort limits: not built.** It would change the PLC program and the tag contract, and whether to have it is still open (§12, "Last-resort alarms in the PLC"). `TBS_System.LocalAlarm` stays reserved.
+- **Layer 2, audible alarms:** each HMI station sounds while an unacknowledged, unsuppressed, unshelved alarm is loud: two tones every 1.5 s for alarms, one every 5 s for warnings (WebAudio, no sound files).
+  - When the browser blocks sound until someone interacts (after a reboot), the top bar shows a blinking **"Click to enable alarm sound"**, so a silent station is never mistaken for a quiet site.
+  - **Silence** is local to the station and lasts until a new alarm or an escalation; acknowledging is what ends it.
+  - Sound can be turned off per station (remembered in the browser).
+- **Layer 2, notifications** (`internal/notify`):
+  - **Rosters** are an operational setting (Site Admin, audited, stored as `notify/rosters`). Each has a minimum severity and **tiers**: tier 1 at once, later tiers when the alarm is still unacknowledged after their delay. An escalation to alarm counts as new, and so does a fresh raise. Contacts use SMS, email or webhook, with addresses validated.
+  - **Senders:** webhooks are posted as JSON. Email goes through `-smtp` and SMS through an HTTP `-sms-gateway`; **without one, they land in the bench outbox (nothing leaves the server)**, shown on the Notifications tab.
+  - **Delivery:** 3 tries with backoff. A contact whose last delivery failed raises an alarm (`sys:notify:…`) that clears when a later delivery succeeds. Every send and failure is an event.
+  - **Remote "acknowledged, responding":** each message carries `<-public-url>/respond/<token>`. The token is random, single-use, lasts 24 h (wall time) and can do nothing but acknowledge that one alarm. The page acknowledges it as "remote: <contact>" with the note "responding (via sms)", and it is audited. Clearing and shelving remain HMI-only.
+  - Tokens live in server memory: a restart voids outstanding links.
+- **Layer 3, mine control room:** `GET /api/interface` publishes the data set: system health and every alarm with its priority (1 alarm, 2 warning) and state (active unacknowledged/acknowledged, cleared unacknowledged, shelved, suppressed), plus the highest active priority and the unacknowledged count. Mapping it to the site PLC comes later.
+- **Layer 4, off-site watchdog:** still documentation only.
+- **HMI:** the sound control in the top bar; **Settings → Notifications** (Site Admin) for the roster editor, test send and bench outbox.
+

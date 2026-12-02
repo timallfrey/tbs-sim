@@ -26,6 +26,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
+	"github.com/timallfrey/tbs-sim/internal/notify"
 	"github.com/timallfrey/tbs-sim/internal/plcclient"
 	"github.com/timallfrey/tbs-sim/internal/sim"
 	"github.com/timallfrey/tbs-sim/internal/sim/tagserver"
@@ -85,7 +86,17 @@ func newBenchAccess(t *testing.T, idle time.Duration, localStation bool) *bench 
 		store.CreateUser(context.Background(), &historian.User{Username: u.name, DisplayName: strings.ToUpper(u.name[:1]) + u.name[1:], PasswordHash: h, Roles: rs})
 	}
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	a, err := app.New(app.Options{
+	outbox := &notify.Outbox{}
+	var a *app.Service
+	notifier := notify.New(cfg.Site.Name, "http://hmi.test", map[string]notify.Sender{notify.ChannelWebhook: notify.Webhook{}, notify.ChannelSMS: outbox, notify.ChannelEmail: outbox},
+		func(r notify.Result) {
+			if a != nil {
+				a.Notified(r)
+			}
+		})
+	notifier.SetRetry(time.Millisecond)
+	a, err = app.New(app.Options{
+		Notify: notifier, PLCStaleAfter: 500 * time.Millisecond,
 		Config: cfg, Trust: cfgpkg.Trust{cfgpkg.KeyID(pub): pub}, PLC: plcclient.NewSim("ws"+strings.TrimPrefix(tsrv.URL, "http"), quiet),
 		Store: store, Hub: hub, Log: quiet, AutoPush: true, StatePeriod: 50 * time.Millisecond, CmdTimeout: 500 * time.Millisecond,
 	})
@@ -93,7 +104,7 @@ func newBenchAccess(t *testing.T, idle time.Duration, localStation bool) *bench 
 		t.Fatal(err)
 	}
 	go a.Run(ctx)
-	api := httptest.NewServer(New(a, hub, quiet).WithAccess(idle, localStation).Handler())
+	api := httptest.NewServer(New(a, hub, quiet).WithAccess(idle, localStation).WithOutbox(outbox).Handler())
 	t.Cleanup(api.Close)
 
 	for end := time.Now().Add(5 * time.Second); !a.State().PLC.CommsOK; time.Sleep(20 * time.Millisecond) {
@@ -647,5 +658,102 @@ func TestSettingsAPI(t *testing.T) {
 		if p.ID == "P05" && (p.Enabled || !p.BaseEnabled) {
 			t.Errorf("P05 %+v", p)
 		}
+	}
+}
+
+// Notifications: a roster's webhook hears about an alarm with a respond
+// link; the link acknowledges it as the remote contact; the mine interface
+// shows alarm states and priorities; a failing delivery is itself an alarm.
+func TestNotifications(t *testing.T) {
+	b := newBench(t)
+	got := make(chan notify.Message, 8)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m notify.Message
+		json.NewDecoder(r.Body).Decode(&m)
+		got <- m
+	}))
+	defer hook.Close()
+	sa := client(t, b.base, "sa")
+	rosters := fmt.Sprintf(`{"reason":"night shift","rosters":[{"name":"Shift","min_severity":"alarm","tiers":[
+		{"after_min":0,"contacts":[{"name":"Control room","channel":"webhook","address":"%s"}]},
+		{"after_min":30,"contacts":[{"name":"Undermanager","channel":"sms","address":"+61400000000"}]}]}]}`, hook.URL)
+	if code := post(t, client(t, b.base, "tech"), b.base+"/api/notify/rosters", rosters, nil); code != http.StatusForbidden {
+		t.Errorf("technician setting rosters: %d", code)
+	}
+	if code := post(t, sa, b.base+"/api/notify/rosters", `{"reason":"x","rosters":[{"name":"R","min_severity":"loud","tiers":[]}]}`, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("invalid rosters: %d", code)
+	}
+	if code := post(t, sa, b.base+"/api/notify/rosters", rosters, nil); code != http.StatusOK {
+		t.Fatalf("set rosters: %d", code)
+	}
+
+	// The PLC link drops: comms-lost alarm → the control room's webhook.
+	b.sim.Halt(true)
+	var m notify.Message
+	select {
+	case m = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no notification for the comms-lost alarm")
+	}
+	if m.AlarmID != "sys:comms" || m.Contact.Name != "Control room" || !strings.HasPrefix(m.RespondURL, "http://hmi.test/respond/") {
+		t.Fatalf("message %+v", m)
+	}
+	var mi struct {
+		Highest int `json:"highest_priority"`
+		Alarms  []struct {
+			ID, State string
+			Priority  int
+		} `json:"alarms"`
+	}
+	if get(t, b.base+"/api/interface", &mi); mi.Highest != 1 || len(mi.Alarms) == 0 {
+		t.Errorf("mine interface %+v", mi)
+	}
+
+	// The respond link: GET shows it, POST acknowledges in the contact's name.
+	path := strings.TrimPrefix(m.RespondURL, "http://hmi.test")
+	resp, _ := http.Get(b.base + path)
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(page), "PLC comms lost") || !strings.Contains(string(page), "Control room") {
+		t.Errorf("respond page:\n%s", page)
+	}
+	resp, _ = http.Post(b.base+path, "application/x-www-form-urlencoded", nil)
+	page, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(page), "Acknowledged, responding") {
+		t.Errorf("respond POST:\n%s", page)
+	}
+	for _, a := range b.app.Alarms() {
+		if a.ID == "sys:comms" && (!a.Acked || a.AckedBy != "remote: Control room") {
+			t.Errorf("comms alarm after remote ack: %+v", a)
+		}
+	}
+	if resp, _ := http.Post(b.base+path, "application/x-www-form-urlencoded", nil); resp.StatusCode != http.StatusGone {
+		t.Errorf("respond link reused: %d", resp.StatusCode)
+	}
+	b.sim.Halt(false)
+	for end := time.Now().Add(5 * time.Second); !b.app.State().PLC.CommsOK && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	}
+
+	// A contact that can't be reached is an alarm.
+	hook.Close()
+	if code := post(t, sa, b.base+"/api/notify/test", `{"roster":"Shift"}`, nil); code != http.StatusOK {
+		t.Fatalf("test send: %d", code)
+	}
+	var failed bool
+	for end := time.Now().Add(5 * time.Second); !failed && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		for _, a := range b.app.Alarms() {
+			failed = failed || strings.HasPrefix(a.ID, "sys:notify:") && strings.Contains(a.Message, "Control room")
+		}
+	}
+	if !failed {
+		t.Error("no alarm for the failed notification")
+	}
+	var ob []notify.OutboxEntry
+	resp, _ = sa.Get(b.base + "/api/notify/outbox")
+	json.NewDecoder(resp.Body).Decode(&ob)
+	resp.Body.Close()
+	if len(ob) == 0 || !strings.Contains(ob[0].To, "Undermanager") {
+		t.Errorf("outbox %+v (the test send reaches the SMS contact through the bench outbox)", ob)
 	}
 }

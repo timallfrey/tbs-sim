@@ -1,4 +1,4 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, OpRequest, PackageDetail, PidIndex, PointValue, SettingsView, SiteConfig, Station, User } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, OpRequest, OutboxEntry, PackageDetail, PidIndex, PointValue, Roster, SettingsView, SiteConfig, Station, User } from "./types";
 
 /** An HTTP error with the server's message and status. */
 export class ApiError extends Error {
@@ -60,6 +60,10 @@ export const api = {
   command: (c: OperatorCommand) => post<CommandResult>("/api/commands", c),
   pidIndex: () => get<PidIndex>("/api/pid"),
   settings: () => get<SettingsView>("/api/settings"),
+  rosters: () => get<Roster[]>("/api/notify/rosters"),
+  setRosters: (rosters: Roster[], reason: string) => post<Roster[]>("/api/notify/rosters", { rosters, reason }),
+  testRoster: (roster: string) => post<{ result: string }>("/api/notify/test", { roster }),
+  outbox: () => get<OutboxEntry[]>("/api/notify/outbox"),
   changeSetting: (c: { kind: string; target: string; value: number; reason: string }) => post<OpRequest>("/api/settings", c),
   decideSetting: (id: number, approve: boolean, pin: string, note: string) =>
     post<{ result: string }>(`/api/settings/requests/${id}/${approve ? "approve" : "reject"}`, { pin, note }),

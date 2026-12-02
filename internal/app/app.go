@@ -19,6 +19,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/contract"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
+	"github.com/timallfrey/tbs-sim/internal/notify"
 	"github.com/timallfrey/tbs-sim/internal/plcclient"
 	"github.com/timallfrey/tbs-sim/internal/watch"
 )
@@ -36,6 +37,9 @@ type Options struct {
 	// Active is the active config package Config came from (nil in tests
 	// that give a bare config).
 	Active *historian.ConfigPackage
+
+	// Notify sends alarm notifications (nil = off).
+	Notify *notify.Engine
 
 	// AutoPush pushes the master config's parameters whenever the PLC's
 	// differ (after a PLC swap, lost retained memory, a new config).
@@ -149,6 +153,7 @@ func New(o Options) (*Service, error) {
 	s.revisit = revisitEstimates(s.conf(), params)
 	s.watch = watch.New(s.conf())
 	s.countPending(lctx)
+	s.loadRosters(lctx)
 	s.cmd = newCommander(o.PLC, o.Store, o.Log, o.CmdTimeout, o.Now)
 	s.writer = newWriter(o.Store, o.Log)
 	s.cfgState = ConfigState{
@@ -184,6 +189,9 @@ func (s *Service) Run(ctx context.Context) error {
 	start(func(ctx context.Context) { s.plc.Run(ctx) })
 	start(s.heartbeatLoop)
 	start(s.publishLoop)
+	if s.o.Notify != nil {
+		start(s.o.Notify.Run)
+	}
 
 	// The writer stops last, so the final events reach the historian.
 	wctx, stopWriter := context.WithCancel(context.WithoutCancel(ctx))
@@ -221,6 +229,7 @@ func (s *Service) Run(ctx context.Context) error {
 			s.onUpdate(ctx, u)
 		case <-tick.C:
 			s.checkStale(ctx)
+			s.evaluateNotify()
 		}
 	}
 }

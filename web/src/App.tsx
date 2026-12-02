@@ -2,6 +2,7 @@ import { Bell } from "lucide-react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { PointDrawer } from "./components/PointDrawer";
 import { StatusBanner } from "./components/StatusBanner";
+import { AlarmSound } from "./components/AlarmSound";
 import { UserMenu } from "./components/UserMenu";
 import { usePointParam } from "./components/ui";
 import { fmtDateTime } from "./lib/format";
@@ -47,6 +48,7 @@ function TopBar() {
         <span className="dot" />
         Config v{s?.config.app_version ?? "?"}
       </span>
+      <AlarmSound />
       <span className="clock num" title="PLC clock (local time)">
         {now != null ? fmtDateTime(now) : "—"}
       </span>

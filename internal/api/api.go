@@ -26,6 +26,7 @@ import (
 	"github.com/timallfrey/tbs-sim/internal/calc"
 	"github.com/timallfrey/tbs-sim/internal/historian"
 	"github.com/timallfrey/tbs-sim/internal/live"
+	"github.com/timallfrey/tbs-sim/internal/notify"
 )
 
 // Server serves the API for one app service.
@@ -38,6 +39,7 @@ type Server struct {
 	idle         time.Duration // inactivity timeout of a session
 	localStation bool          // loopback requests count as an approved station (bench)
 	locks        *lockout
+	outbox       *notify.Outbox
 }
 
 // WithAccess sets the inactivity timeout and whether the server's own
@@ -121,6 +123,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/settings", technicianOrAbove(s.settingChange))
 	mux.HandleFunc("POST /api/settings/requests/{id}/approve", siteAdmin(s.settingDecide(true)))
 	mux.HandleFunc("POST /api/settings/requests/{id}/reject", technicianOrAbove(s.settingDecide(false)))
+	mux.HandleFunc("GET /api/notify/rosters", s.need(auth.RoleSiteAdmin)(s.rosterList))
+	mux.HandleFunc("POST /api/notify/rosters", siteAdmin(s.rosterSet))
+	mux.HandleFunc("POST /api/notify/test", siteAdmin(s.rosterTest))
+	mux.HandleFunc("GET /api/notify/outbox", s.need(auth.RoleSiteAdmin)(s.outboxList))
+	mux.HandleFunc("GET /respond/{token}", s.respond) // a notification's link: the token is the credential
+	mux.HandleFunc("POST /respond/{token}", s.respond)
+	mux.HandleFunc("GET /api/interface", view(s.mineInterface))
 	mux.HandleFunc("GET /api/pid", view(s.pidList))
 	mux.HandleFunc("GET /api/pid/{sheet}", view(s.pidSheet))
 	mux.HandleFunc("GET /api/calgases/{bank}", view(s.calGases))

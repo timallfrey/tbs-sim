@@ -183,6 +183,9 @@ func effective(base *config.Config, ops []historian.OpSetting) (*config.Config, 
 	}
 	var dropped []string
 	for _, op := range ops {
+		if strings.HasPrefix(op.Key, "notify/") {
+			continue // notification rosters: not part of the config
+		}
 		if _, err := applyOne(c, op.Key, op.Value); err != nil {
 			dropped = append(dropped, fmt.Sprintf("%s = %s: %v", op.Key, op.Value, errors.Unwrap(err)))
 		}

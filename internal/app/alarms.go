@@ -21,7 +21,7 @@ var conditionKinds = []string{
 	alarms.KindComms, alarms.KindRoomTrip, alarms.KindPumpInhibit, alarms.KindRoomAlarm, alarms.KindRoomFan,
 	alarms.KindUPS, alarms.KindUPSBypass, alarms.KindConfig, alarms.KindHeartbeat, alarms.KindHistorian,
 	alarms.KindBankFault, alarms.KindTube, alarms.KindStale,
-	alarms.KindDevice, alarms.KindInstrument, alarms.KindInhibit,
+	alarms.KindDevice, alarms.KindInstrument, alarms.KindInhibit, alarms.KindNotify,
 }
 
 // bankKnockOn are the alarm kinds a bank state can explain.
@@ -149,6 +149,7 @@ func (s *Service) conditions(now time.Time) ([]string, []alarms.Record) {
 	if sys.UPSBypass {
 		add("sys:ups-bypass", alarms.KindUPSBypass, alarms.Warning, "", "", "UPS in bypass: no battery protection")
 	}
+	cs = append(cs, s.notifyConditions()...)
 	if s.activationFailed != "" {
 		add("sys:activation", alarms.KindConfig, alarms.Alarm, "", "", s.activationFailed)
 	}

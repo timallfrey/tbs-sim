@@ -92,6 +92,24 @@ export interface PLCState {
   comms_lost_since?: string;
 }
 
+/** Notification rosters (PLAN.md §19). */
+export interface Contact {
+  name: string;
+  channel: "sms" | "email" | "webhook";
+  address: string;
+}
+export interface Roster {
+  name: string;
+  min_severity: "warning" | "alarm";
+  tiers: { after_min: number; contacts: Contact[] }[];
+}
+export interface OutboxEntry {
+  time: string;
+  channel: string;
+  to: string;
+  text: string;
+}
+
 /** Operational settings (PLAN.md §15.1). */
 export interface PointSetting {
   id: string;
