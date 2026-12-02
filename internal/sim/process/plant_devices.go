@@ -19,14 +19,14 @@ const (
 // device is one plant device's actual state, following its output with a
 // stroke/spin-up delay unless stuck.
 type device struct {
-	cfg   config.PlantDevice
+	kind  contract.DeviceKind
 	pump  bool
 	on    bool
 	t     time.Duration
 	stuck bool
 }
 
-// bankPlant indexes a bank's devices (-1 = none).
+// bankPlant indexes a bank slot's devices (TBS_Device indexes; -1 = none).
 type bankPlant struct {
 	samplePump, inlet, bagIn, bagOut, gc, crossover, bypass int
 	crossTarget                                             int // 0-based bank, -1 = none
@@ -34,47 +34,82 @@ type bankPlant struct {
 	purge                                                   []int
 }
 
+// calGasNames maps contract cal gases to config names.
+var calGasNames = map[contract.CalGas]string{
+	contract.CalGasZero: config.CalZero, contract.CalGasSpanCO: config.CalSpanCO, contract.CalGasSpanCO2: config.CalSpanCO2,
+	contract.CalGasSpanCH4: config.CalSpanCH4, contract.CalGasAirAnalyserRm: config.CalAirAR, contract.CalGasAirPumpRm: config.CalAirPR,
+}
+
+// buildDevices fits the bench with the full standard hardware (PLAN.md
+// §16.3): a select valve for every point number and every device of the
+// standard bank block in all four bank slots, numbered by the IO layout
+// rule. The PLC's parameters decide which of them are in use; the rest sit
+// idle, never faulted.
 func (p *Plant) buildDevices() {
-	for i := range p.purgeFor {
-		p.purgeFor[i], p.pointValve[i] = -1, -1
+	for n := range contract.MaxPoints {
+		p.devs[contract.PointValveDevice(int32(n+1))-1] = &device{kind: contract.DevicePointValve}
 	}
-	for i := range p.bankDev {
-		p.bankDev[i] = bankPlant{samplePump: -1, inlet: -1, bagIn: -1, bagOut: -1, gc: -1, crossover: -1, bypass: -1, crossTarget: -1, gas: map[string]int{}}
-	}
-	for _, d := range p.cfg.PlantDevices() {
-		i := d.Number - 1
-		dev := &device{cfg: d, pump: d.Kind == config.DevSamplePump || d.Kind == config.DevPurgePump || d.Kind == config.DevCondensate}
-		p.devs[i] = dev
-		b := p.cfg.Bank(d.Bank).Number - 1
-		bp := &p.bankDev[b]
-		switch d.Kind {
-		case config.DevPointValve:
-			p.pointValve[p.cfg.Point(d.Point).Number-1] = i
-		case config.DevPurgePump:
-			bp.purge = append(bp.purge, i)
-			for _, id := range d.Points {
-				p.purgeFor[p.cfg.Point(id).Number-1] = i
+	for b := range contract.MaxBanks {
+		bp := bankPlant{crossTarget: -1, gas: map[string]int{}}
+		for _, sd := range contract.StandardBankDevices {
+			i := int(contract.BankDeviceNumber(int32(b+1), sd.Pos)) - 1
+			p.devs[i] = &device{kind: sd.Kind, pump: sd.Kind == contract.DeviceSamplePump || sd.Kind == contract.DevicePurgePump || sd.Kind == contract.DeviceCondensatePump}
+			switch sd.Kind {
+			case contract.DevicePurgePump:
+				bp.purge = append(bp.purge, i)
+			case contract.DeviceSamplePump:
+				bp.samplePump = i
+			case contract.DeviceSampleInlet:
+				bp.inlet = i
+			case contract.DeviceCalZero, contract.DeviceCalSpan, contract.DeviceRefAir:
+				bp.gas[calGasNames[sd.Gas]] = i
+			case contract.DeviceBagIn:
+				bp.bagIn = i
+			case contract.DeviceBagOut:
+				bp.bagOut = i
+			case contract.DeviceGCValve:
+				bp.gc = i
+			case contract.DeviceCrossover:
+				bp.crossover = i
+			case contract.DeviceAnalyserBypass:
+				bp.bypass = i
 			}
-		case config.DevSamplePump:
-			bp.samplePump = i
-		case config.DevSampleInlet:
-			bp.inlet = i
-		case config.DevCalZero, config.DevCalSpan, config.DevRefAir:
-			bp.gas[d.Gas] = i
-		case config.DevBagIn:
-			bp.bagIn = i
-		case config.DevBagOut:
-			bp.bagOut = i
-		case config.DevGC:
-			bp.gc = i
-		case config.DevCrossover:
-			bp.crossover = i
-			bp.crossTarget = p.cfg.Bank(d.Target).Number - 1
-		case config.DevAnalyserBypass:
-			bp.bypass = i
 		}
+		p.bankDev[b] = bp
 	}
 }
+
+// Replumb connects the bench's tubes, purge pumps and crossovers the way a
+// parameter block's topology says. It stands in for a technician
+// re-plumbing the bench when a new arrangement is activated, so only
+// parameters change between 2×20 and 4×10. Sim only: a real plant is
+// plumbed by hand, and the PLC never re-plumbs anything (PLAN.md §16.3).
+// A tube whose point isn't fitted is left disconnected: nothing pulls it.
+func (p *Plant) Replumb(prm *contract.Params) {
+	for n, t := range p.tubes {
+		p.purgeFor[n] = -1
+		if t == nil {
+			continue
+		}
+		pp := &prm.Point[n]
+		if !pp.Fitted || pp.Bank < 1 || pp.Bank > contract.MaxBanks || pp.PurgeGroup < 1 || pp.PurgeGroup > contract.MaxPurgePumps {
+			t.bank = -1
+			continue
+		}
+		t.bank = int(pp.Bank) - 1
+		p.purgeFor[n] = int(contract.BankDeviceNumber(pp.Bank, contract.BankDevPurge1+contract.BankDevice(pp.PurgeGroup-1))) - 1
+	}
+	for b := range p.bankDev {
+		p.bankDev[b].crossTarget = -1
+		if bp := &prm.Bank[b]; bp.Fitted && bp.Options&contract.OptionCrossover != 0 && bp.CrossoverBank >= 1 {
+			p.bankDev[b].crossTarget = int(bp.CrossoverBank) - 1
+		}
+	}
+	p.plumbing = *prm
+}
+
+// Plumbing returns the topology the bench is plumbed for.
+func (p *Plant) Plumbing() contract.Params { return p.plumbing }
 
 // g returns a bank's cal or reference-air valve, or -1.
 func (bp *bankPlant) g(name string) int {
@@ -96,7 +131,7 @@ func (p *Plant) stepDevices(dt time.Duration, out *[contract.MaxDevices]bool, fb
 			continue
 		}
 		target := out[i] && powered
-		if d.cfg.Kind == config.DevSamplePump {
+		if d.kind == contract.DeviceSamplePump {
 			target = target && permit
 		}
 		switch {
@@ -120,13 +155,12 @@ func (p *Plant) stepDevices(dt time.Duration, out *[contract.MaxDevices]bool, fb
 // SetDeviceStuck freezes (or frees) a device at its current state, e.g. a
 // seized valve or a pump that won't start.
 func (p *Plant) SetDeviceStuck(id string, stuck bool) error {
-	for _, d := range p.devs {
-		if d != nil && d.cfg.ID == id {
-			d.stuck = stuck
-			return nil
-		}
+	d := p.cfg.Device(id)
+	if d == nil || p.devs[d.Number-1] == nil {
+		return fmt.Errorf("unknown device %q", id)
 	}
-	return fmt.Errorf("unknown device %q", id)
+	p.devs[d.Number-1].stuck = stuck
+	return nil
 }
 
 // SetBagGas sets what's in the bag connected to a bank's bag-in port.
@@ -139,8 +173,15 @@ func (p *Plant) SetBagGas(bankID string, v GasValues) error {
 	return nil
 }
 
-// calGas is a bank's cylinder or reference-air composition.
+// calGas is a bank slot's cylinder or reference-air composition: the bench
+// config's for that bank, or the defaults for a slot it doesn't describe.
 func (p *Plant) calGas(b int, name string) Composition {
-	c, _ := p.cfg.CalGas(&p.cfg.Site.Banks[b], name)
+	bank := &config.Bank{}
+	for i := range p.cfg.Site.Banks {
+		if p.cfg.Site.Banks[i].Number == b+1 {
+			bank = &p.cfg.Site.Banks[i]
+		}
+	}
+	c, _ := p.cfg.CalGas(bank, name)
 	return Composition{COPpm: c[config.CO], CO2Pct: c[config.CO2], CH4Pct: c[config.CH4], O2Pct: c[config.O2]}
 }

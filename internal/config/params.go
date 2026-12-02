@@ -48,7 +48,8 @@ var calGasOption = map[string]int32{
 // included, and checks it with the same validation the PLC applies. c must
 // come from Load or Parse.
 func (c *Config) Params() (*contract.Params, error) {
-	p := &contract.Params{ConfigVersion: int32(c.Version)}
+	p := c.TopologyParams()
+	p.ConfigVersion = int32(c.Version)
 
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
@@ -56,7 +57,6 @@ func (c *Config) Params() (*contract.Params, error) {
 		if err != nil {
 			return nil, fmt.Errorf("bank %s: %w", b.ID, err)
 		}
-		groups := c.PurgeGroups(b)
 		bp := &p.Bank[b.Number-1]
 		bp.FlushS = int32(b.Timing.FlushS)
 		bp.StabiliseS = int32(b.Timing.StabiliseS)
@@ -66,22 +66,6 @@ func (c *Config) Params() (*contract.Params, error) {
 		bp.ManualTimeoutS = int32(b.Timing.ManualTimeoutS)
 		bp.SampleFlowMinLpm = float32(b.Faults.SampleFlowMinLpm)
 		bp.SampleFlowDelayS = int32(b.Faults.SampleFlowDelayS)
-		bp.Fitted = true
-		for _, a := range b.Analysers {
-			bp.AnalyserFitted[a.Slot-1] = true
-		}
-		bp.Options = c.BankOptionBits(b)
-		if b.Plant != nil && b.Plant.Crossover != "" {
-			bp.CrossoverBank = int32(c.Bank(b.Plant.Crossover).Number)
-		}
-		bp.PurgePumps = int32(len(groups))
-
-		group := map[string]int32{}
-		for g, ids := range groups {
-			for _, id := range ids {
-				group[id] = int32(g + 1)
-			}
-		}
 		for order, pt := range c.BankPoints(b) {
 			tf := c.TubeFaults(pt)
 			pp := &p.Point[pt.Number-1]
@@ -93,9 +77,6 @@ func (c *Config) Params() (*contract.Params, error) {
 			pp.PurgeVacMinKPa = float32(tf.PurgeVacuumMinKPa)
 			pp.PurgeVacMaxKPa = float32(tf.PurgeVacuumMaxKPa)
 			pp.TubeFaultDelayS = int32(tf.DelayS)
-			pp.Fitted = true
-			pp.Bank = int32(b.Number)
-			pp.PurgeGroup = group[pt.ID]
 		}
 	}
 

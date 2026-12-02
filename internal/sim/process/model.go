@@ -1,6 +1,12 @@
 package process
 
-import "time"
+import (
+	"fmt"
+	"time"
+
+	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/contract"
+)
 
 // Sim model parameters. These shape how the simulated plant behaves; they
 // are not domain values and nothing outside the sim uses them.
@@ -37,3 +43,19 @@ var spanGas = Composition{COPpm: 800, CO2Pct: 1.6, CH4Pct: 4.0, O2Pct: 0}
 
 // zeroGas is the simulated zero cylinder (nitrogen).
 var zeroGas = Composition{}
+
+// benchAnalyser is the analyser fitted in a slot the bench's site config
+// doesn't describe: a full-scale unit, so gas outside a low range never
+// clamps on a slot only the PLC's new topology uses. Sim only.
+func benchAnalyser(number int32) config.Analyser {
+	return config.Analyser{
+		ID: fmt.Sprintf("bench-analyser-%d", number), Model: "S715", Range: config.RangeSingle,
+		Gases: map[config.Gas]config.GasRange{
+			config.CO:  {Min: 0, Max: 10000, Unit: config.PPM},
+			config.CO2: {Min: 0, Max: 20, Unit: config.Percent},
+			config.CH4: {Min: 0, Max: 100, Unit: config.Percent},
+			config.O2:  {Min: 0, Max: 25, Unit: config.Percent},
+		},
+		Number: int(number), Slot: int(number-1)%contract.MaxAnalysersPerBank + 1,
+	}
+}

@@ -45,16 +45,19 @@ type Plant struct {
 	analysers [contract.MaxAnalysers]*analyser
 	lines     [contract.MaxBanks]*sampleLine
 
-	devs        [contract.MaxDevices]*device
-	pointValve  [contract.MaxPoints]int
-	purgeFor    [contract.MaxPoints]int
-	bankDev     [contract.MaxBanks]bankPlant
-	instruments []config.PlantInstrument
-	bagGas      [contract.MaxBanks]Composition
+	devs     [contract.MaxDevices]*device // full standard hardware, by TBS_Device number
+	purgeFor [contract.MaxPoints]int      // purge pump pulling each tube; -1 = none
+	bankDev  [contract.MaxBanks]bankPlant
+	bagGas   [contract.MaxBanks]Composition
+	plumbing contract.Params // the topology the bench is plumbed for (Replumb)
 }
 
-// New builds a plant for a site config. Every point starts with fresh air,
-// every tube as if it had been purging normally, and every analyser running.
+// New builds the bench plant. The site config describes its physical parts
+// (tube lengths and bores, analyser ranges, cal cylinders) and how it is
+// first plumbed; the hardware itself is the full standard set (every device
+// slot, every analyser slot), so any arrangement the PLC is given can run
+// on it. Every point starts with fresh air, every tube as if it had been
+// purging normally, and every analyser running.
 func New(cfg *config.Config, seed uint64, start time.Time) *Plant {
 	p := &Plant{
 		cfg:  cfg,
@@ -67,15 +70,21 @@ func New(cfg *config.Config, seed uint64, start time.Time) *Plant {
 		p.tubes[pt.Number-1] = newTube(b.Number-1, pt.Tube.LengthM, pt.Tube.BoreMM, pt.Tube.PurgeFlowLpm, NewSource(Air), start)
 	}
 	p.buildDevices()
-	p.instruments = cfg.PlantInstruments()
-	for _, b := range cfg.Site.Banks {
+	for b := range contract.MaxBanks {
 		// A bag of return air from a goaf area, until a scenario says otherwise.
-		p.bagGas[b.Number-1] = Composition{COPpm: 25, CO2Pct: 0.8, CH4Pct: 1.2, O2Pct: 19.8}
-		p.lines[b.Number-1] = &sampleLine{out: Air}
-		for _, a := range b.Analysers {
-			p.analysers[a.Number-1] = &analyser{cfg: a, bank: b.Number - 1, cond: AnalyserNormal, cell: Air, powered: true}
+		p.bagGas[b] = Composition{COPpm: 25, CO2Pct: 0.8, CH4Pct: 1.2, O2Pct: 19.8}
+		p.lines[b] = &sampleLine{out: Air}
+		for s := range contract.MaxAnalysersPerBank {
+			n := contract.AnalyserNumber(int32(b+1), int32(s+1))
+			p.analysers[n-1] = &analyser{cfg: benchAnalyser(n), bank: b, cond: AnalyserNormal, cell: Air, powered: true}
 		}
 	}
+	for _, b := range cfg.Site.Banks {
+		for _, a := range b.Analysers {
+			p.analysers[a.Number-1].cfg = a
+		}
+	}
+	p.Replumb(cfg.TopologyParams())
 	return p
 }
 
@@ -194,8 +203,14 @@ func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *
 		if t == nil {
 			continue
 		}
+		if t.bank < 0 { // not connected to any manifold (sim re-plumb)
+			t.step(now, dt, false)
+			in.PurgeFlowLpm[n] = p.sensor(t.flow)
+			in.PurgeVacuumKPa[n] = p.sensor(t.vac)
+			continue
+		}
 		bp := &p.bankDev[t.bank]
-		selected := p.on(p.pointValve[n])
+		selected := p.on(int(contract.PointValveDevice(int32(n+1))) - 1)
 		running := p.on(p.purgeFor[n])
 		if selected {
 			running = p.on(bp.samplePump) && p.on(bp.inlet)
@@ -266,22 +281,20 @@ func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *
 		lineOut[b] = l.step(now, gas)
 	}
 
-	// Equipment instruments.
-	for _, inst := range p.instruments {
-		i := inst.Number - 1
-		var v float64
-		switch inst.Role {
-		case "sample_line":
-			v = float64(in.SampleVacuumKPa[p.cfg.Bank(inst.Bank).Number-1])
-		case "mass_flow":
-			v = massFlow[p.cfg.Bank(inst.Bank).Number-1]
-		case "purge":
-			bp := &p.bankDev[p.cfg.Bank(inst.Bank).Number-1]
-			if inst.Group <= len(bp.purge) && p.on(bp.purge[inst.Group-1]) {
+	// Equipment instruments, numbered by the IO layout rule: every bank
+	// slot's, whether or not the PLC uses them.
+	for b := range contract.MaxBanks {
+		bn := int32(b + 1)
+		bp := &p.bankDev[b]
+		in.Analog[contract.BankAnalogNumber(bn, contract.BankAnSampleVacuum)-1] = simio.AnalogIn{Value: in.SampleVacuumKPa[b]}
+		in.Analog[contract.BankAnalogNumber(bn, contract.BankAnMassFlow)-1] = simio.AnalogIn{Value: float32(massFlow[b])}
+		for g, pump := range bp.purge {
+			var v float64
+			if p.on(pump) {
 				var sum float64
 				var n int
-				for pt, pump := range p.purgeFor {
-					if pump == bp.purge[inst.Group-1] && p.tubes[pt] != nil {
+				for pt, pp := range p.purgeFor {
+					if pp == pump && p.tubes[pt] != nil {
 						sum += p.tubes[pt].vac
 						n++
 					}
@@ -290,13 +303,11 @@ func (p *Plant) Update(now time.Time, dt time.Duration, out *simio.Outputs, in *
 					v = sum / float64(n)
 				}
 			}
-		case "analyser_room":
-			v = 24.9 + p.rng.NormFloat64()*0.05
-		case "electrical_room":
-			v = 23.7 + p.rng.NormFloat64()*0.05
+			in.Analog[contract.BankAnalogNumber(bn, contract.BankAnPurgeVacuum1+contract.BankAnalog(g))-1] = simio.AnalogIn{Value: float32(v)}
 		}
-		in.Analog[i] = simio.AnalogIn{Value: float32(v)}
 	}
+	in.Analog[contract.AnalogAnalyserRoomTemp-1] = simio.AnalogIn{Value: float32(24.9 + p.rng.NormFloat64()*0.05)}
+	in.Analog[contract.AnalogElectricalRoomTemp-1] = simio.AnalogIn{Value: float32(23.7 + p.rng.NormFloat64()*0.05)}
 
 	// Analysers.
 	for i, a := range p.analysers {

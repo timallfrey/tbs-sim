@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/contract"
+	"github.com/timallfrey/tbs-sim/internal/sim/process"
 	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
 	"github.com/timallfrey/tbs-sim/internal/watch"
 )
@@ -210,5 +212,88 @@ func TestNormalOnEveryLayout(t *testing.T) {
 				t.Errorf("unexpected fault: %s", f[0].Msg)
 			}
 		})
+	}
+}
+
+// The demo's core (PLAN.md §16.3): a bench started as 2×20 takes a 4×10
+// parameter block through the command handshake, re-plumbs, and all four
+// banks sample their own tubes with no faults. No code or restart needed.
+func TestTopologyChangeOnBench(t *testing.T) {
+	load := func(name string) *config.Config {
+		c, err := config.Load(filepath.Join("..", "..", "configs", name+".yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	two, four := load("2x20"), load("4x10")
+	var evs []Event
+	s, err := New(Options{Config: two, Start: t0, FakeApp: true, OnEvent: func(e Event) { evs = append(evs, e) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Methane at P35 so we can see bank D's analyser get it.
+	if err := s.Plant().SetSource("P35", process.NewSource(process.Composition{CH4Pct: 2.5, O2Pct: 20.4, CO2Pct: 0.1})); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RunFor(10 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	prm, err := four.Params()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prm.ConfigVersion = 2
+	s.PLC().WriteParamStage(*prm)
+	s.PLC().WriteCmd(contract.Cmd{Seq: 1, Code: int32(contract.CmdWriteParams)})
+	if err := s.Step(); err != nil {
+		t.Fatal(err)
+	}
+	if ack := s.PLC().Snapshot().CmdAck; ack.Seq != 1 || contract.CmdResult(ack.Result) != contract.ResultOK {
+		t.Fatalf("WriteParams ack %+v", ack)
+	}
+	if replumbed := ofKind(evs, KindScenario); len(replumbed) != 1 || !strings.Contains(replumbed[0].Msg, "1×10, 2×10, 3×10, 4×10") {
+		t.Fatalf("re-plumb events %v", replumbed)
+	}
+	evs = nil
+
+	// Restart purge (longest tube) plus a full 10-point cycle.
+	if err := s.RunFor(3 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	tg := s.PLC().Snapshot()
+	for b := range 4 {
+		bk := tg.Bank[b]
+		if !bk.Enabled || contract.BankState(bk.State) != contract.StateSampling || bk.FaultWord != 0 {
+			t.Errorf("bank %d: enabled %v state %v faults %b", b+1, bk.Enabled, contract.BankState(bk.State), bk.FaultWord)
+		}
+	}
+	for n := range 40 {
+		if tg.Point[n].TubeFault {
+			t.Errorf("point %d tube fault %v", n+1, contract.TubeFaultCode(tg.Point[n].TubeFaultCode))
+		}
+	}
+	if f := append(ofKind(evs, watch.KindBankFault), ofKind(evs, watch.KindTubeFault)...); len(f) > 0 {
+		t.Errorf("fault after the change: %s", f[0].Msg)
+	}
+	var sawP35 bool
+	for _, e := range ofKind(evs, watch.KindReading) {
+		r := e.Reading
+		bank := (r.Point-1)/10 + 1 // 4×10: points 1–10 bank 1, …
+		if !r.Valid {
+			t.Errorf("invalid reading %s", e.Msg)
+		}
+		if r.Point == 35 {
+			sawP35 = true
+			if got := r.Avg[0].CH4Pct; got < 2.2 || got > 2.8 {
+				t.Errorf("P35 on bank %d read CH4 %.2f, want ~2.5", bank, got)
+			}
+		} else if r.Avg[0].CH4Pct > 0.5 {
+			t.Errorf("point %d read P35's methane (%.2f): crossed plumbing", r.Point, r.Avg[0].CH4Pct)
+		}
+	}
+	if !sawP35 {
+		t.Error("no reading from P35 after the change")
 	}
 }

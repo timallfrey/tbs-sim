@@ -6,10 +6,12 @@ package sim
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/contract"
 	"github.com/timallfrey/tbs-sim/internal/sim/plc"
 	"github.com/timallfrey/tbs-sim/internal/sim/process"
 	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
@@ -159,10 +161,32 @@ func (s *Sim) Step() error {
 		s.plc.Scan(s.now, dt, &s.img.In, &s.img.Out)
 	}
 	s.now = s.now.Add(dt)
-	for _, e := range s.watch.Diff(s.now, s.plc.Snapshot()) {
+	tags := s.plc.Snapshot()
+	s.followTopology(&tags)
+	for _, e := range s.watch.Diff(s.now, tags) {
 		s.emit(Event{Event: e, Elapsed: s.Elapsed()})
 	}
 	return nil
+}
+
+// followTopology re-plumbs the bench when the PLC takes a new topology, as
+// a technician would re-plumb a real bench (PLAN.md §16.3). Sim only.
+func (s *Sim) followTopology(tags *plc.Tags) {
+	active := &tags.ParamActive
+	plumbed := s.plant.Plumbing()
+	if tags.System.Unconfigured || active.SameTopology(&plumbed) || !active.ValidTopology() {
+		return
+	}
+	s.plant.Replumb(active)
+	t := active.Topology()
+	var banks []string
+	for b := range contract.MaxBanks {
+		if n := t.PointsInBank(int32(b + 1)); n > 0 {
+			banks = append(banks, fmt.Sprintf("%d×%d", b+1, n))
+		}
+	}
+	s.emit(Event{Event: watch.Event{Time: s.now, Kind: KindScenario,
+		Msg: "bench re-plumbed for the PLC's new topology (bank×points: " + strings.Join(banks, ", ") + "); sim only"}, Elapsed: s.Elapsed()})
 }
 
 func (s *Sim) fireEvents() error {

@@ -175,7 +175,7 @@ func (c *Config) PlantDevices() []PlantDevice {
 		out = append(out, PlantDevice{Number: int(contract.PointValveDevice(int32(p.Number))), ID: "PV-" + p.ID,
 			Kind: DevPointValve, Bank: p.Bank, Point: p.ID, Label: p.ID + " select valve"})
 	}
-	prm := c.topologyParams()
+	prm := c.TopologyParams()
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
 		bn := int32(b.Number)
@@ -207,16 +207,35 @@ func (c *Config) PlantDevices() []PlantDevice {
 	return out
 }
 
-// topologyParams is the topology part of the parameter block, enough to
-// say which standard devices are fitted.
-func (c *Config) topologyParams() *contract.Params {
+// TopologyParams returns a parameter block holding only the config's
+// topology members (PLAN.md §6.5): banks and analysers fitted, options,
+// crossovers, purge pumps, and each point's bank and purge group. Params
+// fills in the rest.
+func (c *Config) TopologyParams() *contract.Params {
 	var p contract.Params
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
+		groups := c.PurgeGroups(b)
 		bp := &p.Bank[b.Number-1]
 		bp.Fitted = true
+		for _, a := range b.Analysers {
+			bp.AnalyserFitted[a.Slot-1] = true
+		}
 		bp.Options = c.BankOptionBits(b)
-		bp.PurgePumps = int32(len(c.PurgeGroups(b)))
+		if b.Plant != nil && b.Plant.Crossover != "" {
+			if x := c.Bank(b.Plant.Crossover); x != nil {
+				bp.CrossoverBank = int32(x.Number)
+			}
+		}
+		bp.PurgePumps = int32(len(groups))
+		for g, ids := range groups {
+			for _, id := range ids {
+				if pt := c.Point(id); pt != nil && pt.Number > 0 {
+					pp := &p.Point[pt.Number-1]
+					pp.Fitted, pp.Bank, pp.PurgeGroup = true, int32(b.Number), int32(g+1)
+				}
+			}
+		}
 	}
 	return &p
 }

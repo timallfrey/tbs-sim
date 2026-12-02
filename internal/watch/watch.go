@@ -331,9 +331,14 @@ func (w *Watcher) formatReading(bank int, r *contract.Reading) string {
 		b.WriteString(" INVALID")
 	}
 	for s := range contract.MaxAnalysersPerBank {
-		id := w.slotAnalyser(bank, s+1)
+		n := contract.AnalyserNumber(int32(bank+1), int32(s+1))
+		id := w.analyserID[n-1]
 		if id == "" {
-			continue
+			// A slot this config doesn't name (the PLC's topology differs).
+			if !r.AnalyserOK[s] {
+				continue
+			}
+			id = fmt.Sprintf("analyser%d", n)
 		}
 		if !r.AnalyserOK[s] {
 			fmt.Fprintf(&b, " %s{--}", id)
@@ -343,14 +348,6 @@ func (w *Watcher) formatReading(bank int, r *contract.Reading) string {
 		fmt.Fprintf(&b, " %s{CO %.1fppm CO2 %.2f%% CH4 %.2f%% O2 %.2f%%}", id, g.COPpm, g.CO2Pct, g.CH4Pct, g.O2Pct)
 	}
 	return b.String()
-}
-
-func (w *Watcher) slotAnalyser(bank, slot int) string {
-	b := &w.cfg.Site.Banks[bank]
-	if slot <= len(b.Analysers) {
-		return b.Analysers[slot-1].ID
-	}
-	return ""
 }
 
 func bitList(v int32, names map[int32]string, order []int32) []string {

@@ -1179,7 +1179,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 
 ### 16.4 Order of work (approved 2026-12-02)
 1. ✅ Contract definition file and generator; `ProgramVersion`; topology parameters; fixed numbering (§6.5–6.6). Config numbering, sim PLC, plant and app follow. Add `configs/1x10.yaml` (single analyser). *Done: see §16.5.*
-2. Sim PLC takes topology from parameters, with the topology-change rule once agreed (§12). Full standard bench plant.
+2. ✅ Sim PLC takes topology from parameters, with the topology-change rule once agreed (§12). Full standard bench plant. *Done: the PLC part landed in step 1; the plant in §16.6.*
 3. P&ID layout functions in `internal/pid`, replacing `layouts/standard.yaml`, with the binding check and overrides. The site HMI renders them through `web/src/pid/`.
 4. `internal/cfgpkg`: package build, sign, verify; dev key tooling.
 5. Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages.
@@ -1196,6 +1196,14 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 - **App:** config sync shows `Unconfigured` and the program version. It never pushes, automatically or on request, to a PLC running a different program version (`ErrProgramVersion`, HTTP 409, audited). The HMI banner shows both as bad states. The watcher logs one event when the PLC's topology changes.
 - **Interim:** the bench plant is still built from the site config, and the mimic still uses `layouts/standard.yaml`, now with the cal, air and bag inlets optional. Both are replaced in steps 2 and 3.
 - **Housekeeping:** the five duplicate scenario files at the repo root are gone.
+
+### 16.6 Step 2 as built
+
+- **Bench plant = full standard hardware.** `process.New` fits every device slot (40 point valves plus the four bank blocks with every option) and all eight analyser slots. The bench's site config still describes the physical parts: tube lengths and bores, analyser ranges, cal cylinders. An analyser slot it doesn't describe gets a full-scale bench unit, so a slot only a new topology uses never clamps oddly. Cal cylinders for undescribed slots use the defaults.
+- **Plumbing follows the PLC (sim only).** `Plant.Replumb` connects each tube to its bank's manifold and purge pump, and each crossover, from a parameter block's topology. The runner calls it whenever the PLC's active topology differs from the bench's, and logs one "bench re-plumbed" sim event. A tube on an unfitted point is left disconnected.
+- **Unused hardware is idle, never faulted:** the PLC drives only what its block fits, so the rest of the full bench never appears in its tags.
+- **Watcher fix:** a reading from a bank slot the watcher's config doesn't describe no longer crashes it (analysers are now named by fixed number). This also matters in the app between a PLC topology change and the matching config becoming active.
+- **Test:** `TestTopologyChangeOnBench` starts a 2×20 bench, pushes the 4×10 block through `WriteParams`, and checks that all four banks sample their own tubes after the restart purge, with no faults and no crossed plumbing (P35's methane shows only on P35).
 
 ## 17. P&ID screens are generated from config (decided 2026-12-02)
 
