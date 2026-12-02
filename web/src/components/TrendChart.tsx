@@ -36,9 +36,18 @@ export function timeTicks(from: number, to: number, max = 6): number[] {
 }
 
 /** A single-gas trend over [from, to]. Invalid readings are hollow; over-range ones marked. */
-export function TrendChart({ label, unit, data, from, to }: { label: string; unit: string; data: TrendPoint[]; from: number; to: number }) {
+/** A lab or GC result on a trend: plotted at fill time, marked as lab data. */
+export interface LabMark {
+  t: number; // fill time (ms)
+  v: number;
+  id: string; // sample ID
+  source: string;
+}
+
+export function TrendChart({ label, unit, data, from, to, lab = [] }: { label: string; unit: string; data: TrendPoint[]; from: number; to: number; lab?: LabMark[] }) {
+  const marks = lab.filter((m) => m.t >= from && m.t <= to);
   const { path, ys, sx, sy } = useMemo(() => {
-    const vs = data.map((d) => d.v);
+    const vs = [...data.map((d) => d.v), ...marks.map((m) => m.v)];
     let lo = Math.min(0, ...vs);
     let hi = Math.max(...vs, lo + 1e-6);
     const pad = (hi - lo) * 0.1 || 1;
@@ -49,7 +58,8 @@ export function TrendChart({ label, unit, data, from, to }: { label: string; uni
     const valid = data.filter((d) => d.valid).sort((a, b) => a.t - b.t);
     const path = valid.map((d, i) => `${i ? "L" : "M"}${sx(d.t).toFixed(1)},${sy(d.v).toFixed(1)}`).join("");
     return { path, ys: ticks(lo, hi), sx, sy };
-  }, [data, from, to]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, from, to, marks.length]);
 
   const xs = timeTicks(from, to).filter((t) => t > from && t < to);
   return (
@@ -92,6 +102,12 @@ export function TrendChart({ label, unit, data, from, to }: { label: string; uni
           no readings in this window
         </text>
       )}
+      {marks.map((m) => (
+        <g key={m.id + m.t} className="lab-mark">
+          <title>{`${m.source === "gc_direct" ? "GC" : "Lab"} ${m.id}: ${m.v} ${unit} (plotted at fill time)`}</title>
+          <polygon points={`${sx(m.t)},${sy(m.v) - 5} ${sx(m.t) + 5},${sy(m.v)} ${sx(m.t)},${sy(m.v) + 5} ${sx(m.t) - 5},${sy(m.v)}`} />
+        </g>
+      ))}
     </svg>
   );
 }

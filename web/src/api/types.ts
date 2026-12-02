@@ -502,3 +502,79 @@ export interface CowardInfo {
   zones: { id: CowardZone; label: string; description?: string }[];
   note: string;
 }
+
+/** Bag and GC samples, lab results (PLAN.md §9, M6). */
+export interface Sample {
+  id: string;
+  kind: "bag" | "gc";
+  point_id: string;
+  bank_id: string;
+  state: "routing" | "filled" | "analysing" | "resulted" | "cancelled";
+  requested_by: string;
+  requested_at: string;
+  filled_by?: string;
+  filled_at?: string;
+  at_fill?: PointValue;
+  note?: string;
+  cancel_reason?: string;
+}
+
+export interface Indicator {
+  value: number;
+  valid: boolean;
+  note?: string;
+}
+
+export interface Explosibility {
+  zone: CowardZone;
+  total_pct: number;
+  o2_pct: number;
+  triangle: CowardPt[];
+  regions?: Partial<Record<CowardZone, CowardPt[]>>;
+  h2_measured: boolean;
+  label: string;
+}
+
+export interface LabResultView {
+  id: number;
+  sample_id: string;
+  source: "lab" | "gc_direct";
+  lab_id?: string;
+  analysed_at: string;
+  gases: Record<string, number>;
+  entered_by: string;
+  entered_at: string;
+  import_file?: string;
+  note?: string;
+  point_id: string;
+  filled_at?: string;
+  indicators: {
+    graham: Indicator;
+    young: Indicator;
+    co_co2: Indicator;
+    c2h4_present: Indicator;
+    c2h4_c2h6: Indicator;
+    h2_co: Indicator;
+    explosibility: Explosibility;
+    notes?: string[];
+  };
+  sum_pct: number;
+  sum_ok: boolean;
+  sum_note?: string;
+  cross_check: { gas: string; lab: number; analyser: number; diff: number; limit: number; flagged: boolean }[];
+  cross_check_flagged: boolean;
+}
+
+export interface SampleDetail extends Sample {
+  point_name: string;
+  route_holds: boolean;
+  results: LabResultView[];
+}
+
+export interface ImportRow {
+  row: number;
+  sample_id: string;
+  ok: boolean;
+  error?: string;
+  warning?: string;
+}

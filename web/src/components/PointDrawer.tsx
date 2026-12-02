@@ -1,13 +1,17 @@
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { GasKey } from "../api/types";
+import { useNavigate } from "react-router-dom";
+import { api } from "../api/client";
+import type { GasKey, LabResultView } from "../api/types";
 import { fmtAge, fmtDateTime, fmtGas, GAS_KEYS, GAS_LABEL, GAS_UNIT, ZONE_HELP } from "../lib/format";
+import { useAuth } from "../live/AuthContext";
 import { useLive, usePlcNow } from "../live/LiveContext";
 import { useValues } from "../live/useValues";
 import { annunciated } from "../live/store";
 import { AlarmTable } from "./AlarmTable";
 import { CowardChart, type Trail } from "./CowardChart";
-import { TrendChart } from "./TrendChart";
+import { TrendChart, type LabMark } from "./TrendChart";
+import { LabResultCard } from "./LabResults";
 import { Age, GasTags, Segmented, ZoneChip } from "./ui";
 
 const WINDOWS = [
@@ -21,6 +25,14 @@ export function PointDrawer({ id, onClose }: { id: string; onClose: () => void }
   const live = useLive();
   const now = usePlcNow();
   const [windowS, setWindowS] = useState(6 * 3600);
+  const [lab, setLab] = useState<LabResultView[]>([]);
+  const { canControl } = useAuth();
+  const nav = useNavigate();
+  useEffect(() => {
+    api.pointLab(id).then(setLab).catch(() => setLab([]));
+  }, [id]);
+  const labMarks = (g: GasKey): LabMark[] =>
+    lab.filter((r) => r.gases[g] !== undefined).map((r) => ({ t: Date.parse(r.filled_at ?? r.analysed_at), v: r.gases[g], id: r.sample_id, source: r.source }));
   const { values, error, from, to } = useValues(id, windowS);
 
   useEffect(() => {
@@ -186,7 +198,7 @@ export function PointDrawer({ id, onClose }: { id: string; onClose: () => void }
             </h3>
             {error && <div style={{ color: "var(--bad)" }}>{error}</div>}
             {GAS_KEYS.map((g) => (
-              <TrendChart key={g} label={GAS_LABEL[g]} unit={GAS_UNIT[g]} data={series(g)} from={from} to={to} />
+              <TrendChart key={g} label={GAS_LABEL[g]} unit={GAS_UNIT[g]} data={series(g)} from={from} to={to} lab={labMarks(g)} />
             ))}
           </section>
 
@@ -199,6 +211,37 @@ export function PointDrawer({ id, onClose }: { id: string; onClose: () => void }
             )}
           </section>
 
+          <section>
+            <h3 style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              Lab and GC results
+              <span className="spacer" style={{ flex: 1 }} />
+              <button
+                className="btn"
+                disabled={!canControl("operator")}
+                onClick={() =>
+                  api
+                    .requestSample(id, "bag", "")
+                    .then((smp) => nav(`/samples?sample=${encodeURIComponent(smp.id)}`))
+                    .catch((e) => window.alert((e as Error).message))
+                }
+              >
+                Bag sample…
+              </button>
+            </h3>
+            {lab.length ? (
+              <>
+                <LabResultCard r={lab[0]} />
+                {lab.slice(1, 6).map((r) => (
+                  <div key={r.id} className="muted num">
+                    {r.sample_id} · {fmtDateTime(r.analysed_at)} · {r.indicators.explosibility.label}
+                  </div>
+                ))}
+                <p className="faint">◆ on the trends: lab and GC values, plotted at the time the sample was taken.</p>
+              </>
+            ) : (
+              <p className="muted">No lab or GC results for this point.</p>
+            )}
+          </section>
           <section>
             <h3>Tube</h3>
             <dl className="kv">

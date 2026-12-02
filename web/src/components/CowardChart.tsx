@@ -43,6 +43,7 @@ export function CowardChart({
   onSelect,
   maxHeight = 600,
   fill = false,
+  xLabel = "CH₄ %",
 }: {
   info: CowardInfo;
   trails: Trail[];
@@ -54,6 +55,8 @@ export function CowardChart({
   maxHeight?: number;
   /** Drawn at exactly width × height pixels (the caller sized it to fit). */
   fill?: boolean;
+  /** x axis: methane (Coward) or total combustibles (combined diagram). */
+  xLabel?: string;
 }) {
   const o2Max = 22;
   const s = cowardScale(width, height, ch4Max, o2Max);
@@ -110,7 +113,7 @@ export function CowardChart({
         </g>
       ))}
       <text x={(width + M.l) / 2} y={height - 4} textAnchor="middle">
-        CH₄ %
+        {xLabel}
       </text>
       <text x={12} y={(height - M.b) / 2} textAnchor="middle" transform={`rotate(-90 12 ${(height - M.b) / 2})`}>
         O₂ %

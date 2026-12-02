@@ -11,12 +11,15 @@ import (
 // Le Chatelier's rule; the zones are decided by the same geometry as the
 // Coward diagram. Without H2 the result is never presented as complete.
 type Explosibility struct {
-	Zone       CowardZone `json:"zone"`
-	Total      float64    `json:"total_pct"` // combustibles, % (CH4 + CO + H2)
-	O2         float64    `json:"o2_pct"`
-	Triangle   [3]Pt      `json:"triangle"` // LEL, UEL, nose (x = total combustibles %)
-	H2Measured bool       `json:"h2_measured"`
-	Label      string     `json:"label"` // e.g. "CH4 + CO only: H2 not measured"
+	Zone     CowardZone `json:"zone"`
+	Total    float64    `json:"total_pct"` // combustibles, % (CH4 + CO + H2)
+	O2       float64    `json:"o2_pct"`
+	Triangle [3]Pt      `json:"triangle"` // LEL, UEL, nose (x = total combustibles %)
+	// Regions are the zone polygons for this mixture, for drawing: the
+	// same geometry Zone was decided with.
+	Regions    map[CowardZone][]Pt `json:"regions,omitempty"`
+	H2Measured bool                `json:"h2_measured"`
+	Label      string              `json:"label"` // e.g. "CH4 + CO only: H2 not measured"
 }
 
 // fuel is one combustible's limits.
@@ -86,10 +89,12 @@ func Explosive(ch4Pct, coPpm, h2Pct, o2Pct float64) Explosibility {
 		// stands in (adding methane is the only way to make it explosive).
 		e.Triangle = CowardTriangle()
 		e.Zone = zoneIn(0, o2Pct, e.Triangle)
+		e.Regions = regionsOf(e.Triangle)
 		return e
 	}
 	e.Triangle = MixtureTriangle(ch4, co, h2)
 	e.Zone = zoneIn(e.Total, o2Pct, e.Triangle)
+	e.Regions = regionsOf(e.Triangle)
 	return e
 }
 

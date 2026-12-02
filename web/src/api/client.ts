@@ -1,4 +1,4 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, Layout, Me, OpRequest, OutboxEntry, PackageDetail, PidIndex, PointValue, Roster, SettingsView, SiteConfig, Station, User } from "./types";
+import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, ImportRow, LabResultView, Layout, Me, OpRequest, OutboxEntry, PackageDetail, PidIndex, PointValue, Roster, Sample, SampleDetail, SettingsView, SiteConfig, Station, User } from "./types";
 
 /** An HTTP error with the server's message and status. */
 export class ApiError extends Error {
@@ -60,6 +60,20 @@ export const api = {
   command: (c: OperatorCommand) => post<CommandResult>("/api/commands", c),
   pidIndex: () => get<PidIndex>("/api/pid"),
   settings: () => get<SettingsView>("/api/settings"),
+  samples: (point = "") => get<Sample[]>(`/api/samples${point ? `?point=${encodeURIComponent(point)}` : ""}`),
+  sample: (id: string) => get<SampleDetail>(`/api/samples/${encodeURIComponent(id)}`),
+  requestSample: (point: string, kind: "bag" | "gc", note: string) => post<Sample>("/api/samples", { point, kind, note }),
+  fillSample: (id: string, note: string) => post<Sample>(`/api/samples/${encodeURIComponent(id)}/filled`, { note }),
+  cancelSample: (id: string, reason: string) => post<{ result: string }>(`/api/samples/${encodeURIComponent(id)}/cancel`, { reason }),
+  addLabResult: (id: string, r: { lab_id: string; analysed_at: string; gases: Record<string, number>; note: string }) =>
+    post<LabResultView>(`/api/samples/${encodeURIComponent(id)}/results`, r),
+  importLab: async (file: File) => {
+    const r = await fetch(`/api/lab/import?file=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "Content-Type": "text/csv" }, body: file });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(data.error ?? `${r.status} ${r.statusText}`, r.status);
+    return data as ImportRow[];
+  },
+  pointLab: (point: string) => get<LabResultView[]>(`/api/points/${encodeURIComponent(point)}/lab`),
   rosters: () => get<Roster[]>("/api/notify/rosters"),
   setRosters: (rosters: Roster[], reason: string) => post<Roster[]>("/api/notify/rosters", { rosters, reason }),
   testRoster: (roster: string) => post<{ result: string }>("/api/notify/test", { roster }),
