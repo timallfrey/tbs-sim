@@ -64,7 +64,8 @@ db-reset:
 	@echo "Installed config packages go too, so the next make server installs CONFIG again."
 	@echo "Users and logins are kept. Stop tbs-server first: it holds current alarms in memory and would write them back."
 	@printf "Type yes to continue: "; read a; [ "$$a" = yes ] || { echo "Nothing deleted."; exit 1; }
-	psql '$(or $(DB),$(DATABASE_URL))' -c "TRUNCATE $(HISTORY_TABLES)"
+	@# Only the tables that exist: a database last used by an older server lacks the newer ones.
+	psql '$(or $(DB),$(DATABASE_URL))' -v ON_ERROR_STOP=1 -c "DO \$$\$$ DECLARE t text; BEGIN SELECT string_agg(x, ', ') INTO t FROM unnest(string_to_array('$(HISTORY_TABLES)', ', ')) AS x WHERE to_regclass(x) IS NOT NULL; IF t IS NOT NULL THEN EXECUTE 'TRUNCATE ' || t; RAISE NOTICE 'cleared: %', t; END IF; END \$$\$$;"
 
 # Operator HMI: Vite dev server on :5173, proxying /api and /ws to tbs-server :8090.
 web:
