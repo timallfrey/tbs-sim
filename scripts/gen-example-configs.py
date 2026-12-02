@@ -1,4 +1,4 @@
-"""Generate the example site configs: configs/1x40.yaml, 2x20.yaml, 4x10.yaml.
+"""Generate the example site configs: configs/1x10.yaml, 1x40.yaml, 2x20.yaml, 4x10.yaml.
 
 Usage: python3 scripts/gen-example-configs.py configs
 All three share the same 40 points (P01–P40) and mine plan, so scenarios run
@@ -158,6 +158,8 @@ def build(layout, site, cabinets, banks, consumers, gc_pod):
         out.append((DUAL if b["dual"] else SINGLE).format(b=b["id"]).rstrip("\n"))
         if b.get("sequence"):
             out.append("      sequence: [" + ", ".join(b["sequence"]) + "]")
+        if b.get("options"):
+            out.append("      options: " + b["options"])
         out.append(COMMON.rstrip("\n"))
         for port in range(1, b["ports"] + 1):
             points.append(point(n, b["id"], port))
@@ -188,6 +190,17 @@ def write(name, text):
     with open(f"{OUT}/{name}", "w") as f:
         f.write(text)
 
+
+# The smallest system: one bank, one analyser, and a reduced option set (no
+# pump-room air inlet) to show options leaving equipment out.
+write("1x10.yaml", build(
+    "one bank of 10 points with a single analyser", "Bench Mine (1x10)",
+    [("CAB1", "Control Cabinet 1")],
+    [{"id": "A", "cabinet": "CAB1", "ports": 10, "dual": False,
+      "options": "{bag_port: true, cal: [zero, span_co, span_co2, span_ch4, air_analyser_room]}"}],
+    [("SITE1", "Site PLC 1")],
+    "null",
+))
 
 write("1x40.yaml", build(
     "one bank of 40 points", "Bench Mine (1x40)",

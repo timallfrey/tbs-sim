@@ -19,11 +19,15 @@ var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 // configName is "") and returns every event.
 func run(t *testing.T, scenarioName, configName string, d time.Duration) []Event {
 	t.Helper()
-	sc, err := scenario.Load(filepath.Join("..", "..", "scenarios", scenarioName+".yaml"))
-	if err != nil {
-		t.Fatal(err)
+	var sc *scenario.Scenario // "" = no scenario: fresh air everywhere
+	var path string
+	if scenarioName != "" {
+		var err error
+		if sc, err = scenario.Load(filepath.Join("..", "..", "scenarios", scenarioName+".yaml")); err != nil {
+			t.Fatal(err)
+		}
+		path = sc.ConfigPath()
 	}
-	path := sc.ConfigPath()
 	if configName != "" {
 		path = filepath.Join("..", "..", "configs", configName+".yaml")
 	}
@@ -180,11 +184,16 @@ func TestScenarioAnalyserFault(t *testing.T) {
 }
 
 // The same scenario runs on every example layout, including single-analyser
-// banks (4x10 banks C and D).
+// banks (1x10, 4x10 banks C and D). The normal scenario names points up to
+// P40, so 1x10 runs on fresh air.
 func TestNormalOnEveryLayout(t *testing.T) {
-	for _, layout := range []string{"1x40", "2x20", "4x10"} {
+	for _, layout := range []string{"1x10", "1x40", "2x20", "4x10"} {
 		t.Run(layout, func(t *testing.T) {
-			evs := run(t, "normal", layout, 30*time.Minute)
+			scen := "normal"
+			if layout == "1x10" {
+				scen = ""
+			}
+			evs := run(t, scen, layout, 30*time.Minute)
 			readings := ofKind(evs, watch.KindReading)
 			banks := map[string]bool{}
 			for _, e := range readings {
@@ -193,7 +202,7 @@ func TestNormalOnEveryLayout(t *testing.T) {
 					t.Errorf("invalid reading: %s", e.Msg)
 				}
 			}
-			want := map[string]int{"1x40": 1, "2x20": 2, "4x10": 4}[layout]
+			want := map[string]int{"1x10": 1, "1x40": 1, "2x20": 2, "4x10": 4}[layout]
 			if len(banks) != want {
 				t.Errorf("readings from %d banks, want %d", len(banks), want)
 			}

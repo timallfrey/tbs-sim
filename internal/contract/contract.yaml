@@ -1,0 +1,425 @@
+# Tag contract: the single source of truth (PLAN.md §6, §4.2).
+#
+# `go generate ./internal/contract` turns this file into zz_generated.go
+# (Go types, enums, tag names and the parameter word encoding). A later
+# generator will emit Logix L5X UDTs and tags from the same file, so:
+#
+#   - member types are Logix atomics (BOOL, DINT, LINT, REAL) or UDTs
+#     defined here; arrays have a fixed size (a number or a constant);
+#   - each UDT is named TBS_<name> on the PLC; member names are Logix names;
+#   - enum values are fixed once published: append, never renumber.
+#
+# Hand-written Go in this package holds behaviour only: parameter limits and
+# validation, the checksum, numbering helpers.
+
+# The standard PLC program version this contract describes. The PLC reports
+# it in TBS_System.ProgramVersion; config packages name the one they need.
+program_version: 2
+
+constants:
+  - {name: MaxBanks, value: 4, doc: "bank slots"}
+  - {name: MaxAnalysersPerBank, value: 2}
+  - {name: MaxAnalysers, value: 8, doc: "MaxBanks × MaxAnalysersPerBank"}
+  - {name: MaxPoints, value: 40}
+  - {name: MaxDevices, value: 128}
+  - {name: MaxAnalogs, value: 32}
+  - {name: MaxPurgePumps, value: 4, doc: "purge pumps per bank slot"}
+  - {name: NextPointsLen, value: 3}
+
+udts:
+  - name: System
+    doc: "System is TBS_System: whole-system status, PLC → app."
+    members:
+      - {name: Heartbeat, type: DINT, doc: "increments every scan cycle (~1 s)"}
+      - {name: ClockUs, type: LINT, doc: "PLC wall clock; lets the app check skew against …Us timestamps"}
+      - {name: ProgramVersion, type: DINT, doc: "standard program version (ProgramVersion); packages name the one they need"}
+      - {name: ConfigVersion, type: DINT, doc: "version of the active parameter block"}
+      - {name: ConfigChecksum, type: DINT, doc: "Params.Checksum of the active parameter block"}
+      - {name: RunningDefaults, type: BOOL, doc: "PLC is sampling on built-in safe defaults (cold start, invalid params)"}
+      - {name: Unconfigured, type: BOOL, doc: "no valid topology: nothing is sampled until the app pushes a block"}
+      - {name: AppHeartbeatOK, type: BOOL, doc: "PLC's view of TBS_AppHeartbeat"}
+      - {name: RoomHazPowerOK, type: BOOL, doc: "room system permits hazardous-side power (read only, never controlled)"}
+      - {name: RoomSamplePumpPermit, type: BOOL, doc: "RLY3.3 state"}
+      - {name: RoomFanOK, type: BOOL, doc: "RLY3.2 / fan status"}
+      - {name: RoomAlarm, type: DINT, doc: "RoomAlarm bits"}
+      - {name: HazVoltagePresent, type: BOOL, doc: "independent voltage monitor downstream of K2"}
+      - {name: UPSOnBattery, type: BOOL}
+      - {name: UPSLowBattery, type: BOOL}
+      - {name: UPSBypass, type: BOOL}
+      - {name: UPSRuntimeMin, type: REAL}
+      - {name: LocalAlarm, type: DINT, doc: "last-resort PLC alarms (decision pending, PLAN.md §12)"}
+
+  - name: Bank
+    doc: "Bank is one element of TBS_Bank: per-bank sequencer status, PLC → app."
+    members:
+      - {name: Enabled, type: BOOL, doc: "bank slot is fitted (by parameters)"}
+      - {name: State, type: DINT, doc: "BankState"}
+      - {name: Mode, type: DINT, doc: "BankMode"}
+      - {name: Step, type: DINT, doc: "PointStep within the per-point cycle"}
+      - {name: CurrentPoint, type: DINT, doc: "point number; 0 = none"}
+      - {name: NextPoints, type: DINT, dim: NextPointsLen, doc: "point numbers; 0 = none"}
+      - {name: StepTimerMs, type: DINT, doc: "time in the current step"}
+      - {name: SamplePumpRun, type: BOOL}
+      - {name: SamplePumpFb, type: BOOL}
+      - {name: SampleFlowLpm, type: REAL}
+      - {name: SampleVacuumKPa, type: REAL}
+      - {name: ReadingValid, type: BOOL, doc: "within the read window and stable"}
+      - {name: FaultWord, type: DINT, doc: "BankFault bits"}
+      - {name: CycleCount, type: DINT}
+      - {name: ManualRemainingS, type: DINT, doc: "time left before auto-return from Manual/Maintenance"}
+      - {name: Result, type: Reading}
+      - {name: Route, type: DINT, doc: "RouteKind: a special route holding the bank (bag, GC, cal); 0 = none"}
+      - {name: RouteArg, type: DINT, doc: "point number (bag out, GC) or CalGas (cal)"}
+      - {name: MaintUser, type: DINT, doc: "Cmd.User that took the bank into Manual/Maintenance; 0 = none"}
+      - {name: MaintSinceUs, type: LINT, doc: "PLC time the takeover started"}
+
+  - name: Reading
+    doc: |-
+      Reading is the latched result of the bank's last completed read window.
+      The app records a reading when Seq changes, so it never has to catch the
+      live values at the right moment and never records the same reading twice.
+    members:
+      - {name: Seq, type: DINT, doc: "increments for every completed read window"}
+      - {name: Point, type: DINT, doc: "point number the reading belongs to"}
+      - {name: TimeUs, type: LINT, doc: "PLC clock at the end of the read window (analysis time)"}
+      - {name: Valid, type: BOOL, doc: "false if the window was invalidated (trip, inhibit, flow fault)"}
+      - {name: Avg, type: Gases, dim: MaxAnalysersPerBank, doc: "per bank analyser slot"}
+      - {name: AnalyserOK, type: BOOL, dim: MaxAnalysersPerBank, doc: "slot's analyser was healthy for the whole window"}
+
+  - name: Gases
+    doc: "Gases holds one value per analysed gas."
+    members:
+      - {name: COPpm, type: REAL}
+      - {name: CO2Pct, type: REAL}
+      - {name: CH4Pct, type: REAL}
+      - {name: O2Pct, type: REAL}
+
+  - name: Analyser
+    doc: "Analyser is one element of TBS_Analyser, PLC → app. Analyser number 2(b−1)+s is bank slot b, analyser slot s (§6.6)."
+    members:
+      - {name: Enabled, type: BOOL, doc: "analyser is fitted (by parameters)"}
+      - {name: Bank, type: DINT, doc: "bank number"}
+      - {name: Slot, type: DINT, doc: "1 or 2 within the bank; indexes Reading.Avg"}
+      - {name: CommsOK, type: BOOL}
+      - {name: StatusWord, type: DINT, doc: "AnalyserStatus bits, normalised by the PLC"}
+      - {name: InCal, type: BOOL}
+      - {name: Live, type: Gases, doc: "scaled live values, unaveraged"}
+      - {name: Inhibited, type: BOOL, doc: "taken out of service (component maintenance): never read"}
+
+  - name: Point
+    doc: "Point is one element of TBS_Point, PLC → app."
+    members:
+      - {name: Enabled, type: BOOL, doc: "point is fitted and enabled by parameters"}
+      - {name: Bank, type: DINT, doc: "bank number"}
+      - {name: PurgeFlowLpm, type: REAL}
+      - {name: PurgeVacuumKPa, type: REAL}
+      - {name: TubeFault, type: BOOL, doc: "latched until ResetTubeFault"}
+      - {name: TubeFaultCode, type: DINT, doc: "TubeFaultCode"}
+      - {name: LastSampledUs, type: LINT, doc: "PLC time of the last valid reading"}
+      - {name: Selected, type: BOOL, doc: "currently switched to its bank's analysers"}
+
+  - name: Device
+    doc: "Device is one element of TBS_Device: a valve or pump, numbered by the IO layout rule (§6.6)."
+    members:
+      - {name: Kind, type: DINT, doc: "DeviceKind; 0 = not fitted"}
+      - {name: Bank, type: DINT, doc: "bank number"}
+      - {name: Point, type: DINT, doc: "point number for point-select valves; 0 otherwise"}
+      - {name: Gas, type: DINT, doc: "CalGas for cal and reference-air valves; 0 otherwise"}
+      - {name: Group, type: DINT, doc: "purge pump group (1-based) for purge pumps; 0 otherwise"}
+      - {name: Cmd, type: BOOL, doc: "commanded (energised / running / open)"}
+      - {name: Fb, type: BOOL, doc: "feedback: actually energised / running"}
+      - {name: HasFb, type: BOOL, doc: "device has a feedback input"}
+      - {name: Fault, type: BOOL, doc: "feedback disagrees with command beyond the fault delay"}
+      - {name: ManualOverride, type: BOOL, doc: "last commanded by a manual SetDevice"}
+      - {name: Inhibited, type: BOOL, doc: "taken out of service: never energised"}
+
+  - name: Analog
+    doc: |-
+      Analog is one element of TBS_Analog: an equipment instrument (vacuum,
+      flow, temperature), PLC → app. The PLC evaluates its alarm limits.
+    members:
+      - {name: Kind, type: DINT, doc: "AnalogKind; 0 = not fitted"}
+      - {name: Bank, type: DINT, doc: "bank number; 0 = site-wide"}
+      - {name: Group, type: DINT, doc: "purge pump group for purge vacuum; 0 otherwise"}
+      - {name: Value, type: REAL, doc: "engineering units for the kind"}
+      - {name: Quality, type: DINT, doc: "AnalogQuality… bits; 0 = good"}
+      - {name: AlarmState, type: DINT, doc: "AnalogAlarm: PLC-evaluated"}
+
+  - name: Cmd
+    doc: |-
+      Cmd is TBS_Cmd, app → PLC. The app fills every field, then increments Seq
+      last. The PLC acts once per new Seq and echoes it in CmdAck, so a lost or
+      duplicated write can never actuate twice or silently do nothing.
+    members:
+      - {name: Seq, type: DINT, doc: "app increments per command"}
+      - {name: Code, type: DINT, doc: "CmdCode"}
+      - {name: Bank, type: DINT, doc: "bank number, where the command needs one"}
+      - {name: Point, type: DINT, doc: "point number, where the command needs one"}
+      - {name: Device, type: DINT, doc: "device number (TBS_Device[Device-1]) for SetDevice"}
+      - {name: Arg, type: REAL}
+      - {name: User, type: DINT, doc: "app user id, for the PLC-side log"}
+
+  - name: CmdAck
+    doc: "CmdAck is TBS_CmdAck, PLC → app."
+    members:
+      - {name: Seq, type: DINT, doc: "Seq of the last command the PLC processed"}
+      - {name: Result, type: DINT, doc: "CmdResult"}
+      - {name: Reason, type: DINT, doc: "code-specific detail, e.g. which permissive failed"}
+
+  - name: Params
+    doc: |-
+      Params is the parameter block (TBS_ParamStage / TBS_ParamActive): the only
+      settings the app may change in the PLC, topology included (§4.2). The app
+      writes TBS_ParamStage and sends WriteParams. The PLC validates the whole
+      block (Validate), and on success copies it to TBS_ParamActive.
+    words: true
+    members:
+      - {name: ConfigVersion, type: DINT, words: false, doc: "master config version; not covered by Checksum"}
+      - {name: Bank, type: BankParams, dim: MaxBanks}
+      - {name: Point, type: PointParams, dim: MaxPoints}
+
+  - name: BankParams
+    doc: "BankParams are a bank slot's topology, sequencing and fault parameters."
+    members:
+      - {name: FlushS, type: DINT, doc: "analyser line and cell flush per point"}
+      - {name: StabiliseS, type: DINT, doc: "settle time before the read window"}
+      - {name: ReadWindowS, type: DINT, doc: "averaging window"}
+      - {name: RestartPurgeS, type: DINT, doc: "tube purge before resuming after a trip (app-computed)"}
+      - {name: RestartStabiliseS, type: DINT, doc: "analyser settle after the restart purge"}
+      - {name: ManualTimeoutS, type: DINT, doc: "auto-return from Manual/Maintenance"}
+      - {name: SampleFlowMinLpm, type: REAL, doc: "sample flow fault threshold"}
+      - {name: SampleFlowDelayS, type: DINT, doc: "sample flow fault delay"}
+      - {name: Fitted, type: BOOL, doc: "topology: bank slot in use"}
+      - {name: AnalyserFitted, type: BOOL, dim: MaxAnalysersPerBank, doc: "topology: per analyser slot; slot 1 must be fitted in a fitted bank"}
+      - {name: Options, type: DINT, doc: "topology: BankOption bits"}
+      - {name: CrossoverBank, type: DINT, doc: "topology: bank the crossover valve joins; 0 = none"}
+      - {name: PurgePumps, type: DINT, doc: "topology: fitted purge pumps, 1..MaxPurgePumps"}
+
+  - name: PointParams
+    doc: "PointParams are a point's topology, sequencing and tube fault parameters."
+    members:
+      - {name: Enabled, type: BOOL}
+      - {name: SeqOrder, type: DINT, doc: "1..n position in the bank's sequence; every fitted point has one"}
+      - {name: Priority, type: DINT, doc: "1 = normal; N ≥ 2 = sampled every N slots instead"}
+      - {name: PurgeFlowMinLpm, type: REAL}
+      - {name: PurgeFlowMaxLpm, type: REAL}
+      - {name: PurgeVacMinKPa, type: REAL}
+      - {name: PurgeVacMaxKPa, type: REAL}
+      - {name: TubeFaultDelayS, type: DINT}
+      - {name: Fitted, type: BOOL, doc: "topology: a tube is connected to this point number"}
+      - {name: Bank, type: DINT, doc: "topology: bank number; each bank's points are one consecutive block"}
+      - {name: PurgeGroup, type: DINT, doc: "topology: purge pump 1..PurgePumps of its bank"}
+
+tags:
+  - {name: TBS_System, const: TagSystem, field: System, type: System, dir: in, doc: "PLC → app"}
+  - {name: TBS_Bank, const: TagBank, field: Bank, type: Bank, dim: MaxBanks, dir: in}
+  - {name: TBS_Analyser, const: TagAnalyser, field: Analyser, type: Analyser, dim: MaxAnalysers, dir: in}
+  - {name: TBS_Point, const: TagPoint, field: Point, type: Point, dim: MaxPoints, dir: in}
+  - {name: TBS_Device, const: TagDevice, field: Device, type: Device, dim: MaxDevices, dir: in}
+  - {name: TBS_Analog, const: TagAnalog, field: Analog, type: Analog, dim: MaxAnalogs, dir: in}
+  - {name: TBS_Cmd, const: TagCmd, field: Cmd, type: Cmd, dir: out, doc: "app → PLC"}
+  - {name: TBS_CmdAck, const: TagCmdAck, field: CmdAck, type: CmdAck, dir: in}
+  - {name: TBS_AppHeartbeat, const: TagAppHeartbeat, field: AppHeartbeat, type: DINT, dir: out}
+  - {name: TBS_ParamStage, const: TagParamStage, field: ParamStage, type: Params, dir: out, doc: "inert until WriteParams"}
+  - {name: TBS_ParamActive, const: TagParamActive, field: ParamActive, type: Params, dir: in, doc: "what the PLC is running"}
+
+enums:
+  - name: BankState
+    doc: "BankState is Bank.State. See PLAN.md §7.1."
+    values:
+      - {const: StateStopped, value: 0, name: Stopped}
+      - {const: StateRestartPurge, value: 1, name: RestartPurge, doc: "restart sequence: purging tubes"}
+      - {const: StateRestartStabilise, value: 2, name: RestartStabilise, doc: "restart sequence: analysers settling"}
+      - {const: StateSampling, value: 3, name: Sampling, doc: "normal per-point cycle"}
+      - {const: StateHolding, value: 4, name: Holding, doc: "HoldPoint: staying on the current point"}
+      - {const: StateManual, value: 5, name: Manual, doc: "Manual or Maintenance mode"}
+      - {const: StateCalibrating, value: 6, name: Calibrating, doc: "cal gas routed to the analysers"}
+      - {const: StateBagSampling, value: 7, name: BagSampling, doc: "tube routed to the bag port"}
+      - {const: StateGCSampling, value: 8, name: GCSampling, doc: "tube routed to the GC pod"}
+      - {const: StateHazTrip, value: 9, name: HazTrip, doc: "room system has cut hazardous-side power"}
+      - {const: StatePumpInhibited, value: 10, name: PumpInhibited, doc: "room system has opened RLY3.3, haz still powered"}
+      - {const: StatePowerLost, value: 11, name: PowerLost, doc: "UPS exhausted / cold start"}
+
+  - name: BankMode
+    doc: "BankMode is Bank.Mode and the SetMode argument."
+    values:
+      - {const: ModeAuto, value: 0, name: Auto}
+      - {const: ModeManual, value: 1, name: Manual}
+      - {const: ModeMaintenance, value: 2, name: Maintenance}
+      - {const: ModeStopped, value: 3, name: Stopped}
+
+  - name: PointStep
+    doc: "PointStep is Bank.Step: where the bank is in the per-point cycle."
+    values:
+      - {const: StepNone, value: 0, name: None}
+      - {const: StepSelect, value: 1, name: Select, doc: "switching valves"}
+      - {const: StepFlush, value: 2, name: Flush, doc: "analyser line and cell flush"}
+      - {const: StepStabilise, value: 3, name: Stabilise, doc: "waiting for readings to settle"}
+      - {const: StepRead, value: 4, name: Read, doc: "read window: averaging"}
+
+  - name: TubeFaultCode
+    doc: "TubeFaultCode is Point.TubeFaultCode."
+    values:
+      - {const: TubeFaultNone, value: 0, name: None}
+      - {const: TubeFaultBlocked, value: 1, name: Blocked}
+      - {const: TubeFaultLeak, value: 2, name: Leak}
+      - {const: TubeFaultLowFlow, value: 3, name: LowFlow}
+
+  - name: DeviceKind
+    doc: "DeviceKind is Device.Kind."
+    values:
+      - {const: DeviceNone, value: 0, name: None}
+      - {const: DevicePointValve, value: 1, name: PointValve, doc: "manifold point-select valve"}
+      - {const: DeviceBagValve, value: 2, name: BagOut, doc: "route to bag port (bag out)"}
+      - {const: DeviceGCValve, value: 3, name: GCValve, doc: "route to GC pod"}
+      - {const: DeviceCalZero, value: 4, name: CalZero, doc: "zero gas solenoid"}
+      - {const: DeviceCalSpan, value: 5, name: CalSpan, doc: "span gas solenoid"}
+      - {const: DeviceSamplePump, value: 6, name: SamplePump}
+      - {const: DevicePurgePump, value: 7, name: PurgePump, doc: "serves a group of points (Device.Group)"}
+      - {const: DeviceSampleInlet, value: 8, name: SampleInlet, doc: "admits the sample line to the gas-select manifold"}
+      - {const: DeviceRefAir, value: 9, name: RefAir, doc: "reference/span air for O2 (Device.Gas: which room)"}
+      - {const: DeviceBagIn, value: 10, name: BagIn, doc: "selects the bag-in port instead of the sample header"}
+      - {const: DeviceCrossover, value: 11, name: Crossover, doc: "connects to the other system's sample header"}
+      - {const: DeviceAnalyserBypass, value: 12, name: AnalyserBypass, doc: "sends the sample around the analysers"}
+      - {const: DeviceCondensatePump, value: 13, name: CondensatePump}
+      - {const: DeviceCooler, value: 14, name: Cooler}
+
+  - name: CalGas
+    doc: "CalGas is the StartCalRoute argument and a cal valve's Device.Gas."
+    values:
+      - {value: 0, name: None}
+      - {const: CalGasZero, value: 1, name: Zero}
+      - {const: CalGasSpanCO, value: 2, name: SpanCO}
+      - {const: CalGasSpanCO2, value: 3, name: SpanCO2}
+      - {const: CalGasSpanCH4, value: 4, name: SpanCH4}
+      - {const: CalGasAirAnalyserRm, value: 5, name: AirAnalyserRoom, doc: "O2 span / reference: analyser-room air"}
+      - {const: CalGasAirPumpRm, value: 6, name: AirPumpRoom, doc: "O2 span / reference: pump-room air"}
+
+  - name: RouteKind
+    doc: "RouteKind is Bank.Route."
+    values:
+      - {const: RouteNone, value: 0, name: None}
+      - {const: RouteBagIn, value: 1, name: BagIn, doc: "bag-in port to the analysers"}
+      - {const: RouteBagOut, value: 2, name: BagOut, doc: "a tube to the bag-out port (RouteArg = point)"}
+      - {const: RouteGC, value: 3, name: GC, doc: "a tube to the GC (RouteArg = point)"}
+      - {const: RouteCal, value: 4, name: Cal, doc: "a cal gas to the analysers (RouteArg = CalGas)"}
+
+  - name: AnalogKind
+    doc: "AnalogKind is Analog.Kind."
+    values:
+      - {const: AnalogNone, value: 0, name: None}
+      - {const: AnalogVacuum, value: 1, name: Vacuum, doc: "kPa below atmospheric"}
+      - {const: AnalogFlow, value: 2, name: Flow, doc: "L/min"}
+      - {const: AnalogMassFlow, value: 3, name: MassFlow, doc: "L/h"}
+      - {const: AnalogTemperature, value: 4, name: Temperature, doc: "°C"}
+
+  - name: AnalogAlarm
+    doc: "AnalogAlarm is Analog.AlarmState."
+    values:
+      - {const: AnalogNormal, value: 0, name: Normal}
+      - {const: AnalogLowWarning, value: 1, name: LowWarning}
+      - {const: AnalogHighWarning, value: 2, name: HighWarning}
+      - {const: AnalogLowAlarm, value: 3, name: LowAlarm}
+      - {const: AnalogHighAlarm, value: 4, name: HighAlarm}
+
+  - name: CmdCode
+    doc: "CmdCode is Cmd.Code. Argument conventions are in cmd.go."
+    parse: true
+    values:
+      - {const: CmdNone, value: 0, name: None}
+      - {const: CmdSetMode, value: 1, name: SetMode}
+      - {const: CmdSampleNow, value: 2, name: SampleNow}
+      - {const: CmdHoldPoint, value: 3, name: HoldPoint}
+      - {const: CmdResume, value: 4, name: Resume}
+      - {const: CmdSetDevice, value: 5, name: SetDevice}
+      - {const: CmdRouteToBagPort, value: 6, name: RouteToBagPort}
+      - {const: CmdRouteToGC, value: 7, name: RouteToGC}
+      - {const: CmdStartCalRoute, value: 8, name: StartCalRoute}
+      - {const: CmdEndCalRoute, value: 9, name: EndCalRoute}
+      - {const: CmdResetTubeFault, value: 10, name: ResetTubeFault}
+      - {const: CmdWriteParams, value: 11, name: WriteParams}
+      - {const: CmdSetInhibit, value: 12, name: SetInhibit, doc: "Device, Arg 1 = inhibit, 0 = return to service"}
+      - {const: CmdSetAnalyserInhibit, value: 13, name: SetAnalyserInhibit, doc: "Device = analyser number, Arg 1/0"}
+      - {const: CmdRouteBagIn, value: 14, name: RouteBagIn, doc: "Bank"}
+      - {const: CmdEndRoute, value: 15, name: EndRoute, doc: "Bank: end any route (EndCalRoute does the same)"}
+
+  - name: CmdResult
+    doc: "CmdResult is CmdAck.Result."
+    values:
+      - {const: ResultOK, value: 0, name: OK}
+      - {const: ResultRejectedPermissive, value: 1, name: RejectedPermissive, doc: "a permissive is not met"}
+      - {const: ResultRejectedRange, value: 2, name: RejectedRange, doc: "an argument is out of range"}
+      - {const: ResultRejectedMode, value: 3, name: RejectedMode, doc: "not allowed in the bank's current mode/state"}
+      - {const: ResultRejectedCode, value: 4, name: RejectedCode, doc: "unknown command code"}
+      - {const: ResultRejectedTarget, value: 5, name: RejectedTarget, doc: "bank/point/device not fitted or not valid"}
+      - {const: ResultRejectedParams, value: 6, name: RejectedParams, doc: "staged parameter block failed validation"}
+
+# Untyped DINT constants.
+codes:
+  - name: Reason
+    doc: "CmdAck.Reason values. For ResultRejectedParams, Reason is instead the number of validation errors."
+    values:
+      - {const: ReasonNone, value: 0}
+      - {const: ReasonNotImplemented, value: 1, doc: "valid code the PLC does not support yet"}
+      - {const: ReasonHazPowerOff, value: 2, doc: "bank is tripped"}
+      - {const: ReasonNoAppHeartbeat, value: 3, doc: "manual takeover needs a live app"}
+      - {const: ReasonPointDisabled, value: 4}
+      - {const: ReasonNoPoint, value: 5, doc: "bank has no current point"}
+      - {const: ReasonNotRunning, value: 6, doc: "command arrived while the PLC was not running; not executed"}
+      - {const: ReasonInterlockSources, value: 7, doc: "would open a second gas source into the sample line"}
+      - {const: ReasonNoRoute, value: 8, doc: "a pump would run against a closed route (deadhead)"}
+      - {const: ReasonInhibited, value: 9, doc: "the device is inhibited (out of service)"}
+      - {const: ReasonRouteActive, value: 10, doc: "a route holds the bank; end it first"}
+      - {const: ReasonNotFitted, value: 11, doc: "the bank has no such device (e.g. no GC)"}
+      - {const: ReasonTopologyBusy, value: 12, doc: "WriteParams changes the topology while a bank is not in Auto or holds a route"}
+
+bits:
+  - name: RoomAlarm
+    doc: "RoomAlarm bits in System.RoomAlarm."
+    values:
+      - {const: RoomAlarmVentFail, bit: 0}
+      - {const: RoomAlarmFlammable, bit: 1}
+      - {const: RoomAlarmToxic, bit: 2}
+      - {const: RoomAlarmO2Deficiency, bit: 3}
+
+  - name: AnalyserStatus
+    doc: |-
+      Analyser status bits in Analyser.StatusWord. The PLC's analyser comms layer
+      normalises each device's own status bits to these.
+    values:
+      - {const: AnalyserStatusFault, bit: 0, doc: "device reports a fault; values not usable"}
+      - {const: AnalyserStatusMaintenance, bit: 1, doc: "device in maintenance/cal mode"}
+      - {const: AnalyserStatusOutOfRange, bit: 2, doc: "at least one value clamped at range limit"}
+
+  - name: BankFault
+    doc: "BankFault bits in Bank.FaultWord."
+    values:
+      - {const: BankFaultPumpNoFb, bit: 0, doc: "sample pump commanded, no feedback"}
+      - {const: BankFaultSampleFlowLow, bit: 1, doc: "sample flow below threshold with pump running"}
+      - {const: BankFaultValveNoFb, bit: 2, doc: "a valve commanded but no feedback"}
+      - {const: BankFaultAnalyser, bit: 3, doc: "at least one of the bank's analysers faulted"}
+      - {const: BankFaultNoAnalyser, bit: 4, doc: "no usable analyser in the bank"}
+      - {const: BankFaultDevice, bit: 5, doc: "a device in the bank disagrees with its command"}
+
+  - name: AnalogQuality
+    doc: "Analog quality bits."
+    values:
+      - {const: AnalogQualityBad, bit: 0, doc: "signal failed or out of the transmitter's range"}
+      - {const: AnalogQualityNotActive, bit: 1, doc: "the plant it measures isn't running: value not meaningful"}
+
+  - name: BankOption
+    doc: |-
+      BankOption bits in BankParams.Options: optional equipment fitted in a bank
+      slot (§4.2). The sample pump, purge pumps, sample inlet, analyser bypass,
+      cooler and condensate pump are standard in every fitted bank.
+    values:
+      - {const: OptionBagIn, bit: 0}
+      - {const: OptionBagOut, bit: 1}
+      - {const: OptionGC, bit: 2, doc: "GC tap"}
+      - {const: OptionCrossover, bit: 3, doc: "crossover valve to BankParams.CrossoverBank"}
+      - {const: OptionCalZero, bit: 4}
+      - {const: OptionSpanCO, bit: 5}
+      - {const: OptionSpanCO2, bit: 6}
+      - {const: OptionSpanCH4, bit: 7}
+      - {const: OptionAirAnalyserRm, bit: 8}
+      - {const: OptionAirPumpRm, bit: 9}

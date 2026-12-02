@@ -45,41 +45,94 @@ type PLC struct {
 	in  *simio.Inputs
 }
 
-// New creates a PLC for a hardware build. retained is the parameter block
-// from retained memory; if it is nil or fails validation the PLC runs on
-// safe defaults. A warm start assumes the tubes are already purged and goes
-// straight to sampling; a cold start runs the restart sequence first.
-func New(hw *Hardware, retained *contract.Params, warm bool) *PLC {
-	p := &PLC{hw: hw, firstScan: true}
-
-	if retained != nil && len(retained.Validate(&hw.Topology)) == 0 {
-		p.tags.ParamActive = *retained
-	} else {
-		p.tags.ParamActive = defaultParams(hw)
-		p.tags.System.RunningDefaults = true
-	}
+// New creates a PLC running the standard program. retained is the
+// parameter block from retained memory: the topology in it says what plant
+// is fitted (PLAN.md §4.2). If its values are invalid but its topology is
+// good, the PLC samples on safe default timings (RunningDefaults). Without a
+// valid topology it can't know what to sample, so it stays Unconfigured
+// until the app pushes a block. A warm start assumes the tubes are already
+// purged and goes straight to sampling; a cold start runs the restart
+// sequence first.
+func New(retained *contract.Params, warm bool) *PLC {
+	p := &PLC{firstScan: true}
+	p.loadRetained(retained)
 	p.tags.ParamStage = p.tags.ParamActive
+	p.configure(warm)
+	return p
+}
 
+// loadRetained makes a retained block active, or falls back to defaults.
+func (p *PLC) loadRetained(retained *contract.Params) {
+	s := &p.tags.System
+	s.RunningDefaults, s.Unconfigured = false, false
+	switch {
+	case retained != nil && len(retained.Validate()) == 0:
+		p.tags.ParamActive = *retained
+	case retained != nil && retained.ValidTopology():
+		p.tags.ParamActive = defaultParams(retained)
+		s.RunningDefaults = true
+	default:
+		p.tags.ParamActive = contract.Params{}
+		s.Unconfigured = true
+	}
+}
+
+// configure (re)builds the hardware, device table and banks from the
+// active block's topology. Every bank starts in Auto, sampling (warm) or in
+// the restart sequence (cold). A bank slot that stays fitted keeps its
+// reading sequence, so the app never sees a reading Seq go backwards; tube
+// faults latched on points that stay fitted are kept (the tube is real).
+func (p *PLC) configure(warm bool) {
+	prev := p.bank
+	p.hw = HardwareFromParams(&p.tags.ParamActive)
+	p.dev = deviceMap{}
+	p.tags.Device = [contract.MaxDevices]contract.Device{}
+	p.tags.Analog = [contract.MaxAnalogs]contract.Analog{}
 	p.buildDevices()
 
-	for i, fitted := range hw.Topology.BankFitted {
+	p.bank = [contract.MaxBanks]*bankRT{}
+	for i, fitted := range p.hw.Topology.BankFitted {
 		if !fitted {
+			p.tags.Bank[i] = contract.Bank{}
 			continue
 		}
-		b := &bankRT{num: int32(i + 1), pts: hw.bankPoints(int32(i + 1)), mode: contract.ModeAuto}
+		b := &bankRT{num: int32(i + 1), pts: p.hw.bankPoints(int32(i + 1)), mode: contract.ModeAuto}
 		if warm {
 			b.state = contract.StateSampling
 		} else {
 			b.state = contract.StateRestartPurge
 		}
+		if old := prev[i]; old != nil {
+			b.result, b.seq.cycles = old.result, old.seq.cycles
+		}
 		p.bank[i] = b
 	}
-	for i := range hw.Analysers {
-		if a := hw.Analysers[i]; a.Fitted {
-			p.tags.Analyser[i] = contract.Analyser{Enabled: true, Bank: a.Bank, Slot: a.Slot}
+	for i := range p.hw.Analysers {
+		a := p.hw.Analysers[i]
+		inhibited := p.tags.Analyser[i].Enabled && p.tags.Analyser[i].Inhibited
+		if a.Fitted {
+			p.tags.Analyser[i] = contract.Analyser{Enabled: true, Bank: a.Bank, Slot: a.Slot, Inhibited: inhibited}
+		} else {
+			p.tags.Analyser[i] = contract.Analyser{}
 		}
 	}
-	return p
+	for n := range p.tags.Point {
+		if p.hw.Topology.PointBank[n] == 0 {
+			p.tags.Point[n] = contract.Point{}
+			p.tube[n] = tubeRT{}
+		}
+	}
+}
+
+// applyTopology makes a block with a new topology active (PLAN.md §12,
+// agreed 2026-12-02). The caller has checked that every bank is in Auto
+// with no route. Everything stops at once: readings in progress are
+// discarded, every output drops to its safe (off) state, and every bank
+// runs the full restart sequence on the new plumbing.
+func (p *PLC) applyTopology(prm contract.Params) {
+	p.tags.ParamActive = prm
+	p.tags.System.RunningDefaults, p.tags.System.Unconfigured = false, false
+	p.configure(false)
 }
 
 // PowerOff models the controller losing power (UPS exhausted): it stops
@@ -104,14 +157,15 @@ func (p *PLC) PowerOn() {
 		return
 	}
 	p.poweredOff, p.firstScan, p.appHBSeen, p.hbAcc = false, true, false, 0
-	if len(p.tags.ParamActive.Validate(&p.hw.Topology)) != 0 {
-		p.tags.ParamActive = defaultParams(p.hw)
-		p.tags.System.RunningDefaults = true
+	if p.tags.System.RunningDefaults || p.tags.System.Unconfigured || len(p.tags.ParamActive.Validate()) != 0 {
+		retained := p.tags.ParamActive
+		p.loadRetained(&retained)
 	}
 	p.tube = [contract.MaxPoints]tubeRT{}
-	for i, b := range p.bank {
+	p.configure(false)
+	for _, b := range p.bank {
 		if b != nil {
-			p.bank[i] = &bankRT{num: b.num, pts: b.pts, mode: contract.ModeAuto, state: contract.StateRestartPurge, result: b.result, seq: b.seq}
+			b.seq = seqState{cycles: b.seq.cycles}
 		}
 	}
 }
@@ -223,6 +277,7 @@ func (p *PLC) writeStatus() {
 		s.Heartbeat++
 	}
 	s.ClockUs = p.now.UnixMicro()
+	s.ProgramVersion = contract.ProgramVersion
 	s.ConfigVersion = p.tags.ParamActive.ConfigVersion
 	s.ConfigChecksum = p.tags.ParamActive.Checksum()
 	s.RoomHazPowerOK = in.Room.HazPowerOK

@@ -23,6 +23,30 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
     - Timestamp readings at analysis time, and carry gas age and reading age as metadata.
     - Never back-fill gaps.
     - Always record which analyser a value came from.
+11. **One PLC program, parameters only** (PLAN.md §4.2). Production is Allen-Bradley Logix, and the same program runs every install (1×10 … 4×10).
+    - Topology (point-to-bank assignment, analysers fitted, options present) is parameters, never code.
+    - Arrays are sized to the max.
+    - Absent hardware is disabled, never faulted.
+    - The PLC reports its program version, and the server refuses a package built for another one.
+    - The tag contract has one source of truth, its definition file. Generate code from it; don't hand-edit generated types.
+12. **IO layout rule** (PLAN.md §4.2, §6.6).
+    - Point IO is fixed by point number: point N's valve and purge flow/vacuum are the same IO whichever bank it is in.
+    - Bank IO is fixed by bank slot 1–4: sample pump, sample flow/vacuum, analyser comms, cal gas solenoids, bag port, GC tap, purge pumps.
+    - Contract device, analog and analyser numbers follow the same rule, so they never shift when the topology changes.
+13. **Engineering config only from signed packages** (PLAN.md §15).
+    - Topology, device/IO mapping, tubes, map, analyser ranges, alarm philosophy and limits, and interface mappings come only from a signed config package. An Engineer installs it: import → verify → validate → diff → approve → activate at a safe point → push → verify.
+    - **Device mapping is never operator-editable**, and no HMI screen edits engineering config.
+    - Operators change only operational settings, by role and within the engineered limits, each audited with old value, new value and reason.
+    - The Engineering Tool and its signing keys never ship to sites.
+14. **P&ID is always generated from config** (PLAN.md §17).
+    - Use a layout function per module type. Never hand-draw a P&ID, and never use a general auto-layout engine.
+    - Symbols are bound to devices by construction. A check proves every device is on screen and every symbol is bound.
+    - Engineer tweaks are overrides on top, never bindings.
+    - The same renderer serves the Engineering Tool and the site HMI.
+15. **Viewing never requires a login** (PLAN.md §18).
+    - Logout or timeout returns to view-only, never to a login screen.
+    - Named accounts only, no shared logins.
+    - Control actions only from approved stations.
 
 ## Stack and conventions
 
@@ -43,7 +67,7 @@ Norditech tube bundle system (TBS) PoC: a supervisory app plus a simulated PLC f
 
 - Unit tests for the sequencer state machine, command handshake, parameter validation, range selection and all calcs.
 - Scenario tests: run a scenario at accelerated time and assert on states, events and alarms (e.g. a room trip produces one event and no tube faults).
-- Before a milestone counts as done, all example configs load: `configs/1x40.yaml`, `configs/2x20.yaml`, `configs/4x10.yaml`.
+- Before a milestone counts as done, all example configs load: `configs/1x40.yaml`, `configs/2x20.yaml`, `configs/4x10.yaml`. From M5.5 they also validate, render (P&ID binding check) and run in the sim, and `configs/1x10.yaml` (single analyser) joins them.
 
 ## Commands (fill in as they exist)
 
@@ -58,7 +82,8 @@ make db-setup                    # one-time local Postgres/TimescaleDB setup (su
 make test                        # go test ./... (configs load, scenarios play, app end-to-end)
 make test-db                     # same plus the Postgres historian
 make check                       # gofmt check + go vet + tests
-go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -listen, -fake-app, …)
+go run ./cmd/tbs-sim -h          # all sim flags (-cold, -defaults, -blank, -listen, -fake-app, …)
+go generate ./internal/contract  # after editing internal/contract/contract.yaml
 go run ./cmd/tbs-server -h       # all server flags (-plc, -db, -auto-push, -public-view, -layouts, …)
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server useradd -username U -name "Name" -roles operate
 TBS_NEW_PASSWORD=… go run ./cmd/tbs-server passwd -username admin   # reset; ends their sessions
@@ -82,10 +107,10 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
 
 ## Where things are
 
-- `internal/contract`: tag contract v0 (UDT types, enum values, parameter block, limits, checksum). Changing it means changing the PLC side too; keep PLAN.md §6 in step.
+- `internal/contract`: the tag contract. `contract.yaml` is the source of truth; `zz_generated.go` (types, enums, tag names, parameter word encoding) is generated from it by `internal/contract/def` (`go generate ./internal/contract`; a test fails if it is stale). Hand-written: `params.go` (topology view, limits, validation, checksum) and `numbering.go` (fixed device/analog/analyser numbering, the standard bank device block). Changing it means changing the PLC side too: bump `program_version` and keep PLAN.md §6 in step.
 - `internal/config`: site config schema, strict loading, validation, contract numbering, parameter block build. `plant.go` derives each bank's devices and instruments (by role) and its cal gases.
 - `internal/calc`: safety-relevant calcs; constants only in `constants.go`.
-- `internal/sim/plc`: the sim PLC program. It sees only `Hardware`, the IO image and its tags, never app-only config.
+- `internal/sim/plc`: the sim PLC program, one standard program for every topology. It derives `Hardware` from the active parameter block (`HardwareFromParams`), never from the site config, and sees only that, the IO image and its tags.
 - `internal/sim/process`: the simulated plant. Its model constants (`model.go`) shape the sim only and are not domain values.
 - `internal/sim/simio`: the IO image between PLC and plant. Real-device drivers will be `simio.Source`s that run after the plant.
 - `internal/sim/scenario`, `scenarios/`: YAML scenarios. Event times are plant time from the start.
@@ -115,10 +140,10 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - The UI never hard-codes calc constants: Coward geometry comes from `/api/coward`.
   - `lib/flow.ts` traces live gas paths through a layout; `lib/mimic.ts` has the pending-command logic (pending until acked **and** reported). `components/mimic/` renders the mimic and its panels; `live/useCommands.ts` sends operator commands.
   - `live/AuthContext.tsx`: the logged-in user and `can(role)`. Hide controls a user can't use; the server enforces roles regardless.
-- `scripts/gen-example-configs.py` regenerates `configs/*.yaml` (including the map). Edit it rather than the YAML.
+- `scripts/gen-example-configs.py` regenerates `configs/*.yaml` (1x10, 1x40, 2x20, 4x10, including the map). Edit it rather than the YAML.
 - Env: `DATABASE_URL` (server); `TBS_TEST_DATABASE_URL` (enables the Postgres tests).
 
 ## When unsure
 
 - Domain constants, timings, ranges, alarm levels: add a `// VERIFY` placeholder and list it in PLAN.md §12. Don't invent authoritative values.
-- Anything touching the safety boundary or the command path: stop and ask.
+- Anything touching the safety boundary, the command path, or package signing and activation: stop and ask.

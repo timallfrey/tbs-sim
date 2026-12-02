@@ -3,13 +3,15 @@ package config
 import (
 	"fmt"
 	"slices"
+
+	"github.com/timallfrey/tbs-sim/internal/contract"
 )
 
 // Plant hardware: the analyser-room devices and instruments each bank has
-// (PLAN.md §9 "System Maintenance mimic"). Every bank gets the standard set
-// below; PlantSpec adjusts it. The order of PlantDevices and
-// PlantInstruments defines the TBS_Device / TBS_Analog numbering, which
-// the PLC's hardware build and the app both derive from here.
+// (PLAN.md §9 "System Maintenance mimic"). Every fitted bank slot has the
+// standard program's set (contract.StandardBankDevices); BankOptions and
+// PlantSpec say what is fitted. Numbers follow the IO layout rule (PLAN.md
+// §6.6), which the PLC program and the app both follow.
 
 // PlantSpec adjusts a bank's standard plant.
 type PlantSpec struct {
@@ -109,72 +111,134 @@ func (c *Config) PurgeGroups(b *Bank) [][]string {
 	return groups
 }
 
-var spanLabel = map[string]string{CalSpanCO: "CO span", CalSpanCO2: "CO2 span", CalSpanCH4: "CH4 span"}
+// BankOptions are a bank slot's optional equipment (PLAN.md §4.2). The GC
+// tap comes from site.gc_pod and the crossover from plant.crossover.
+type BankOptions struct {
+	// BagPort fits the bag-in and bag-out ports. Default true.
+	BagPort *bool `yaml:"bag_port" json:"bag_port,omitempty"`
+	// Cal lists the fitted cal gas and reference air inlets (CalGasNames).
+	// Default: all of them.
+	Cal []string `yaml:"cal" json:"cal,omitempty"`
+}
 
-// PlantDevices returns every device, numbered.
-func (c *Config) PlantDevices() []PlantDevice {
-	var out []PlantDevice
-	add := func(d PlantDevice) {
-		d.Number = len(out) + 1
-		out = append(out, d)
+// HasBagPort reports whether the bank has the bag-in/bag-out ports.
+func (b *Bank) HasBagPort() bool {
+	return b.Options == nil || b.Options.BagPort == nil || *b.Options.BagPort
+}
+
+// FittedCalGases returns the bank's fitted cal gas inlets, in CalGasNames order.
+func (b *Bank) FittedCalGases() []string {
+	if b.Options == nil || b.Options.Cal == nil {
+		return CalGasNames
 	}
-	for i := range c.Site.Banks {
-		b := &c.Site.Banks[i]
-		for port := 1; port <= b.ManifoldPorts; port++ {
-			for _, p := range c.Site.Points {
-				if p.Bank == b.ID && p.ManifoldPort == port {
-					add(PlantDevice{ID: "PV-" + p.ID, Kind: DevPointValve, Bank: b.ID, Point: p.ID, Label: p.ID + " select valve"})
-				}
-			}
+	var out []string
+	for _, g := range CalGasNames {
+		if slices.Contains(b.Options.Cal, g) {
+			out = append(out, g)
 		}
-		id := func(s string) string { return b.ID + "-" + s }
-		add(PlantDevice{ID: id("SAMPLE-PUMP"), Kind: DevSamplePump, Bank: b.ID, HasFb: true, Label: "Sample pump"})
-		for g, pts := range c.PurgeGroups(b) {
-			lbl := fmt.Sprintf("Purge pump %d", g+1)
-			if len(pts) > 0 {
-				lbl += fmt.Sprintf(" (%s–%s)", pts[0], pts[len(pts)-1])
-			}
-			add(PlantDevice{ID: id(fmt.Sprintf("PURGE-%d", g+1)), Kind: DevPurgePump, Bank: b.ID, Group: g + 1, Points: pts, HasFb: true, Label: lbl})
-		}
-		add(PlantDevice{ID: id("SAMPLE-INLET"), Kind: DevSampleInlet, Bank: b.ID, HasFb: true, Label: "Sample inlet"})
-		add(PlantDevice{ID: id("ZERO"), Kind: DevCalZero, Bank: b.ID, Gas: CalZero, HasFb: true, Label: "Zero gas"})
-		for _, g := range []string{CalSpanCO, CalSpanCO2, CalSpanCH4} {
-			add(PlantDevice{ID: id("SPAN-" + map[string]string{CalSpanCO: "CO", CalSpanCO2: "CO2", CalSpanCH4: "CH4"}[g]), Kind: DevCalSpan, Bank: b.ID, Gas: g, HasFb: true, Label: spanLabel[g]})
-		}
-		add(PlantDevice{ID: id("AIR-AR"), Kind: DevRefAir, Bank: b.ID, Gas: CalAirAR, HasFb: true, Label: "Analyser-room air"})
-		add(PlantDevice{ID: id("AIR-PR"), Kind: DevRefAir, Bank: b.ID, Gas: CalAirPR, HasFb: true, Label: "Pump-room air"})
-		add(PlantDevice{ID: id("BAG-IN"), Kind: DevBagIn, Bank: b.ID, HasFb: true, Label: "Bag in select"})
-		add(PlantDevice{ID: id("BAG-OUT"), Kind: DevBagOut, Bank: b.ID, HasFb: true, Label: "Bag out select"})
-		if c.Site.GCPod != nil && slices.Contains(c.Site.GCPod.Banks, b.ID) {
-			add(PlantDevice{ID: id("GC"), Kind: DevGC, Bank: b.ID, HasFb: true, Label: "To GC"})
-		}
-		if b.Plant != nil && b.Plant.Crossover != "" {
-			add(PlantDevice{ID: id("CROSSOVER"), Kind: DevCrossover, Bank: b.ID, Target: b.Plant.Crossover, HasFb: true, Label: "Crossover to bank " + b.Plant.Crossover})
-		}
-		add(PlantDevice{ID: id("BYPASS"), Kind: DevAnalyserBypass, Bank: b.ID, HasFb: true, Label: "Analyser bypass"})
-		add(PlantDevice{ID: id("CONDENSATE"), Kind: DevCondensate, Bank: b.ID, HasFb: true, Label: "Condensate pump"})
-		add(PlantDevice{ID: id("COOLER"), Kind: DevCooler, Bank: b.ID, HasFb: true, Label: "Gas cooler"})
 	}
 	return out
 }
 
-// PlantInstruments returns every equipment instrument, numbered.
-func (c *Config) PlantInstruments() []PlantInstrument {
-	var out []PlantInstrument
-	add := func(in PlantInstrument) {
-		in.Number = len(out) + 1
-		out = append(out, in)
+// HasGC reports whether the bank has a GC tap.
+func (c *Config) HasGC(b *Bank) bool {
+	return c.Site.GCPod != nil && slices.Contains(c.Site.GCPod.Banks, b.ID)
+}
+
+// Device IDs and labels for each standard bank device position. IDs are our
+// own descriptive scheme, prefixed with the bank ID.
+var bankDeviceNames = map[contract.BankDevice]struct{ id, kind, gas, label string }{
+	contract.BankDevSamplePump: {"SAMPLE-PUMP", DevSamplePump, "", "Sample pump"},
+	contract.BankDevInlet:      {"SAMPLE-INLET", DevSampleInlet, "", "Sample inlet"},
+	contract.BankDevZero:       {"ZERO", DevCalZero, CalZero, "Zero gas"},
+	contract.BankDevSpanCO:     {"SPAN-CO", DevCalSpan, CalSpanCO, "CO span"},
+	contract.BankDevSpanCO2:    {"SPAN-CO2", DevCalSpan, CalSpanCO2, "CO2 span"},
+	contract.BankDevSpanCH4:    {"SPAN-CH4", DevCalSpan, CalSpanCH4, "CH4 span"},
+	contract.BankDevAirAR:      {"AIR-AR", DevRefAir, CalAirAR, "Analyser-room air"},
+	contract.BankDevAirPR:      {"AIR-PR", DevRefAir, CalAirPR, "Pump-room air"},
+	contract.BankDevBagIn:      {"BAG-IN", DevBagIn, "", "Bag in select"},
+	contract.BankDevBagOut:     {"BAG-OUT", DevBagOut, "", "Bag out select"},
+	contract.BankDevGC:         {"GC", DevGC, "", "To GC"},
+	contract.BankDevCrossover:  {"CROSSOVER", DevCrossover, "", "Crossover"},
+	contract.BankDevBypass:     {"BYPASS", DevAnalyserBypass, "", "Analyser bypass"},
+	contract.BankDevCondensate: {"CONDENSATE", DevCondensate, "", "Condensate pump"},
+	contract.BankDevCooler:     {"COOLER", DevCooler, "", "Gas cooler"},
+}
+
+// PlantDevices returns every fitted device in TBS_Device number order.
+// Numbers follow the IO layout rule (contract numbering.go): point N's
+// valve is device N, and each bank slot owns a fixed block, so a device's
+// number never depends on the rest of the topology.
+func (c *Config) PlantDevices() []PlantDevice {
+	var out []PlantDevice
+	for _, p := range c.Site.Points {
+		out = append(out, PlantDevice{Number: int(contract.PointValveDevice(int32(p.Number))), ID: "PV-" + p.ID,
+			Kind: DevPointValve, Bank: p.Bank, Point: p.ID, Label: p.ID + " select valve"})
 	}
+	prm := c.topologyParams()
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
-		add(PlantInstrument{ID: b.ID + "-PT-SAMPLE", Kind: InstVacuum, Bank: b.ID, Role: "sample_line", Unit: "kPa", Label: "Sample line vacuum"})
-		add(PlantInstrument{ID: b.ID + "-FT-MASS", Kind: InstMassFlow, Bank: b.ID, Role: "mass_flow", Unit: "L/h", Label: "Mass flow"})
-		for g := range c.PurgeGroups(b) {
-			add(PlantInstrument{ID: fmt.Sprintf("%s-PT-PURGE-%d", b.ID, g+1), Kind: InstVacuum, Bank: b.ID, Group: g + 1, Role: "purge", Unit: "kPa", Label: fmt.Sprintf("Purge %d vacuum", g+1)})
+		bn := int32(b.Number)
+		groups := c.PurgeGroups(b)
+		for _, sd := range contract.StandardBankDevices {
+			if !prm.DeviceFitted(bn, sd) {
+				continue
+			}
+			d := PlantDevice{Number: int(contract.BankDeviceNumber(bn, sd.Pos)), Bank: b.ID, HasFb: sd.HasFb}
+			if sd.Kind == contract.DevicePurgePump {
+				pts := groups[sd.Group-1]
+				d.ID, d.Kind, d.Group, d.Points = fmt.Sprintf("%s-PURGE-%d", b.ID, sd.Group), DevPurgePump, int(sd.Group), pts
+				d.Label = fmt.Sprintf("Purge pump %d", sd.Group)
+				if len(pts) > 0 {
+					d.Label += fmt.Sprintf(" (%s–%s)", pts[0], pts[len(pts)-1])
+				}
+			} else {
+				n := bankDeviceNames[sd.Pos]
+				d.ID, d.Kind, d.Gas, d.Label = b.ID+"-"+n.id, n.kind, n.gas, n.label
+				if sd.Kind == contract.DeviceCrossover {
+					d.Target = b.Plant.Crossover
+					d.Label = "Crossover to bank " + d.Target
+				}
+			}
+			out = append(out, d)
 		}
 	}
-	add(PlantInstrument{ID: "TT-ANALYSER-ROOM", Kind: InstTemperature, Role: "analyser_room", Unit: "°C", Label: "Analyser room temperature"})
-	add(PlantInstrument{ID: "TT-ELECTRICAL-ROOM", Kind: InstTemperature, Role: "electrical_room", Unit: "°C", Label: "Electrical room temperature"})
+	slices.SortFunc(out, func(a, b PlantDevice) int { return a.Number - b.Number })
+	return out
+}
+
+// topologyParams is the topology part of the parameter block, enough to
+// say which standard devices are fitted.
+func (c *Config) topologyParams() *contract.Params {
+	var p contract.Params
+	for i := range c.Site.Banks {
+		b := &c.Site.Banks[i]
+		bp := &p.Bank[b.Number-1]
+		bp.Fitted = true
+		bp.Options = c.BankOptionBits(b)
+		bp.PurgePumps = int32(len(c.PurgeGroups(b)))
+	}
+	return &p
+}
+
+// PlantInstruments returns every equipment instrument in TBS_Analog number
+// order, numbered by the IO layout rule.
+func (c *Config) PlantInstruments() []PlantInstrument {
+	var out []PlantInstrument
+	for i := range c.Site.Banks {
+		b := &c.Site.Banks[i]
+		bn := int32(b.Number)
+		out = append(out,
+			PlantInstrument{Number: int(contract.BankAnalogNumber(bn, contract.BankAnSampleVacuum)), ID: b.ID + "-PT-SAMPLE", Kind: InstVacuum, Bank: b.ID, Role: "sample_line", Unit: "kPa", Label: "Sample line vacuum"},
+			PlantInstrument{Number: int(contract.BankAnalogNumber(bn, contract.BankAnMassFlow)), ID: b.ID + "-FT-MASS", Kind: InstMassFlow, Bank: b.ID, Role: "mass_flow", Unit: "L/h", Label: "Mass flow"})
+		for g := range c.PurgeGroups(b) {
+			out = append(out, PlantInstrument{Number: int(contract.BankAnalogNumber(bn, contract.BankAnPurgeVacuum1+contract.BankAnalog(g))),
+				ID: fmt.Sprintf("%s-PT-PURGE-%d", b.ID, g+1), Kind: InstVacuum, Bank: b.ID, Group: g + 1, Role: "purge", Unit: "kPa", Label: fmt.Sprintf("Purge %d vacuum", g+1)})
+		}
+	}
+	out = append(out,
+		PlantInstrument{Number: contract.AnalogAnalyserRoomTemp, ID: "TT-ANALYSER-ROOM", Kind: InstTemperature, Role: "analyser_room", Unit: "°C", Label: "Analyser room temperature"},
+		PlantInstrument{Number: contract.AnalogElectricalRoomTemp, ID: "TT-ELECTRICAL-ROOM", Kind: InstTemperature, Role: "electrical_room", Unit: "°C", Label: "Electrical room temperature"})
 	return out
 }
 
@@ -223,9 +287,20 @@ func (c *Config) validatePlant(v *validator) {
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
 		p := fmt.Sprintf("site.banks[%d]", i)
+		if o := b.Options; o != nil {
+			for j, g := range o.Cal {
+				if !slices.Contains(CalGasNames, g) {
+					v.add(fmt.Sprintf("%s.options.cal[%d]", p, j), "unknown cal gas %q (supported: %v)", g, CalGasNames)
+				} else if slices.Index(o.Cal, g) != j {
+					v.add(fmt.Sprintf("%s.options.cal[%d]", p, j), "%q listed twice", g)
+				}
+			}
+		}
 		for name, comp := range b.CalGases {
 			if _, ok := defaultCalGases[name]; !ok {
 				v.add(p+".cal_gases."+name, "unknown cal gas (supported: %v)", CalGasNames)
+			} else if !slices.Contains(b.FittedCalGases(), name) {
+				v.add(p+".cal_gases."+name, "the bank has no %s inlet (options.cal)", name)
 			}
 			for g, val := range comp {
 				if !slices.Contains(AnalyserGases, g) || val < 0 {
@@ -262,11 +337,5 @@ func (c *Config) validatePlant(v *validator) {
 				}
 			}
 		}
-	}
-	if n := len(c.PlantDevices()); n > 128 {
-		v.add("site.banks", "plant has %d devices; the tag contract allows 128", n)
-	}
-	if n := len(c.PlantInstruments()); n > 32 {
-		v.add("site.banks", "plant has %d instruments; the tag contract allows 32", n)
 	}
 }

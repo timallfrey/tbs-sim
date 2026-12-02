@@ -24,7 +24,7 @@ func load(t *testing.T, cfgName string) (*config.Config, *File) {
 }
 
 func TestStandardLayoutResolvesEverywhere(t *testing.T) {
-	for _, name := range []string{"1x40", "2x20", "4x10"} {
+	for _, name := range []string{"1x10", "1x40", "2x20", "4x10"} {
 		cfg, f := load(t, name)
 		for _, b := range cfg.Site.Banks {
 			r, err := Resolve(f, cfg, b.ID)

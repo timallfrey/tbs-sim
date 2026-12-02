@@ -13,10 +13,11 @@ const (
 	AppHeartbeatTimeout = 15 * time.Second // VERIFY: engineering choice, review with the PLC design
 )
 
-// Safe defaults the PLC runs on when its retained parameters are missing or
-// invalid (cold start, PLC swap): every fitted point enabled in point-number
+// Safe defaults the PLC runs on when its retained parameters are invalid
+// but their topology is good: every fitted point enabled in point-number
 // order, conservative timings, wide fault bands. RunningDefaults is set
-// until the app pushes a valid block.
+// until the app pushes a valid block. With no valid topology at all the PLC
+// is Unconfigured and samples nothing (it can't know what is plumbed).
 //
 // VERIFY: every value here is a placeholder (PLAN.md §12). The restart purge
 // default is deliberately long because the PLC doesn't know tube lengths.
@@ -40,19 +41,24 @@ var defaultTube = contract.PointParams{
 	TubeFaultDelayS: 300,
 }
 
-// defaultParams builds the safe-default block for a hardware build.
-// ConfigVersion 0 means "no app config".
-func defaultParams(hw *Hardware) contract.Params {
+// defaultParams keeps a block's topology and replaces everything else with
+// safe defaults: every fitted point enabled in point-number order, default
+// timings and bands. ConfigVersion 0 means "no app config".
+func defaultParams(topo *contract.Params) contract.Params {
 	var p contract.Params
-	for i, fitted := range hw.Topology.BankFitted {
-		if !fitted {
+	for i := range topo.Bank {
+		t := &topo.Bank[i]
+		if !t.Fitted {
 			continue
 		}
-		p.Bank[i] = defaultBank
-		for order, n := range hw.bankPoints(int32(i + 1)) {
+		b := defaultBank
+		b.Fitted, b.AnalyserFitted, b.Options, b.CrossoverBank, b.PurgePumps = true, t.AnalyserFitted, t.Options, t.CrossoverBank, t.PurgePumps
+		p.Bank[i] = b
+		for order, n := range topo.Topology().BankPoints(int32(i + 1)) {
 			pp := defaultTube
 			pp.Enabled = true
 			pp.SeqOrder = int32(order + 1)
+			pp.Fitted, pp.Bank, pp.PurgeGroup = true, int32(i+1), topo.Point[n-1].PurgeGroup
 			p.Point[n-1] = pp
 		}
 	}

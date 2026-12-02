@@ -52,6 +52,9 @@ type Bank struct {
 	Timing Timing     `yaml:"timing" json:"timing"`
 	Faults BankFaults `yaml:"faults" json:"faults"`
 
+	// Options says which optional equipment the bank slot has fitted (see
+	// plant.go). Default: bag port and every cal gas inlet.
+	Options *BankOptions `yaml:"options" json:"options,omitempty"`
 	// Plant adjusts the bank's standard analyser-room plant (see plant.go).
 	Plant *PlantSpec `yaml:"plant" json:"plant"`
 	// CalGases overrides cylinder compositions by cal gas name

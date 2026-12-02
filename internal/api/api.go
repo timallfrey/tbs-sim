@@ -268,6 +268,9 @@ func (s *Server) pushConfig(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, app.ErrPushInProgress):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, app.ErrProgramVersion):
+		s.app.AuditAction(u, "config-push", "PLC", "refused: "+err.Error(), "")
+		writeError(w, http.StatusConflict, err.Error())
 	case err != nil:
 		s.app.AuditAction(u, "config-push", "PLC", "failed: "+err.Error(), "")
 		writeError(w, http.StatusBadGateway, err.Error())

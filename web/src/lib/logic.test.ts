@@ -56,7 +56,7 @@ function state(over: Partial<State> = {}): State {
   return {
     site: "t",
     plc: { connected: true, comms_ok: true, heartbeat: 1, clock: "2026-01-01T00:00:00Z", app_heartbeat_ok: true, last_update: "" },
-    config: { app_version: 1, app_checksum: "", plc_version: 1, plc_checksum: "", running_defaults: false, in_sync: true, auto_push: true },
+    config: { app_version: 1, app_checksum: "", plc_version: 1, plc_checksum: "", running_defaults: false, unconfigured: false, program_version: 2, app_program: 2, in_sync: true, auto_push: true },
     room: { haz_power_ok: true, haz_voltage_present: true, sample_pump_permit: true, fan_ok: true, alarms: [] },
     ups: { on_battery: false, low_battery: false, bypass: false, runtime_min: 60 },
     banks: [],
@@ -87,6 +87,17 @@ describe("status banner", () => {
   it("reports pump inhibit only when not tripped", () => {
     const s = state({ room: { ...state().room, sample_pump_permit: false } });
     expect(conditions("open", s)[0].text).toMatch(/inhibited/);
+  });
+  it("puts a program version mismatch above everything config-related", () => {
+    const s = state({ config: { ...state().config, program_version: 1, unconfigured: true, in_sync: false } });
+    const cs = conditions("open", s);
+    expect(cs).toHaveLength(1);
+    expect(cs[0].level).toBe("bad");
+    expect(cs[0].text).toMatch(/program v1.*not pushed/);
+  });
+  it("shows an unconfigured PLC as bad: nothing is sampled", () => {
+    const s = state({ config: { ...state().config, unconfigured: true, in_sync: false } });
+    expect(conditions("open", s)[0]).toMatchObject({ level: "bad", text: expect.stringMatching(/unconfigured/) });
   });
 });
 

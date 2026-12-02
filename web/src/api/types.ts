@@ -98,6 +98,9 @@ export interface ConfigState {
   plc_version: number;
   plc_checksum: string;
   running_defaults: boolean;
+  unconfigured: boolean;
+  program_version: number;
+  app_program: number;
   in_sync: boolean;
   mismatch?: string;
   auto_push: boolean;

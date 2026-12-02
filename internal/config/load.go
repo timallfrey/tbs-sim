@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/timallfrey/tbs-sim/internal/contract"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -61,21 +63,21 @@ func (c *Config) applyDefaults() {
 }
 
 // assignNumbers gives banks, analysers and points their 1-based tag contract
-// numbers. Banks and analysers are numbered in config order. Points are
-// numbered by bank then manifold port, each bank taking a block the size of
-// its manifold: in a 2×20 site, bank 2 port 1 is point 21.
+// numbers. Banks are numbered in config order. Analysers are numbered by
+// bank slot (PLAN.md §6.6): bank b slot s is 2(b−1)+s. Points are numbered
+// by bank then manifold port, each bank taking a consecutive block the size
+// of its manifold: in a 2×20 site, bank 2 port 1 is point 21.
 func (c *Config) assignNumbers() {
 	offset := map[string]int{}
-	next, analyser := 0, 0
+	next := 0
 	for i := range c.Site.Banks {
 		b := &c.Site.Banks[i]
 		b.Number = i + 1
 		offset[b.ID] = next
 		next += b.ManifoldPorts
 		for j := range b.Analysers {
-			analyser++
-			b.Analysers[j].Number = analyser
 			b.Analysers[j].Slot = j + 1
+			b.Analysers[j].Number = int(contract.AnalyserNumber(int32(b.Number), int32(j+1)))
 		}
 	}
 	for i := range c.Site.Points {

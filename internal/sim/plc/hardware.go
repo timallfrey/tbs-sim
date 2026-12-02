@@ -3,14 +3,14 @@ package plc
 import (
 	"slices"
 
-	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/contract"
 )
 
-// Hardware is what the PLC program knows from the hardware build: banks,
-// which points, analysers, devices and instruments are fitted, and how
-// they're plumbed. It deliberately carries nothing app-only (names, tube
-// lengths, ranges, alarm levels for gases).
+// Hardware is the plant the standard program drives, derived from the
+// active parameter block's topology (HardwareFromParams): banks, which
+// points, analysers, devices and instruments are fitted, and how they're
+// plumbed. It carries nothing app-only (names, tube lengths, ranges, alarm
+// levels for gases).
 type Hardware struct {
 	Topology  contract.Topology
 	Analysers [contract.MaxAnalysers]AnalyserHW
@@ -51,59 +51,60 @@ type Limits struct {
 	LowAlarm, LowWarn, HighWarn, HighAlarm *float32
 }
 
-var deviceKinds = map[string]contract.DeviceKind{
-	config.DevPointValve: contract.DevicePointValve, config.DevSamplePump: contract.DeviceSamplePump,
-	config.DevPurgePump: contract.DevicePurgePump, config.DevSampleInlet: contract.DeviceSampleInlet,
-	config.DevCalZero: contract.DeviceCalZero, config.DevCalSpan: contract.DeviceCalSpan,
-	config.DevRefAir: contract.DeviceRefAir, config.DevBagIn: contract.DeviceBagIn,
-	config.DevBagOut: contract.DeviceBagOut, config.DevGC: contract.DeviceGCValve,
-	config.DevCrossover: contract.DeviceCrossover, config.DevAnalyserBypass: contract.DeviceAnalyserBypass,
-	config.DevCondensate: contract.DeviceCondensatePump, config.DevCooler: contract.DeviceCooler,
-}
-
-// CalGasCodes maps config cal gas names to contract codes.
-var CalGasCodes = map[string]contract.CalGas{
-	config.CalZero: contract.CalGasZero, config.CalSpanCO: contract.CalGasSpanCO,
-	config.CalSpanCO2: contract.CalGasSpanCO2, config.CalSpanCH4: contract.CalGasSpanCH4,
-	config.CalAirAR: contract.CalGasAirAnalyserRm, config.CalAirPR: contract.CalGasAirPumpRm,
-}
-
-var analogKinds = map[string]contract.AnalogKind{
-	config.InstVacuum: contract.AnalogVacuum, config.InstMassFlow: contract.AnalogMassFlow,
-	config.InstTemperature: contract.AnalogTemperature,
-}
-
-// HardwareFromConfig derives the hardware build from a site config. On a
-// real system this is fixed in the PLC program, not read from the app.
-func HardwareFromConfig(c *config.Config) *Hardware {
-	hw := &Hardware{Topology: *c.Topology()}
-	bankNum := func(id string) int32 {
-		if b := c.Bank(id); b != nil {
-			return int32(b.Number)
+// HardwareFromParams derives the plant the standard program drives from
+// the topology in a parameter block (PLAN.md §4.2). Numbers follow the IO
+// layout rule (contract numbering.go), so the same IO is always the same
+// device; anything the block doesn't fit is left as Kind 0 (not fitted),
+// never a fault.
+func HardwareFromParams(prm *contract.Params) *Hardware {
+	hw := &Hardware{Topology: *prm.Topology()}
+	for i := range prm.Bank {
+		bp := &prm.Bank[i]
+		if !bp.Fitted {
+			continue
 		}
-		return 0
-	}
-	pointNum := func(id string) int32 {
-		if p := c.Point(id); p != nil {
-			return int32(p.Number)
+		b := int32(i + 1)
+		for s := range int32(contract.MaxAnalysersPerBank) {
+			if bp.AnalyserFitted[s] {
+				hw.Analysers[contract.AnalyserNumber(b, s+1)-1] = AnalyserHW{Fitted: true, Bank: b, Slot: s + 1}
+			}
 		}
-		return 0
-	}
-	for _, b := range c.Site.Banks {
-		for _, a := range b.Analysers {
-			hw.Analysers[a.Number-1] = AnalyserHW{Fitted: true, Bank: int32(b.Number), Slot: int32(a.Slot)}
+		for _, sd := range contract.StandardBankDevices {
+			if !prm.DeviceFitted(b, sd) {
+				continue
+			}
+			h := DeviceHW{Kind: sd.Kind, Bank: b, Gas: sd.Gas, Group: sd.Group, HasFb: sd.HasFb}
+			if sd.Kind == contract.DevicePurgePump {
+				for n := range prm.Point {
+					if pp := &prm.Point[n]; pp.Fitted && pp.Bank == b && pp.PurgeGroup == sd.Group {
+						h.Points = append(h.Points, int32(n+1))
+					}
+				}
+			}
+			if sd.Kind == contract.DeviceCrossover {
+				h.Target = bp.CrossoverBank
+			}
+			hw.Devices[contract.BankDeviceNumber(b, sd.Pos)-1] = h
+		}
+		an := func(a contract.BankAnalog, h AnalogHW) {
+			h.Bank, h.Limits = b, defaultLimits[h.Role]
+			hw.Analogs[contract.BankAnalogNumber(b, a)-1] = h
+		}
+		an(contract.BankAnSampleVacuum, AnalogHW{Kind: contract.AnalogVacuum, Role: "sample_line"})
+		an(contract.BankAnMassFlow, AnalogHW{Kind: contract.AnalogMassFlow, Role: "mass_flow"})
+		for g := range bp.PurgePumps {
+			an(contract.BankAnPurgeVacuum1+contract.BankAnalog(g), AnalogHW{Kind: contract.AnalogVacuum, Group: g + 1, Role: "purge"})
 		}
 	}
-	for _, d := range c.PlantDevices() {
-		h := DeviceHW{Kind: deviceKinds[d.Kind], Bank: bankNum(d.Bank), Point: pointNum(d.Point),
-			Gas: CalGasCodes[d.Gas], Group: int32(d.Group), Target: bankNum(d.Target), HasFb: d.HasFb}
-		for _, p := range d.Points {
-			h.Points = append(h.Points, pointNum(p))
+	for n := range prm.Point {
+		if pp := &prm.Point[n]; pp.Fitted {
+			hw.Devices[contract.PointValveDevice(int32(n+1))-1] = DeviceHW{Kind: contract.DevicePointValve, Bank: pp.Bank, Point: int32(n + 1)}
 		}
-		hw.Devices[d.Number-1] = h
 	}
-	for _, in := range c.PlantInstruments() {
-		hw.Analogs[in.Number-1] = AnalogHW{Kind: analogKinds[in.Kind], Bank: bankNum(in.Bank), Group: int32(in.Group), Role: in.Role, Limits: defaultLimits[in.Role]}
+	if prm.ValidTopology() {
+		// Site-wide instruments are always there once the PLC is configured.
+		hw.Analogs[contract.AnalogAnalyserRoomTemp-1] = AnalogHW{Kind: contract.AnalogTemperature, Role: "analyser_room", Limits: defaultLimits["analyser_room"]}
+		hw.Analogs[contract.AnalogElectricalRoomTemp-1] = AnalogHW{Kind: contract.AnalogTemperature, Role: "electrical_room", Limits: defaultLimits["electrical_room"]}
 	}
 	return hw
 }

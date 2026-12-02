@@ -15,9 +15,11 @@ This document is the PoC plan. It is **bench only** and exploratory. The goal is
 - Prove the **PLC/app split** and the **tag contract** before any Logix code is written.
 - Optional real-device bindings on the bench: SICK S715 (Modbus) and Balluff BNI EIP-508 IO-Link master (REST API).
 - Scenario replay for testing and demos (and a possible future operator training mode).
+- A demo of the internal **Norditech Engineering Tool** (§16). It specs a system from a standard design, generates its config, P&ID, IO list and PLC parameters, and installs them on a site server as a signed config package (§15). Changing 2×20 to 4×10 must need no code changes anywhere.
 
 ### Non-goals
-- **No production control.** The Go "sim PLC" is never shipped as a controller. Production control is an Allen-Bradley Logix PLC.
+- **No production control.** The Go "sim PLC" is never shipped as a controller. Production control is an Allen-Bradley Logix PLC (§4.1).
+- **The Engineering Tool is never shipped to sites**, and nor are its signing keys.
 - **The room-condition safety system is out of scope.** The SICK Flexi Soft room PLC, its trip logic, RLY3.x, K1/K2 contactors, the fire suppression system and the external alarm panel stay as they are. We only *listen* to their status.
 - No EtherNet/IP implementation in the PoC. See §10.
 - No mine-site interface PLC integration in the PoC, beyond a stub (see §9).
@@ -83,6 +85,17 @@ This is Norditech's product, designed from process knowledge. **Do not reproduce
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Engineering side (Norditech internal, §15–16):**
+
+```
+tbs-eng (Engineering Tool)                          site
+  standard design rev + options + site details        tbs-server
+    → engineering config, P&ID layout, IO list,  ──▶   import → verify signature → validate → diff
+      PLC parameter defaults, checklist              │   → Engineer approves → activate at a safe point
+    → sim test against tbs-sim scenarios             │   → push parameters → verify version + checksum
+    → signed config package (.tbspkg) ───────────────┘
+```
+
 **Stack:** Go backend, React/Vite frontend, TimescaleDB. Same as Airstream: reuse patterns and code where sensible (transport layer, drawer-based UI, calibration state machine). Native processes with no Docker. MQTT is optional in the PoC.
 
 ---
@@ -91,9 +104,28 @@ This is Norditech's product, designed from process knowledge. **Do not reproduce
 
 **Rule:** the PLC knows whatever it needs to keep sampling safely if the server disappears. Everything else lives in the app. **The app never changes the PLC program**, only validated parameters.
 
-### Fixed in the PLC "program" (from the hardware build)
-- IO mapping: valves, pumps, solenoids, flow, pressure and vacuum transmitters, room-system and UPS inputs.
-- Physical topology: banks, points per bank, analysers per bank, point-to-manifold assignment (it's plumbing).
+### 4.1 Production controller (decided 2026-12-02)
+- **Production stays on Allen-Bradley Logix.** The mine pays for the hardware, and AB gives the best acceptance and supportability. Our value is the software.
+- A soft PLC (CODESYS, WAGO or Beckhoff) is only a possible fallback for budget sites. Nothing in the design may depend on it.
+- `tbs-sim` stays bench-only. It is never promoted to a production controller.
+
+### 4.2 One standard PLC program (decided 2026-12-02)
+- **The same Logix program runs every install:** 1×10, 1×40, 2×20, 4×10 and so on. Bank arrangements are parameters, never code changes.
+- **Arrays are sized to the max:** `Bank[4]`, `Analyser[8]`, `Point[40]`, `Device[128]`, `Analog[32]`.
+- **"Option present" flags** cover the bag port, GC tap, crossover and each cal gas, per bank slot.
+- **IO layout rule:**
+  - **Point IO is fixed by point number.** Point N's selector valve and its purge flow/vacuum signals are always on the same IO, whichever bank the point belongs to. Example: IO-Link masters or valve terminals covering points 1–8, 9–16, … up to 40.
+  - **Bank IO is fixed by bank slot (1–4):** sample pump, sample flow/vacuum, analyser comms, cal gas solenoids, bag port, GC tap, purge pumps.
+  - **Point-to-bank assignment is a parameter.** Each bank takes a consecutive block of point numbers, in bank order (as §5 numbering already does).
+  - The contract's device, analog and analyser numbers follow the same rule (§6.6), so they never shift when the topology changes.
+- **Absent hardware must not fault.**
+  - In production, IO modules that the config doesn't use are inhibited. Whether the program can do this from parameters at runtime is **to be confirmed on a bench CompactLogix** (§12).
+  - In the sim, absent devices are modelled as disabled, never faulted.
+- **Program version:** the PLC reports its program version in a tag (`TBS_System.ProgramVersion`). The server refuses to activate a config package that expects a different program version (§15).
+- **One source of truth for the tag contract.** A contract definition file generates the Go types and is designed so that Logix L5X UDTs can be generated from it later (§6).
+
+### Fixed in the PLC program (the same for every install)
+- IO mapping by the IO layout rule above: valves, pumps, solenoids, flow, pressure and vacuum transmitters, room-system and UPS inputs.
 - Logic:
   - sequencer state machine;
   - manual mode with permissives and auto-return;
@@ -104,6 +136,7 @@ This is Norditech's product, designed from process knowledge. **Do not reproduce
 - Last-resort local alarm limits (decision pending; see §12). These drive a beacon or site flag if the server is down.
 
 ### Parameters (retained in the PLC, written by the app, validated by the PLC)
+- **Topology** (from 2026-12-02; draft in §6.5): banks fitted, point-to-bank assignment, purge pump group per point, analysers fitted per bank slot, options present per bank. This replaces the topology the M1–M5 sim took from the hardware build.
 - Point enabled, sequence order, priority (sample every N slots).
 - Dwell, stabilisation and read-window times.
 - Flow and vacuum fault thresholds and delays.
@@ -123,8 +156,9 @@ Rules for parameters:
 - Users, roles, audit trail, mine interface mappings.
 
 ### Config consistency
-- The app holds the master config with a **config version**.
+- The app holds the master config with a **config version**. From M5.5 it is the active signed config package (§15), not a file.
 - The PLC reports back the active version plus a checksum. The app compares them on every connect and flags a mismatch (PLC swap, lost retained memory).
+- The PLC also reports its program version. A mismatch with the active package is flagged, and the app never pushes parameters to a program they weren't built for.
 - On a cold start with invalid parameters, the PLC **keeps sampling on safe defaults** (all physical points enabled, default timings) and sets a `RunningDefaults` flag until the app pushes the config again.
 
 ---
@@ -132,6 +166,12 @@ Rules for parameters:
 ## 5. Site configuration model
 
 Everything topological is configuration. Nothing is hard-coded to 2×20.
+
+**Two kinds of settings (decided 2026-12-02; detail in §15):**
+- **Engineering config:** topology, device/IO mapping, tube lengths and bores, map geometry, analyser ranges, alarm philosophy and limits, interface mappings. It comes **only from a signed config package** installed with Engineer rights. Operators can never change device mapping.
+- **Operational settings:** point enable/disable, priority points, alarm levels *within the engineered limits*, shelving, notification lists. They are changed in the site HMI by role, with a full audit.
+
+The schema below is the engineering config as built in M0–M5. Today it also carries `enabled`, `priority` and the alarm levels. From M5.6 those values become the engineered defaults and limits, and the live values are operational settings layered on top.
 
 ```yaml
 version: 1                    # master config version, pushed to the PLC as ConfigVersion
@@ -202,7 +242,7 @@ site:
 
 Loading is strict: unknown fields are errors, and validation reports every problem with its path (e.g. `site.points[3].bank: unknown bank "C"`). Examples: `configs/1x40.yaml`, `2x20.yaml`, `4x10.yaml`.
 
-**Numbering.** Arrays in the tag contract are sized to the max (`Bank[4]`, `Analyser[8]`, `Point[40]`) with `Enabled` and assignment fields, as Logix prefers. Banks and analysers are numbered in config order. Point numbers are by bank then manifold port, each bank taking a block the size of its manifold: in a 2×20 site, bank B port 1 is point 21.
+**Numbering.** Arrays in the tag contract are sized to the max (`Bank[4]`, `Analyser[8]`, `Point[40]`) with `Enabled` and assignment fields, as Logix prefers. Banks and analysers are numbered in config order. Point numbers are by bank then manifold port, each bank taking a block the size of its manifold: in a 2×20 site, bank B port 1 is point 21. This already meets the IO layout rule for points (§4.2). Analysers, devices and instruments do not yet: they are numbered in config order, so their numbers shift with the topology. §6.6 gives the fixed numbering that replaces it.
 
 All ranges, switch points, timings and thresholds above are placeholders. Get the real values from the domain team.
 
@@ -212,7 +252,11 @@ All ranges, switch points, timings and thresholds above are placeholders. Get th
 
 This is the central artefact. It's written as Logix-style UDTs so it ports directly. Names are ours (clean-room).
 
-**The Go source of truth is `internal/contract`**: types, enum values, bit assignments, parameter limits and the checksum. The listing below is a summary. Conventions:
+**The Go source of truth is `internal/contract`**: types, enum values, bit assignments, parameter limits and the checksum. The listing below is a summary.
+
+**Single source of truth (decided 2026-12-02, built in M5.5):** a contract definition file (`internal/contract/contract.yaml`) holds the UDTs, members, types, comments, enums and bits. `go generate` produces the Go types from it. It is designed so that a later generator can emit Logix L5X UDTs and tag definitions from the same file. Hand-written Go keeps only behaviour: validation, the checksum and limits. Golden tests pin the generated layout and the checksum word order.
+
+Conventions:
 - Units are in member names (`Lpm`, `KPa`, `Ppm`, `Pct`, `S`, `Ms`, `Us`). Vacuum is kPa below atmospheric, as a positive number.
 - Bank, point, analyser and device *numbers* in DINT members are 1-based; 0 = none. Arrays are 0-based (point n is `TBS_Point[n-1]`).
 - `…Us` times are PLC wall-clock µs since the Unix epoch (UTC), as LINT.
@@ -224,6 +268,7 @@ This is the central artefact. It's written as Logix-style UDTs so it ports direc
 TBS_System
   Heartbeat          DINT    // increments every scan cycle (~1 s)
   ClockUs            LINT    // PLC wall clock, for skew checks
+  ProgramVersion     DINT    // standard program version (M5.5, §4.2); packages name the one they expect
   ConfigVersion      DINT    // of the active parameter block
   ConfigChecksum     DINT    // checksum of the active parameter block (§6.5)
   RunningDefaults    BOOL
@@ -393,6 +438,38 @@ TBS_PointParams
 - **Write path:** the app writes `TBS_ParamStage`, which is inert, then sends `WriteParams`. The PLC validates the whole block. If it passes, the PLC copies it to `TBS_ParamActive` and it takes effect at the next point change. If not, the result is `RejectedParams`.
 - **Validation** (`contract.Params.Validate`, run by both sides): each value against its write-guard limit, min ≤ max for the flow and vacuum bands, each fitted bank's `SeqOrder` a permutation of 1..n, and no unfitted point enabled.
 - **Checksum:** CRC-32 (IEEE, as in zlib) over the block encoded as 32-bit little-endian words. BOOL → 0/1, DINT → its bits, REAL → its IEEE 754 bits. Order: `Bank[0..3]` then `Point[0..39]`, members in declaration order. `ConfigVersion` is excluded, so the checksum describes content only. The Logix implementation must reproduce this exactly; golden values are pinned in `internal/contract` tests.
+
+**Topology parameters (draft for M5.5, §4.2).** Topology moves from the hardware build into the block, so one program serves every arrangement. The checksum covers the new members, in declaration order.
+
+```
+TBS_BankParams            // added members
+  Fitted             BOOL    // bank slot in use
+  AnalyserFitted     BOOL[2] // per slot; slot 1 must be fitted in a fitted bank
+  Options            DINT    // BankOption bits: BagIn, BagOut, GC, Crossover, CalZero, SpanCO,
+                             // SpanCO2, SpanCH4, AirAnalyserRm, AirPumpRm
+  CrossoverBank      DINT    // 0 = none
+  PurgePumps         DINT    // 1..4 fitted purge pumps in this slot
+
+TBS_PointParams           // added members
+  Fitted             BOOL    // a tube is connected to this point number
+  Bank               DINT    // 1..4; each bank's points are one consecutive block
+  PurgeGroup         DINT    // 1..PurgePumps of its bank
+```
+
+- **Validation adds:** at least one bank fitted; a fitted point lies in a fitted bank; each bank's points are one block, banks in order (unfitted spare ports may sit inside or between blocks); each fitted bank has at least one point, a slot-1 analyser and 1–4 purge pumps; purge groups exist in the bank; only known option bits; a crossover names another fitted bank. Unfitted points must have no bank and not be enabled.
+- **Applying a topology change** while the PLC is running is an open safety question (§12). Ordinary parameter changes keep their current rule: they take effect at the next point change.
+
+**As built (M5.5 step 1):** the members above are in `contract.yaml` (program version 2), and both sides validate them. The sample pump, purge pumps, inlet, analyser bypass, cooler and condensate pump are standard in every fitted bank, so they have no option bit. The checksum golden values changed with the new members and were re-checked against Python zlib.
+
+### 6.6 Fixed numbering (built in M5.5 step 1, §4.2)
+
+Numbers never depend on the topology, so the same IO is the same tag on every install:
+- **Point** N = `TBS_Point[N-1]` (unchanged).
+- **Analyser** in bank slot b, analyser slot s = number `2(b−1) + s`.
+- **Devices** (`TBS_Device[128]`): 1–40 are the point valves, device N being point N's valve. Bank slot b owns block `41 + 20(b−1)` to `60 + 20(b−1)`, with a fixed member order: sample pump, purge pumps 1–4, sample inlet, zero, span CO, span CO2, span CH4, analyser-room air, pump-room air, bag in, bag out, GC, crossover, analyser bypass, condensate pump, cooler, one spare. That runs to 120; 121–128 are spare.
+- **Analogs** (`TBS_Analog[32]`): bank slot b owns `1 + 6(b−1)` to `6b`: sample vacuum, mass flow, purge vacuum 1–4. Site-wide instruments start at 25: analyser-room temperature, then electrical-room temperature.
+- An absent item keeps its number, with `Kind = 0` (not fitted). It is disabled, never faulted.
+- **As built:** the numbering and the standard bank device block live in `internal/contract/numbering.go` (hand-written, with compile-time checks that the blocks fit), not yet in `contract.yaml`. Moving them into the definition file is a small follow-up when the L5X generator needs them. The config (`PlantDevices`, `PlantInstruments`, analyser numbers) and the sim PLC (`HardwareFromParams`) both use it.
 
 ---
 
@@ -608,11 +685,11 @@ Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quick
   - **Component maintenance:** inhibit an analyser or pump, with a distinct inhibited style.
 - **Leaving** maintenance mode needs confirmation and returns the bank to Auto.
 - **Audit:** every request is recorded: user, time, element, from → to, and the PLC result (accepted, refused with reason, or timed out).
-- **Permissions:** view, operate (maintenance) and configure-layout are separate. This brings minimal local users and roles forward into M5.
+- **Permissions:** view, operate (maintenance) and configure-layout are separate. This brings minimal local users and roles forward into M5. *Superseded by the role model in §18: maintenance control is Technician, layout overrides are Engineer only.*
 
 **Live data:** one subscription per page, sending only changes. The live feed moves from full state snapshots to changed sections, to suit slow site links. Comms loss is shown page-wide at once and on every element.
 
-**Layout as data (two layers):**
+**Layout as data (two layers):** *superseded from M5.5 by §17: the P&ID is generated from the config by a layout function per module type, and hand-placed layout files go away. The plant-hardware layer below stands, now numbered by §6.6.*
 - **Plant hardware, in the site config (PLC side):** each device and instrument has an ID, kind, bank, purge-pump point group, and **role**:
   - valves: point select, sample inlet, zero, span (with gas), reference air, bag in, bag out, GC select, crossover, analyser bypass;
   - pumps and equipment: sample, purge and condensate pumps, the cooler;
@@ -682,7 +759,7 @@ Defined in YAML, time-scalable (×1 to ×600) so slow events can be demoed quick
 - Read UPS status: AP9641 over SNMP (or Modbus TCP if supported) in production; simulated in the PoC.
 - On a low battery, do a clean server shutdown with the reason recorded.
 - On restart, record the gap as an event with its cause, and never back-fill.
-- An off-site heartbeat watchdog is a production concern (it alerts when the system goes silent). PoC: document only.
+- An off-site heartbeat watchdog is a production concern (it alerts when the system goes silent). PoC: document only. See §19 for all the alerting layers.
 
 ---
 
@@ -814,14 +891,14 @@ These are interpretations made in M5. The ones needing review are in §12.
   - **Interlocks** (refused with a reason code, shown to the operator in plain words): one gas source into the sample line at a time (point valves, cal and air valves, bag in, crossover); no sample pump unless the inlet and a source are open; an inhibited device can't be energised; nothing while a route holds the bank; nothing while tripped.
   - **Routes** (bag in, bag out, GC, cal) set every device in the bank for the path, run until `EndRoute`, and time out with the manual takeover (`ManualRemainingS`). A trip ends any route.
   - **Inhibit:** devices can be inhibited only in Manual/Maintenance, and leaving the takeover returns them all to service. Analysers can be inhibited in any mode and stay inhibited until returned; an inhibited analyser is excluded from readings, range selection and fault judgement, and the bank runs on the other one.
-- **Users and roles:**
+- **Users and roles** (*superseded by §18, planned for M5.6*):
   - Local users (bcrypt), sessions in an HttpOnly, SameSite=Strict cookie for 12 h (the token is stored hashed).
   - Roles: `view`, `operate` (device control, maintenance, routes, alarm actions), `configure` (config push), `admin` (all). Any role includes view.
   - `-public-view` (default on) lets anyone view without logging in; operating always needs a login.
   - On first start with no users, the server creates `admin` from `TBS_ADMIN_PASSWORD`, or generates a password and logs it once. `tbs-server useradd` adds users.
 - **Commands:** `POST /api/commands` takes config IDs and the session user, goes through the one command handshake, and waits for the ack. A refusal returns the PLC's reason in plain words; no ack returns 504. **Every outcome is audited** (user, time, target, from → to, reason, result), as are logins, config pushes and calibration records.
 - **Live feed:** a full `state` on connect, then `state_patch` messages with only the changed sections (lists keyed by ID).
-- **Mimic layout:** a per-bank layout file (`layouts/standard.yaml`) of nodes, pipes and a manifold generator, resolved by the server against the bank's config (`GET /api/layouts/{bank}`). Equipment a bank doesn't have is dropped or drawn as a fixed passthrough. The symbol catalogue (ports and how each symbol connects them on and off) drives both the renderer and the flow trace.
+- **Mimic layout** (*superseded by §17 in M5.5*): a per-bank layout file (`layouts/standard.yaml`) of nodes, pipes and a manifold generator, resolved by the server against the bank's config (`GET /api/layouts/{bank}`). Equipment a bank doesn't have is dropped or drawn as a fixed passthrough. The symbol catalogue (ports and how each symbol connects them on and off) drives both the renderer and the flow trace.
 - **Flow trace (HMI):** from the PLC-reported device states, forward from every source and backward from every sink, with dead-end branches pruned. Gas reaching a vent through a purge pump is purge flow. With stale data nothing is shown as flowing.
 - **Mimic page (`/mimic/:bank`):**
   - Symbols are our own, in an ISA-101 style: grey by default, colour only for flow and abnormal states. Filled legs show a valve's open path; a filled pump triangle means running. Faults get a red badge, inhibited items an amber hatch, held-by-maintenance items an `M`, pending requests a dashed cyan ring.
@@ -923,7 +1000,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Auto-push policy (§9, "App core as built"): push automatically on any mismatch, once per config per connection? Or only when the PLC reports `RunningDefaults`, with other mismatches needing an operator?
 - [ ] Comms-stale threshold: 5 s without a PLC heartbeat change. Command ack timeout: 5 s, with one rewrite of the same Seq.
 - [ ] Historian retention and compression (none set yet), and the tube-sample interval (60 s).
-- [ ] Users and roles (M5, review): local users, 12 h sessions, roles view/operate/configure/admin, public view on by default, bootstrap `admin`. Is public view acceptable on site networks? Password rules (minimum 8 characters), lockout, and whether sites need AD/LDAP.
+- [x] Users and roles (M5, review): local users, 12 h sessions, roles view/operate/configure/admin, public view on by default, bootstrap `admin`. **Answered 2026-12-02 by §18**: viewing never needs a login, named accounts only, five roles, PIN sign-on, inactivity timeout, AD/Entra later with a local fallback. Still open: PIN length and lockout rules.
 - [ ] Interlocks in the sim PLC (M5): one gas source at a time, no sample pump against a closed route, inhibited devices can't run, nothing during a route or trip. Are there others on real builds (e.g. cal gas only with the pump off)? Also: point valves, reference air, bag in and the crossover sit before the sample inlet, so with the inlet closed they're isolated from the cylinders. Should they still count as open sources then? (Raised in bench use: inlet closed, zero gas refused because the last point's valve was still open.)
 - [ ] Route timeout (M5): routes end with the manual takeover timeout. Should bag and cal routes have their own limits?
 - [ ] Equipment instrument limits and the 10 s on-delay (`sim/plc/hardware.go`): sample vacuum 70/85 kPa, mass flow 60/30 L/h, purge vacuum 85/92 kPa, room temperatures. Device fault delay 5 s.
@@ -936,10 +1013,29 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Balluff bench unit firmware version and REST write support.
 - [ ] Full IO list and P&ID from our hardware builds. This is the ground truth for the tag contract.
 
+**Standard program, packages and the Engineering Tool (2026-12-02)**
+- [x] **Topology change on a running PLC** (§6.5): **agreed 2026-12-02.** The PLC refuses it unless every bank is in Auto with no route (`RejectedMode` / `ReasonTopologyBusy`). It then stops all banks, sets outputs to the auto safe state, and runs the full restart sequence. The in-progress reading is discarded and one event is logged. *As built: applied at once when accepted, not at the next point change (the two can't both hold when the reading in progress is discarded).*
+- [ ] **PLC with no valid topology** (M5.5 decision, review): a PLC whose retained block has no usable topology (a swapped PLC) can't know what is plumbed. It reports `Unconfigured`, drives no outputs and samples nothing until the app pushes. A block with a good topology but bad values runs on safe default timings (`RunningDefaults`), as before. Is "sample nothing" right, or should the program carry a factory default topology?
+- [x] PoC package decisions (agreed 2026-12-02):
+  - The dev signing key lives in `~/.config/tbs-eng/`, never in git. The server trusts only keys in its `-trust` directory.
+  - `make server` packs `CONFIG` with the dev key and installs it on first start, so the bench never runs unsigned.
+  - The program version is one DINT that must match exactly. Revisit with real Logix releases.
+  - One Engineer may import, approve and activate. Separating requester from approver is a role rule for M5.6.
+- [ ] Bench CompactLogix: can the program inhibit unused IO modules from parameters at runtime, and does an inhibited module raise its own controller fault? Until confirmed, absent IO is ignored by the program, not inhibited.
+- [ ] Program version scheme: one DINT, exact match between package and PLC? Or major.minor, with a package accepting any minor at or above its own?
+- [ ] Standard design revision 1: confirm the bank module's equipment list, which items are options, and the IO grouping (IO-Link masters of 8 points? valve terminals?). The §6.6 numbering assumes up to 4 purge pumps per bank slot.
+- [ ] Spare manifold ports: are they unfitted point numbers (current numbering), or does every port in a bank's block always have a tube?
+- [ ] Signing: who holds the production signing key, on what (HSM, YubiKey, offline laptop), and how a site's trust list is installed and rotated. The PoC uses a dev Ed25519 key.
+- [ ] Two-person approval (§18): exactly which changes need it (safety-gas alarm levels, disabling a point, anything else?), can the requester approve their own change from another account, and how long does a pending request live?
+- [ ] Alarm limits envelope: for each profile and gas, which bounds may operators move a level within, and who sets them (Engineer in the package)?
+- [ ] Station permissions: how a station is identified (client certificate, fixed IP, registered device token), and who approves one.
+- [ ] Soft PLC fallback: which sites would qualify, and what would have to change (the contract stays the same).
+
 **Product**
 - [ ] Which states (QLD / NSW) we're targeting. Regulatory requirements differ.
-- [ ] Last-resort alarms in the PLC: yes or no, and which limits?
-- [ ] Target production controller (CompactLogix 5380?) and whether its firmware has an OPC UA server.
+- [ ] Last-resort alarms in the PLC: yes or no, and which limits? (§19 now assumes yes: layer 1.)
+- [x] Production controller family: **Allen-Bradley Logix** (decided 2026-12-02, §4.1).
+- [ ] Target controller model (CompactLogix 5380?) and whether its firmware has an OPC UA server.
 - [ ] ODVA question re a Logix tag-access client.
 - [ ] Mine interface data set v1 contents.
 - [ ] Pain-point list from ex-Simtars staff and field techs (what annoys them, what they work around, what they never use).
@@ -956,9 +1052,13 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 | M3 | Operator HMI v1 | Overview, point list and drawers, map (SVG), Coward triangle with trails, reading/gas age |
 | M4 | Alarms + state handling | Alarm engine; room trip, pump inhibit, UPS and comms-lost states with suppression; scenarios 7–11 |
 | M5 | Maintenance HMI | System Maintenance mimic (layout-as-data, flow-path highlighting, stale/pending/inhibited states); maintenance mode with pending→confirmed device control, bag in/out and manual cal workflows; users and roles (view/operate/configure); audit log; sim plant and contract additions |
+| M5.5 | Standard program + Engineering Tool demo | Contract generated from its definition file, with `ProgramVersion`, topology parameters and fixed numbering (§6.5–6.6); the sim PLC takes topology from parameters; P&ID generated from config (§17); signed config packages with import, verify, validate, diff, approve, activate, verify and rollback (§15); `tbs-eng` specs a system and exports a package (§16). Demo: spec 2×20, run a heating scenario, re-spec as 4×10, install it on the server, and the sim and HMI follow with no code changes. Example configs `1x10` (single analyser), `1x40`, `2x20` and `4x10` all load, validate, render and run |
+| M5.6 | Site access + operational settings + alerting | Roles Viewer/Operator/Technician/Site Admin/Engineer with username + PIN and an inactivity timeout to view-only (§18); station permissions; operational settings layer with audit and two-person approval (§15); audible HMI alarms and notifications with rosters (§19) |
 | M6 | Bag sampling + lab results | Bag workflow with QR label, result import, Ellicott with H2, analyser cross-check |
 | M7 | Real devices | S715 over Modbus and Balluff over REST bound to tags on the bench |
 | M8 | Feedback round | Put it in front of ex-Simtars staff and techs; build the QoL backlog |
+
+Order: M5.5 and M5.6 come before M6. Within M5.5 the steps are in §16.4.
 
 ---
 
@@ -972,9 +1072,14 @@ tbs/
   cmd/
     tbs-sim/            # sim PLC + process sim + device bindings
     tbs-server/         # supervisory app backend
+    tbs-eng/            # Norditech Engineering Tool (internal; never shipped)
   internal/
-    contract/           # tag contract types (shared), command codes, states
+    contract/           # tag contract: contract.yaml → generated types, command codes, states
     config/             # site config schema, validation, versioning
+    design/             # standard design revisions (embedded, versioned)
+    eng/                # Engineering Tool: spec → config, IO list, checklist
+    pid/                # P&ID layout functions per module type, overrides, binding checks
+    cfgpkg/             # config package format, Ed25519 signing and verification
     sim/
       plc/              # sequencer, modes, faults, restart, handshake
       process/          # plant model, scenarios
@@ -990,6 +1095,143 @@ tbs/
     historian/
     api/
   scenarios/            # YAML scenario files
-  configs/              # example site configs (1x40, 2x20, 4x10)
-  web/                  # React + Vite
+  configs/              # example site configs (1x10, 1x40, 2x20, 4x10)
+  specs/                # example Engineering Tool specs
+  keys/                 # trusted public keys (dev key for the PoC); private keys never in git
+  web/                  # React + Vite: site HMI (src/), Engineering Tool (eng/), shared P&ID renderer (src/pid/)
 ```
+
+---
+
+## 15. Engineering config, operational settings and config packages (decided 2026-12-02)
+
+### 15.1 Two kinds of settings
+- **Engineering config:**
+  - Covers topology, device/IO mapping, tube lengths and bores, map geometry, analyser ranges, alarm philosophy and limits, and interface mappings.
+  - Comes **only from a signed config package** (§15.3), installed with Engineer rights (§18).
+  - **Device mapping can never be changed by operators**, nor through any HMI screen.
+- **Operational settings:**
+  - Cover point enable/disable, priority points, alarm levels *within the engineered limits*, shelving, and notification lists.
+  - Changed in the site HMI by role (§18), each with a full audit: who, when, old value, new value, reason.
+  - **Two-person approval** for safety-gas alarm level changes and for disabling a point. One user requests; a Site Admin or Engineer approves.
+  - The package supplies their defaults and limits. Activating a new package keeps the operational settings that still fit within the new limits, and lists the ones it resets.
+
+### 15.2 Site server config lifecycle
+1. **Import** a package (Engineer).
+2. **Verify** its signature against the site's trusted keys. An unsigned or tampered package is refused and audited.
+3. **Validate** it: the config schema and rules, the P&ID binding check (§17), the parameter block against `contract.Params.Validate`, and the design revision and program version it expects.
+4. **Diff** it against the running version: topology, points, analysers, alarm limits and P&ID, in words a reviewer can check.
+5. **Approve** (Engineer).
+6. **Activate at a safe point**, between point changes. A topology change follows the PLC rule in §12 (open question).
+7. **Push** the parameters to the PLC through the one command path (`TBS_ParamStage` + `WriteParams`).
+8. **Verify** that the PLC reports the expected program version, config version and checksum. Only then does the package become the active version, and the HMI re-renders from it.
+
+- **History:** every imported package is kept with its state (imported, rejected, approved, active, superseded) and who moved it there, and when.
+- **Rollback** is re-activating a previous version, through the same approve, activate and verify steps. There is no other path.
+- A failed push or verify leaves the previous version active and raises an alarm.
+- Every step is audited (§18).
+
+### 15.3 Package format (PoC)
+- A `.tbspkg` file is a zip holding:
+  - `manifest.json`: format version, site ID and name, config version, design revision, expected program version, tool version, created by and when, and the SHA-256 of every other file;
+  - `config.yaml`: the engineering config;
+  - `pid.json`: the generated P&ID layout with the engineer's overrides applied (§17);
+  - `spec.yaml`: the Engineering Tool spec it came from;
+  - `params.json` (PLC parameter defaults), `io-list.csv` and `commissioning.md`, for people;
+  - `manifest.sig`: an Ed25519 signature over the exact `manifest.json` bytes, with the key ID.
+- The server recomputes the parameter block from `config.yaml`. It must match `params.json`, checksum included, or the package is refused.
+- **Keys:** the PoC uses a dev signing key. The private key lives outside the repo; the public key is in `keys/`. Tests generate throwaway keys. Production key custody is an open question (§12).
+
+## 16. Norditech Engineering Tool (decided 2026-12-02)
+
+A separate internal app, `tbs-eng`. It is never shipped to sites.
+
+### 16.1 What it does
+- **Configurator:**
+  - Choose a versioned **standard design revision** (`internal/design`), then the options and counts: number of banks, points per bank, analysers per bank (1–2), bag port, GC tap, cal gases.
+  - Specified items are drawn and bound. Unspecified items are left out, and their line is drawn straight through ("bypassed").
+- **Site details:** point names, tube lengths and bores, map positions, analyser ranges, alarm levels and limits.
+- **Generated from the one spec:**
+  - the engineering config;
+  - the P&ID layout (§17);
+  - the IO list, following the IO layout rule (§4.2);
+  - the PLC parameter defaults;
+  - the commissioning checklist;
+  - the as-built P&ID export (SVG, and PDF by printing it);
+  - the BOM (later, not in the PoC).
+- **Validation:** at most 40 points, consecutive numbering per bank, required fields, and every value within the design revision's envelope.
+- **Sim test:** run the candidate config against `tbs-sim` scenarios, flat out, before export. It reports bank states, events and alarms, and fails on unexpected faults.
+- **Export** a signed package (§15.3). Every package records its design revision.
+
+### 16.2 Where it lives
+- **Backend:** `cmd/tbs-eng` (port :8092), using `internal/design`, `internal/eng`, `internal/pid`, `internal/cfgpkg`, `internal/config`, `internal/contract` and the sim runner for sim tests.
+- **Frontend:** a second Vite entry inside `web/` (`web/eng/`, built to `web/dist-eng/`). It shares `web/src/pid/` (the P&ID symbols and renderer) and the UI basics with the site HMI. A single npm package keeps one React and one test setup, and the site build never includes Engineering Tool code.
+- **Shared with the site server:** the contract, the config schema and validation, the P&ID layout functions and binding check, and package verification. Both sides run the same code, so what the engineer previewed is what the site shows.
+
+### 16.3 Demo story (M5.5)
+1. Spec a 2×20 system in `tbs-eng`.
+2. Run a heating scenario (§8 scenario 2, new in M5.5) in `tbs-sim`.
+3. Change the spec to 4×10 and export a signed package.
+4. Import it on `tbs-server`, review the diff, approve, activate.
+5. The sim PLC takes the new parameters, and the HMI re-renders: P&ID, map, point list. No code changes.
+
+The bench sim plant is built with the full standard hardware (4 bank slots, 2 analysers each, every option), so that only the parameters decide what is in use. The sim plant's tube-to-manifold plumbing follows the PLC's active topology, standing in for a technician re-plumbing the bench. That is a sim-only shortcut, recorded here so nobody mistakes it for PLC behaviour.
+
+### 16.4 Order of work (approved 2026-12-02)
+1. ✅ Contract definition file and generator; `ProgramVersion`; topology parameters; fixed numbering (§6.5–6.6). Config numbering, sim PLC, plant and app follow. Add `configs/1x10.yaml` (single analyser). *Done: see §16.5.*
+2. Sim PLC takes topology from parameters, with the topology-change rule once agreed (§12). Full standard bench plant.
+3. P&ID layout functions in `internal/pid`, replacing `layouts/standard.yaml`, with the binding check and overrides. The site HMI renders them through `web/src/pid/`.
+4. `internal/cfgpkg`: package build, sign, verify; dev key tooling.
+5. Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages.
+6. `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test.
+7. `tbs-eng` backend and UI: configurator, site details, preview with overrides, outputs, sim test, export.
+8. Heating scenario and the end-to-end demo test (spec → package → server → sim → HMI), plus README.
+
+### 16.5 Step 1 as built
+
+- **Contract:** `internal/contract/contract.yaml` → `zz_generated.go` via `internal/contract/def` (`go generate ./internal/contract`). A test regenerates in memory and fails if the file is stale. `ProgramVersion` = 2; `System` gains `ProgramVersion` and `Unconfigured`; `ReasonTopologyBusy` = 12; `BankOption` bits.
+- **Config:** a bank's `options: {bag_port, cal: [...]}` (default: everything) gives its option bits. The GC tap still comes from `gc_pod` and the crossover from `plant.crossover`. A `cal_gases` cylinder for an inlet the bank doesn't have is an error. `Params()` fills the topology members.
+- **Sim PLC:** `plc.New(retained, warm)` has no hardware argument; `HardwareFromParams` derives everything from the active block. Retained block valid → runs it; topology good but values bad → safe default timings (`RunningDefaults`); no usable topology → `Unconfigured` (§12). The PLC no longer imports `internal/config`.
+- **Sim:** `-defaults` keeps the topology and loses the values; the new `-blank` starts with no retained block (a swapped PLC).
+- **App:** config sync shows `Unconfigured` and the program version. It never pushes, automatically or on request, to a PLC running a different program version (`ErrProgramVersion`, HTTP 409, audited). The HMI banner shows both as bad states. The watcher logs one event when the PLC's topology changes.
+- **Interim:** the bench plant is still built from the site config, and the mimic still uses `layouts/standard.yaml`, now with the cal, air and bag inlets optional. Both are replaced in steps 2 and 3.
+- **Housekeeping:** the five duplicate scenario files at the repo root are gone.
+
+## 17. P&ID screens are generated from config (decided 2026-12-02)
+
+- **Never hand-drawn.** A bank is a module: a manifold with N point valves, the sample pump with flow and vacuum, 1–2 analysers, cal gas solenoids, the bag port and the GC tap. A site overview composes the banks plus purge, power and room status, UPS and comms.
+- **Layout:** a hand-written layout function per module type (`internal/pid`), not a general auto-layout engine. It produces nodes and pipes for the existing symbol catalogue. The flow trace (`web/src/lib/flow.ts`) is unchanged.
+- **Rendering:** React SVG symbol components (`web/src/pid/`). The same renderer serves the Engineering Tool preview and the site HMI.
+- **Bound by construction:** each symbol is created from a device in the config, so it can't be unbound. A validation check proves that every device is on screen and every symbol is bound.
+- **Bypassed options:** equipment the spec leaves out is not drawn; its line runs straight through.
+- **Overrides:** engineers can nudge symbols, add annotations and reorder points. Overrides are stored on top of the generated layout, keyed by stable node IDs. Bindings stay locked to the config. Overrides survive regeneration where their node still exists; the rest are reported and dropped.
+- **Ancillary devices:** odd or site-specific devices go in a generic "ancillary devices" panel rather than on the drawing.
+
+## 18. User access (decided 2026-12-02; M5.6)
+
+- **Named accounts only.** No shared logins.
+- **Roles:**
+  - **Viewer:** no login. Read-only, always visible.
+  - **Operator:** acknowledge and shelve alarms, sample a point now, bag samples, notes.
+  - **Technician:** manual mode, devices, calibration, tube fault reset, operational settings within limits.
+  - **Site Admin:** site user management, second approval, alarm levels within limits.
+  - **Engineer:** config package install and activation. Norditech staff only; a unique account per site.
+- **Viewing never requires a login.** Logging out or timing out returns to view-only, never to a login screen.
+- **Sign-on:** username and PIN. Privileged actions ask for the PIN again. Inactivity returns the station to Viewer.
+- **Station permissions:** control actions only from approved stations. Remote access is view-only by default.
+- **Passwords and PINs:**
+  - Users change their own. A Site Admin resets site users. Norditech manages Engineer accounts.
+  - Recovery is a Norditech one-time reset procedure. There is no universal backdoor.
+- Optional AD/Entra sign-on later, always with a local-account fallback. Not in the PoC.
+- **Audit:** sign-ons, failures, role changes, resets, config activations, and every control action.
+
+## 19. Alerting layers (decided 2026-12-02)
+
+1. **PLC last-resort limits:** a local beacon/siren and a site PLC flag. They work without the server.
+2. **Server alarm engine:**
+   - The alarm model built in M4: states, priorities, shelving, flood suppression.
+   - Audible alarms at HMI stations (M5.6). Browsers block autoplay after a reboot, so a station shows a clear "click to enable sound" state until it is armed, and that state is itself visible.
+   - Notifications by SMS, email and webhook, with rosters and escalation (M5.6). A failed notification is itself an alarm.
+   - A remote "acknowledged, responding" reply is fine. Clearing and shelving happen only at the HMI.
+3. **Mine control room** via the site PLC interface: publish alarm states and priorities (§9 mine interface).
+4. **Off-site "system silent" watchdog:** a production concern; document only.

@@ -137,6 +137,13 @@ func (w *Watcher) Diff(now time.Time, cur contract.Tags) []Event {
 		}
 	}
 	flag("RunningDefaults", ps.RunningDefaults, cs.RunningDefaults, false)
+	flag("Unconfigured", ps.Unconfigured, cs.Unconfigured, false)
+	if ps.ProgramVersion != cs.ProgramVersion && ps.ProgramVersion != 0 {
+		add(Event{Kind: KindSystem, Level: slog.LevelWarn, Msg: fmt.Sprintf("ProgramVersion %d → %d", ps.ProgramVersion, cs.ProgramVersion)})
+	}
+	if !prev.ParamActive.SameTopology(&cur.ParamActive) && prev.System.Heartbeat != 0 {
+		add(Event{Kind: KindSystem, Level: slog.LevelWarn, Msg: "PLC topology changed: all banks restarting"})
+	}
 	flag("AppHeartbeatOK", ps.AppHeartbeatOK, cs.AppHeartbeatOK, true)
 	flag("RoomHazPowerOK", ps.RoomHazPowerOK, cs.RoomHazPowerOK, true)
 	flag("RoomSamplePumpPermit", ps.RoomSamplePumpPermit, cs.RoomSamplePumpPermit, true)

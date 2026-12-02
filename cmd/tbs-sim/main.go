@@ -37,7 +37,8 @@ func run() error {
 		duration     = flag.Duration("duration", 0, "sim time to run (default: the scenario's duration; forever without one)")
 		status       = flag.Duration("status", 10*time.Minute, "sim time between status summaries; 0 = off")
 		cold         = flag.Bool("cold", false, "cold start: run the restart sequence before sampling")
-		defaults     = flag.Bool("defaults", false, "start the PLC on safe defaults, as after a PLC swap")
+		defaults     = flag.Bool("defaults", false, "start the PLC on safe default timings (retained values lost, topology kept)")
+		blank        = flag.Bool("blank", false, "start the PLC with no retained parameters, as after a PLC swap: unconfigured until the app pushes")
 		listen       = flag.String("listen", ":8091", "tag server address for the app (PoC tag protocol at /tags); empty = off")
 		fakeApp      = flag.String("fake-app", "auto", "keep the app heartbeat alive without an app: on, off, or auto (on only when -listen is empty)")
 		verbose      = flag.Bool("v", false, "also log every point selection")
@@ -104,6 +105,7 @@ func run() error {
 		Start:    start,
 		Cold:     *cold,
 		Defaults: *defaults,
+		Blank:    *blank,
 		FakeApp:  fake,
 		OnEvent: func(e sim.Event) {
 			attrs := []any{"t", clock(e.Elapsed), "kind", e.Kind}

@@ -91,6 +91,9 @@ type ConfigState struct {
 	PLCVersion      int32     `json:"plc_version"`
 	PLCChecksum     string    `json:"plc_checksum"`
 	RunningDefaults bool      `json:"running_defaults"`
+	Unconfigured    bool      `json:"unconfigured"`    // PLC has no valid topology: sampling nothing
+	ProgramVersion  int32     `json:"program_version"` // PLC's standard program version
+	AppProgram      int32     `json:"app_program"`     // program version the app's config was built for
 	InSync          bool      `json:"in_sync"`
 	Mismatch        string    `json:"mismatch,omitempty"`
 	AutoPush        bool      `json:"auto_push"`

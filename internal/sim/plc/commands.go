@@ -66,12 +66,24 @@ func (p *PLC) exec(c contract.Cmd) (contract.CmdResult, int32) {
 		p.tube[c.Point-1] = tubeRT{}
 		return ok, reasonNone
 	case contract.CmdWriteParams:
-		if errs := p.tags.ParamStage.Validate(&p.hw.Topology); len(errs) > 0 {
+		stage := p.tags.ParamStage
+		if errs := stage.Validate(); len(errs) > 0 {
 			return rejParams, int32(len(errs))
+		}
+		if p.tags.System.Unconfigured || !stage.SameTopology(&p.tags.ParamActive) {
+			// A new topology (PLAN.md §12): only with every bank in Auto and
+			// no route, then a full restart on the new plumbing.
+			for _, b := range p.bank {
+				if b != nil && (b.mode != contract.ModeAuto || b.route != 0) {
+					return rejMode, contract.ReasonTopologyBusy
+				}
+			}
+			p.applyTopology(stage)
+			return ok, reasonNone
 		}
 		// Point timings are latched at each point select, so a running read
 		// window is never changed.
-		p.tags.ParamActive = p.tags.ParamStage
+		p.tags.ParamActive = stage
 		p.tags.System.RunningDefaults = false
 		return ok, reasonNone
 	case contract.CmdRouteBagIn, contract.CmdRouteBagOut, contract.CmdRouteToGC, contract.CmdStartCalRoute:

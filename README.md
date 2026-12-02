@@ -56,7 +56,10 @@ Example configs:
 
 - `configs/2x20.yaml`: 2 banks of 20 points;
 - `configs/1x40.yaml`: 1 bank of 40;
-- `configs/4x10.yaml`: 4 banks of 10.
+- `configs/4x10.yaml`: 4 banks of 10 (banks C and D have one analyser);
+- `configs/1x10.yaml`: 1 bank of 10 with one analyser and no pump-room air inlet.
+
+Every arrangement runs on the same simulated PLC program: the topology is part of the parameter block the server pushes (PLAN.md §4.2).
 
 All the flags are listed by `go run ./cmd/tbs-sim -h` and `go run ./cmd/tbs-server -h`.
 
@@ -152,6 +155,12 @@ The PLC allows only one gas source into a bank's sample line at a time. Sources 
 
 On the mimic, the valve named in a refusal gets an amber outline, and clicking its ID in the message selects it. A tube, cylinder or air inlet whose valve is open while nothing flows from it shows a coloured ring. Hover over any symbol to see its device ID. Point select valves are in the manifold, under each numbered tube.
 
+### A PLC with no parameters samples nothing
+
+The PLC learns its topology (which points belong to which bank, what equipment is fitted) from the parameters the server pushes. `tbs-sim -blank` starts it as if it had just been swapped: *unconfigured*, every output off, nothing sampled. The server pushes the site's parameters as soon as it connects (unless `-auto-push=false`), and the banks then start their restart purge. `tbs-sim -defaults` instead keeps the topology but loses the timings, so it samples on safe defaults until the push.
+
+A topology change (a different bank arrangement) is accepted only with every bank in Auto and no route running. The PLC then stops everything and restarts all banks with a full purge.
+
 ### Pending is normal
 
 Device requests on the mimic stay *pending* until the PLC has accepted them **and** reported the new state. The HMI never shows a change before the PLC does. If the PLC refuses, the reason is shown; if it doesn't answer, you're told it may not have happened.
@@ -173,4 +182,5 @@ make check      # formatting, go vet, then the tests: what CI should run
 | `scenarios/`                      | Sim scenarios.                                                                                   |
 | `layouts/`                        | Maintenance mimic layouts.                                                                       |
 | `internal/`                       | The Go code; [CLAUDE.md](CLAUDE.md) has a map.                                                    |
+| `internal/contract/contract.yaml` | The PLC tag contract. Edit it, then `go generate ./internal/contract`.                           |
 | `web/`                            | The HMI (React, Vite, TypeScript).                                                               |

@@ -39,7 +39,11 @@ export function conditions(conn: ConnStatus, s: State | null): Condition[] {
     });
   }
   if (s.ups.bypass) out.push({ level: "warn", text: "UPS in bypass" });
-  if (s.config.running_defaults) {
+  if (s.config.program_version !== s.config.app_program && s.plc.comms_ok) {
+    out.push({ level: "bad", text: `PLC runs program v${s.config.program_version}; this site configuration is for v${s.config.app_program}. Parameters are not pushed.` });
+  } else if (s.config.unconfigured) {
+    out.push({ level: "bad", text: "PLC is unconfigured (no topology): nothing is being sampled" });
+  } else if (s.config.running_defaults) {
     out.push({ level: "warn", text: "PLC is running on safe defaults (no site configuration loaded)" });
   } else if (!s.config.in_sync && s.config.mismatch) {
     out.push({ level: "warn", text: `Configuration mismatch: ${s.config.mismatch}` });

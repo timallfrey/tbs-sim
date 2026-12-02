@@ -47,11 +47,18 @@ func newBench(t *testing.T, defaults, autoPush bool) *bench {
 // newBenchStore is newBench with a given (possibly pre-filled) store.
 func newBenchStore(t *testing.T, defaults, autoPush bool, store *historian.Memory) *bench {
 	t.Helper()
+	return newBenchWith(t, sim.Options{Defaults: defaults}, autoPush, store)
+}
+
+// newBenchWith runs the 2x20 config with the given sim options.
+func newBenchWith(t *testing.T, so sim.Options, autoPush bool, store *historian.Memory) *bench {
+	t.Helper()
 	cfg, err := config.Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := sim.New(sim.Options{Config: cfg, Defaults: defaults, Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	so.Config, so.Start = cfg, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s, err := sim.New(so)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +122,23 @@ func (b *bench) hasEvent(kind, substr string) bool {
 		}
 	}
 	return false
+}
+
+// A swapped PLC has no topology: the app sees it unconfigured, pushes the
+// site's block (topology included), and the PLC starts its restart sequence.
+func TestBlankPLCConfiguredByApp(t *testing.T) {
+	b := newBenchWith(t, sim.Options{Blank: true}, true, historian.NewMemory())
+	b.waitFor("config pushed and in sync", 5*time.Second, func() bool {
+		cs := b.app.State().Config
+		return cs.InSync && !cs.Unconfigured && cs.ProgramVersion == contract.ProgramVersion
+	})
+	if !b.hasEvent("config", "unconfigured") {
+		t.Error("no event for the unconfigured PLC")
+	}
+	tg := b.sim.PLC().Snapshot()
+	if !tg.Bank[1].Enabled || tg.Point[20].Bank != 2 {
+		t.Errorf("PLC topology after push: bank 2 %v, point 21 in bank %d", tg.Bank[1].Enabled, tg.Point[20].Bank)
+	}
 }
 
 func TestAutoPushAndRecording(t *testing.T) {

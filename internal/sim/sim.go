@@ -27,9 +27,12 @@ type Options struct {
 	// Cold starts the PLC with the restart sequence instead of sampling.
 	// A scenario's own start setting applies when this is false.
 	Cold bool
-	// Defaults starts the PLC on safe defaults instead of the config's
-	// parameters, as after a PLC swap.
+	// Defaults starts the PLC on safe default timings: its retained block
+	// keeps the config's topology but its values are lost.
 	Defaults bool
+	// Blank starts the PLC with no retained block at all, as after a PLC
+	// swap: it is Unconfigured and samples nothing until the app pushes one.
+	Blank bool
 	// FakeApp keeps the app heartbeat alive, standing in for the app until
 	// one connects (M2). Without it, manual mode is refused, as it should be.
 	FakeApp bool
@@ -82,14 +85,17 @@ func New(o Options) (*Sim, error) {
 	if err != nil {
 		return nil, err
 	}
-	if o.Defaults {
+	switch {
+	case o.Blank:
 		params = nil
+	case o.Defaults:
+		params.ConfigVersion = 0 // fails validation; the topology survives
 	}
 
 	s := &Sim{
 		cfg:     o.Config,
 		scen:    o.Scenario,
-		plc:     plc.New(plc.HardwareFromConfig(o.Config), params, warm),
+		plc:     plc.New(params, warm),
 		plant:   process.New(o.Config, seed, o.Start),
 		start:   o.Start,
 		now:     o.Start,

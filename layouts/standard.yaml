@@ -1,7 +1,8 @@
 # Standard System Maintenance mimic for one bank's analyser-room plant.
 # Applies to any bank: {bank} becomes the bank ID; the manifold is generated
-# from the bank's points and purge groups; the GC and crossover appear only
-# where the bank has them. Coordinates are SVG user units (y down).
+# from the bank's points and purge groups; the GC, crossover, bag ports and
+# cal/air inlets appear only where the bank has them (options).
+# Superseded by generated P&IDs in M5.5 (PLAN.md §17). Coordinates are SVG user units (y down).
 #
 # Valve3 ports: c common, a energised, b de-energised. Canonical (rotation
 # 0): c left, a right, b bottom. Rotation turns clockwise: 90 puts c on top,
@@ -36,14 +37,14 @@ nodes:
   - {id: lbl-env, symbol: label, x: 1250, y: 610, label: "Environment"}
 
   # Sample line: header or bag in, reference air, sample vacuum, crossover, pump
-  - {id: v-bagin, symbol: valve3, x: 60, y: 480, rotation: 180, label: "Bag in", bind: {device: "{bank}-BAG-IN"}}
-  - {id: bag-in, symbol: bag_in, x: 20, y: 545, label: "Bag in"}
+  - {id: v-bagin, symbol: valve3, optional: true, passthrough: [c, b], x: 60, y: 480, rotation: 180, label: "Bag in", bind: {device: "{bank}-BAG-IN"}}
+  - {id: bag-in, symbol: bag_in, requires: v-bagin, x: 20, y: 545, label: "Bag in"}
   - {id: j-air1, symbol: junction, x: 130, y: 480}
-  - {id: v-air-ar, symbol: valve2, x: 130, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-AR"}}
-  - {id: air-ar, symbol: air_inlet, x: 85, y: 585, label: "Analyser-room air", bind: {calgas: air_analyser_room}}
+  - {id: v-air-ar, symbol: valve2, optional: true, x: 130, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-AR"}}
+  - {id: air-ar, symbol: air_inlet, requires: v-air-ar, x: 85, y: 585, label: "Analyser-room air", bind: {calgas: air_analyser_room}}
   - {id: j-air2, symbol: junction, x: 190, y: 480}
-  - {id: v-air-pr, symbol: valve2, x: 190, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-PR"}}
-  - {id: air-pr, symbol: air_inlet, x: 160, y: 615, label: "Pump-room air", bind: {calgas: air_pump_room}}
+  - {id: v-air-pr, symbol: valve2, optional: true, x: 190, y: 530, rotation: 90, label: "", bind: {device: "{bank}-AIR-PR"}}
+  - {id: air-pr, symbol: air_inlet, requires: v-air-pr, x: 160, y: 615, label: "Pump-room air", bind: {calgas: air_pump_room}}
   - {id: j-pt, symbol: junction, x: 250, y: 480}
   - {id: pt-sample, symbol: gauge, x: 250, y: 410, label: "Sample vacuum", bind: {instrument: "{bank}-PT-SAMPLE"}}
   - {id: j-cross, symbol: junction, x: 310, y: 480}
@@ -54,21 +55,21 @@ nodes:
   # Gas select: sample inlet, zero and span cylinders
   - {id: v-inlet, symbol: valve2, x: 450, y: 480, label: "Sample inlet", bind: {device: "{bank}-SAMPLE-INLET"}}
   - {id: j-zero, symbol: junction, x: 530, y: 480}
-  - {id: v-zero, symbol: valve2, x: 530, y: 540, rotation: 90, bind: {device: "{bank}-ZERO"}}
-  - {id: cyl-zero, symbol: cylinder, x: 530, y: 600, label: "Zero", bind: {calgas: zero}}
+  - {id: v-zero, symbol: valve2, optional: true, x: 530, y: 540, rotation: 90, bind: {device: "{bank}-ZERO"}}
+  - {id: cyl-zero, symbol: cylinder, requires: v-zero, x: 530, y: 600, label: "Zero", bind: {calgas: zero}}
   - {id: j-co, symbol: junction, x: 590, y: 480}
-  - {id: v-co, symbol: valve2, x: 590, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CO"}}
-  - {id: cyl-co, symbol: cylinder, x: 590, y: 600, label: "CO span", bind: {calgas: span_co}}
+  - {id: v-co, symbol: valve2, optional: true, x: 590, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CO"}}
+  - {id: cyl-co, symbol: cylinder, requires: v-co, x: 590, y: 600, label: "CO span", bind: {calgas: span_co}}
   - {id: j-co2, symbol: junction, x: 650, y: 480}
-  - {id: v-co2, symbol: valve2, x: 650, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CO2"}}
-  - {id: cyl-co2, symbol: cylinder, x: 650, y: 600, label: "CO2 span", bind: {calgas: span_co2}}
+  - {id: v-co2, symbol: valve2, optional: true, x: 650, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CO2"}}
+  - {id: cyl-co2, symbol: cylinder, requires: v-co2, x: 650, y: 600, label: "CO2 span", bind: {calgas: span_co2}}
   - {id: j-ch4, symbol: junction, x: 710, y: 480}
-  - {id: v-ch4, symbol: valve2, x: 710, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CH4"}}
-  - {id: cyl-ch4, symbol: cylinder, x: 710, y: 600, label: "CH4 span", bind: {calgas: span_ch4}}
+  - {id: v-ch4, symbol: valve2, optional: true, x: 710, y: 540, rotation: 90, bind: {device: "{bank}-SPAN-CH4"}}
+  - {id: cyl-ch4, symbol: cylinder, requires: v-ch4, x: 710, y: 600, label: "CH4 span", bind: {calgas: span_ch4}}
 
   # Conditioning: bag out, cooler + condensate, flow, GC select, bypass
-  - {id: v-bagout, symbol: valve3, x: 790, y: 464, rotation: 270, label: "Bag out", bind: {device: "{bank}-BAG-OUT"}}
-  - {id: bag-out, symbol: bag_out, x: 790, y: 395, label: "Bag out"}
+  - {id: v-bagout, symbol: valve3, optional: true, passthrough: [c, b], x: 790, y: 464, rotation: 270, label: "Bag out", bind: {device: "{bank}-BAG-OUT"}}
+  - {id: bag-out, symbol: bag_out, requires: v-bagout, x: 790, y: 395, label: "Bag out"}
   - {id: cooler, symbol: cooler, x: 880, y: 480, label: "Gas cooler", bind: {device: "{bank}-COOLER"}}
   - {id: condensate, symbol: condensate_pump, x: 880, y: 545, label: "Condensate", bind: {device: "{bank}-CONDENSATE"}}
   - {id: drain, symbol: drain, x: 880, y: 600, label: "Drain"}

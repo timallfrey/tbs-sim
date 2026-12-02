@@ -321,7 +321,8 @@ func (s *Service) onUpdate(ctx context.Context, u plcclient.Update) {
 	s.tubeSamples(at, &t)
 
 	if commsUp || prev.ConfigVersion != t.System.ConfigVersion ||
-		prev.ConfigChecksum != t.System.ConfigChecksum || prev.RunningDefaults != t.System.RunningDefaults {
+		prev.ConfigChecksum != t.System.ConfigChecksum || prev.RunningDefaults != t.System.RunningDefaults ||
+		prev.Unconfigured != t.System.Unconfigured || prev.ProgramVersion != t.System.ProgramVersion {
 		s.checkConfig(ctx)
 	}
 	s.syncAlarms()

@@ -21,9 +21,15 @@ func (s *Service) checkConfig(ctx context.Context) {
 	want := s.params
 	cs := &s.cfgState
 	cs.PLCVersion, cs.PLCChecksum, cs.RunningDefaults = sys.ConfigVersion, checksumHex(sys.ConfigChecksum), sys.RunningDefaults
+	cs.Unconfigured, cs.ProgramVersion, cs.AppProgram = sys.Unconfigured, sys.ProgramVersion, contract.ProgramVersion
 
 	mismatch := ""
 	switch {
+	case sys.ProgramVersion != contract.ProgramVersion:
+		// Never push parameters to a program they weren't built for (PLAN.md §4.2).
+		mismatch = fmt.Sprintf("PLC runs program v%d; this config is for program v%d", sys.ProgramVersion, contract.ProgramVersion)
+	case sys.Unconfigured:
+		mismatch = "PLC is unconfigured (no topology): sampling nothing"
 	case sys.RunningDefaults:
 		mismatch = "PLC is running on safe defaults"
 	case sys.ConfigVersion != want.ConfigVersion:
@@ -44,12 +50,18 @@ func (s *Service) checkConfig(ctx context.Context) {
 	s.changed()
 
 	key := cs.AppChecksum + fmt.Sprint(want.ConfigVersion)
-	if !cs.InSync && s.o.AutoPush && !s.pushing && s.pushedKey != key {
+	if !cs.InSync && s.o.AutoPush && !s.pushing && s.pushedKey != key && programOK(sys) {
 		s.pushedKey = key // one automatic attempt per config per connection
 		s.pushing = true
 		go s.push(context.WithoutCancel(ctx), "automatic: "+mismatch)
 	}
 }
+
+// ErrProgramVersion is returned when the PLC runs a different standard
+// program from the one the config was built for.
+var ErrProgramVersion = errors.New("PLC program version differs from the config's: not pushed")
+
+func programOK(sys *contract.System) bool { return sys.ProgramVersion == contract.ProgramVersion }
 
 // PushConfig pushes the master config's parameters now.
 func (s *Service) PushConfig(ctx context.Context, reason string) (contract.CmdAck, error) {
@@ -57,6 +69,10 @@ func (s *Service) PushConfig(ctx context.Context, reason string) (contract.CmdAc
 	if s.pushing {
 		s.mu.Unlock()
 		return contract.CmdAck{}, ErrPushInProgress
+	}
+	if !programOK(&s.tags.System) {
+		s.mu.Unlock()
+		return contract.CmdAck{}, ErrProgramVersion
 	}
 	s.pushing = true
 	s.mu.Unlock()

@@ -65,6 +65,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestExampleConfigs(t *testing.T) {
 	want := map[string]struct{ banks, analysers, points int }{
+		"1x10.yaml": {1, 1, 10},
 		"1x40.yaml": {1, 2, 40},
 		"2x20.yaml": {2, 4, 40},
 		"4x10.yaml": {4, 6, 40},
@@ -129,9 +130,11 @@ func TestAnalyserNumbering4x10(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Fixed by bank slot (PLAN.md §6.6): bank D slot 1 is 2×3+1 = 7, even
+	// though bank C before it has only one analyser.
 	d := c.Bank("D")
-	if d.Number != 4 || d.Analysers[0].Number != 6 || d.Analysers[0].Slot != 1 {
-		t.Errorf("bank D number %d, analyser number %d slot %d; want 4, 6, 1",
+	if d.Number != 4 || d.Analysers[0].Number != 7 || d.Analysers[0].Slot != 1 {
+		t.Errorf("bank D number %d, analyser number %d slot %d; want 4, 7, 1",
 			d.Number, d.Analysers[0].Number, d.Analysers[0].Slot)
 	}
 	if hi := c.Bank("B").Analysers[1]; hi.Number != 4 || hi.Slot != 2 {
@@ -359,6 +362,7 @@ func TestPlantDevices(t *testing.T) {
 	}{
 		// per bank: point valves + sample pump + purge pumps + 13 others (no GC/crossover);
 		// analogs: per bank 2 + purge groups, plus 2 room temperatures.
+		{"1x10", 10 + 1 + 1 + 11, 2 + 1 + 2}, // no pump-room air
 		{"1x40", 40 + 1 + 4 + 12, 2 + 4 + 2},
 		{"2x20", 2 * (20 + 1 + 2 + 12), 2*(2+2) + 2},
 		{"4x10", 4*(10+1+1+12) + 1, 4*(2+1) + 2}, // bank A has the GC
@@ -371,10 +375,12 @@ func TestPlantDevices(t *testing.T) {
 		if len(ds) != tc.devices || len(as) != tc.analogs {
 			t.Errorf("%s: %d devices, %d instruments; want %d, %d", tc.name, len(ds), len(as), tc.devices, tc.analogs)
 		}
-		for i, d := range ds {
-			if d.Number != i+1 {
-				t.Fatalf("%s: device %s numbered %d at %d", tc.name, d.ID, d.Number, i)
+		seen := map[int]bool{}
+		for _, d := range ds {
+			if d.Number < 1 || d.Number > 128 || seen[d.Number] {
+				t.Fatalf("%s: device %s numbered %d", tc.name, d.ID, d.Number)
 			}
+			seen[d.Number] = true
 		}
 	}
 	cfg, _ := Load(filepath.Join("..", "..", "configs", "2x20.yaml"))
@@ -390,6 +396,18 @@ func TestPlantDevices(t *testing.T) {
 	}
 	if cfg.Device("A-GC") != nil {
 		t.Error("2x20 has no GC pod but a GC valve exists")
+	}
+	// The IO layout rule: numbers depend on point number and bank slot only.
+	for id, n := range map[string]int{"PV-P05": 5, "PV-P21": 21, "A-SAMPLE-PUMP": 41, "A-PURGE-2": 43,
+		"B-SAMPLE-PUMP": 61, "B-SPAN-CH4": 70, "B-COOLER": 79} {
+		if d := cfg.Device(id); d == nil || d.Number != n {
+			t.Errorf("%s: %+v, want number %d", id, d, n)
+		}
+	}
+	in := cfg.PlantInstruments()
+	if in[0].ID != "A-PT-SAMPLE" || in[0].Number != 1 || in[4].ID != "B-PT-SAMPLE" || in[4].Number != 7 ||
+		in[len(in)-1].Number != 26 {
+		t.Errorf("instrument numbering %+v", in)
 	}
 	if c, ok := cfg.CalGas(cfg.Bank("A"), CalSpanCH4); !ok || c[CH4] != 4.0 {
 		t.Errorf("span CH4 default %v", c)
@@ -410,6 +428,38 @@ func TestPlantValidation(t *testing.T) {
 			t.Errorf("missing %q in:\n%v", want, err)
 		}
 	}
+	// Options leave equipment out; a cylinder for a missing inlet is an error.
+	c = parseBase(t)
+	c.Site.Banks[0].Options = &BankOptions{BagPort: ptr(false), Cal: []string{CalZero, CalSpanCH4, "span_h2", CalZero}}
+	c.Site.Banks[0].CalGases = map[string]map[Gas]float64{CalSpanCO: {CO: 500}}
+	err = c.prepare()
+	for _, want := range []string{`options.cal[2]: unknown cal gas "span_h2"`, `options.cal[3]: "zero" listed twice`, "cal_gases.span_co: the bank has no span_co inlet"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in:\n%v", want, err)
+		}
+	}
+	c = parseBase(t)
+	c.Site.Banks[0].Options = &BankOptions{BagPort: ptr(false), Cal: []string{CalZero, CalSpanCH4}}
+	if err := c.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, d := range c.PlantDevices() {
+		if d.Kind != DevPointValve {
+			kinds = append(kinds, d.Kind+":"+d.Gas)
+		}
+	}
+	if got := strings.Join(kinds, " "); got != "sample_pump: purge_pump: sample_inlet: cal_zero:zero cal_span:span_ch4 analyser_bypass: condensate_pump: cooler:" {
+		t.Errorf("reduced bank devices: %s", got)
+	}
+	prm, err := c.Params()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := prm.Bank[0].Options; o != contract.OptionCalZero|contract.OptionSpanCH4 {
+		t.Errorf("options bits %#x", o)
+	}
+
 	// A valid override changes the cylinder.
 	c = parseBase(t)
 	c.Site.Banks[0].CalGases = map[string]map[Gas]float64{CalSpanCO: {CO: 500}}
