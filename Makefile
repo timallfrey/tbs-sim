@@ -56,7 +56,7 @@ db-setup:
 
 # Clear the bench history (readings, alarms, events, commands, audit,
 # calibrations). Users are kept. Asks first.
-HISTORY_TABLES = readings, point_values, tube_samples, events, alarm_log, alarms_current, commands, audit_log, calibrations, app_status, config_packages, op_settings, op_requests
+HISTORY_TABLES = readings, point_values, tube_samples, events, alarm_log, alarms_current, commands, audit_log, calibrations, app_status, config_packages, op_settings, op_requests, lab_results, samples
 db-reset:
 	@echo "This deletes all history in $(or $(DB),$(DATABASE_URL)):"
 	@echo "  $(HISTORY_TABLES)"

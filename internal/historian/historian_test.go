@@ -428,3 +428,44 @@ func TestOpSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestSamples(t *testing.T) {
+	for name, s := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			sm := &Sample{ID: "BS-260101-001", Kind: SampleBag, PointID: "P09", BankID: "A", State: SampleRouting, RequestedBy: "op", RequestedAt: t0}
+			if err := s.AddSample(ctx, sm); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.AddSample(ctx, sm); !errors.Is(err, ErrSampleExists) {
+				t.Errorf("duplicate: %v", err)
+			}
+			at := t0.Add(5 * time.Minute)
+			sm.State, sm.FilledBy, sm.FilledAt, sm.AtFill = SampleFilled, "op", &at, json.RawMessage(`{"point_id":"P09"}`)
+			if err := s.UpdateSample(ctx, sm); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Sample(ctx, sm.ID)
+			if err != nil || got.State != SampleFilled || !got.FilledAt.Equal(at) || string(got.AtFill) == "" {
+				t.Fatalf("sample %+v %v", got, err)
+			}
+			r := &LabResult{SampleID: sm.ID, Source: SourceLab, LabID: "LAB-77", AnalysedAt: t0.Add(time.Hour), Gases: map[string]float64{"h2_pct": 0.05, "co_ppm": 120},
+				EnteredBy: "tech", EnteredAt: t0.Add(2 * time.Hour)}
+			if err := s.AddLabResult(ctx, r); err != nil || r.ID == 0 {
+				t.Fatal(err)
+			}
+			if err := s.AddLabResult(ctx, &LabResult{SampleID: "BS-NOPE", Source: SourceLab, AnalysedAt: t0, Gases: map[string]float64{}, EnteredAt: t0}); !errors.Is(err, ErrNotFound) {
+				t.Errorf("result for an unknown sample: %v", err)
+			}
+			if rs, _ := s.LabResults(ctx, sm.ID); len(rs) != 1 || rs[0].Gases["h2_pct"] != 0.05 {
+				t.Errorf("results %+v", rs)
+			}
+			if rs, _ := s.PointLabResults(ctx, "P09", 10); len(rs) != 1 || rs[0].LabID != "LAB-77" {
+				t.Errorf("point results %+v", rs)
+			}
+			if ls, _ := s.SamplesList(ctx, "", "BS-260101-", 10); len(ls) != 1 {
+				t.Errorf("list by prefix %+v", ls)
+			}
+		})
+	}
+}

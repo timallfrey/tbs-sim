@@ -757,3 +757,95 @@ func TestNotifications(t *testing.T) {
 		t.Errorf("outbox %+v (the test send reaches the SMS contact through the bench outbox)", ob)
 	}
 }
+
+// The bag sample flow (PLAN.md §9): route, fill, label, lab result (entry
+// and CSV), indicators and the cross-check; cancelling ends the route.
+func TestBagSamples(t *testing.T) {
+	b := newBench(t)
+	op, tech := client(t, b.base, "op"), client(t, b.base, "tech")
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if st := b.app.State(); st.PLC.AppHeartbeatOK && len(b.app.State().Points) > 0 {
+			if _, ok := mustLatest(b, "P09"); ok {
+				break
+			}
+		}
+	}
+	var smp historian.Sample
+	if code := post(t, op, b.base+"/api/samples", `{"point":"P09","note":"heating watch"}`, &smp); code != http.StatusCreated || smp.State != "routing" || !strings.HasPrefix(smp.ID, "BS-") {
+		t.Fatalf("request: %d %+v", code, smp)
+	}
+	var d app.SampleDetail
+	waitRoute := func(want bool) {
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if get(t, b.base+"/api/samples/"+smp.ID, &d); d.RouteHolds == want {
+				return
+			}
+		}
+		t.Fatalf("route holds %v, want %v", d.RouteHolds, want)
+	}
+	waitRoute(true)
+	if code := post(t, op, b.base+"/api/samples/"+smp.ID+"/filled", `{}`, &smp); code != http.StatusOK || smp.State != "filled" || smp.FilledAt == nil {
+		t.Fatalf("fill: %d %+v", code, smp)
+	}
+	waitRoute(false)
+
+	resp, _ := http.Get(b.base + "/api/samples/" + smp.ID + "/label")
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(page), smp.ID) || !strings.Contains(string(page), "data:image/png;base64,") || !strings.Contains(string(page), "102 Goaf Seal") {
+		t.Errorf("label page missing parts")
+	}
+
+	result := `{"lab_id":"LAB-1","analysed_at":"2026-12-02T10:00:00Z","gases":{"h2_pct":0.05,"co_ppm":12,"co2_pct":0.6,"ch4_pct":1.5,"o2_pct":20.2,"n2_pct":76.8,"ar_pct":0.9,"c2h4_ppm":0}}`
+	if code := post(t, op, b.base+"/api/samples/"+smp.ID+"/results", result, nil); code != http.StatusForbidden {
+		t.Errorf("operator entering lab results: %d", code)
+	}
+	if code := post(t, tech, b.base+"/api/samples/"+smp.ID+"/results", `{"analysed_at":"2026-12-02T10:00:00Z","gases":{"xenon_pct":1}}`, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("unknown gas: %d", code)
+	}
+	var rv app.ResultView
+	if code := post(t, tech, b.base+"/api/samples/"+smp.ID+"/results", result, &rv); code != http.StatusCreated {
+		t.Fatalf("result: %d", code)
+	}
+	if !rv.Indicators.Explosive.H2Measured || !rv.SumOK || len(rv.CrossCheck) == 0 {
+		t.Errorf("result view %+v", rv)
+	}
+
+	csv := "sample_id,lab_id,analysed_at,co_ppm,ch4_pct,o2_pct\n" + smp.ID + ",LAB-2,2026-12-02 21:30,15,1.6,20.1\nBS-000000-999,LAB-3,2026-12-02 11:30,1,1,20\n"
+	req, _ := http.NewRequest(http.MethodPost, b.base+"/api/lab/import?file=lab.csv", strings.NewReader(csv))
+	resp, err := tech.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []app.ImportRow
+	json.NewDecoder(resp.Body).Decode(&rows)
+	resp.Body.Close()
+	if len(rows) != 2 || !rows[0].OK || rows[1].OK || !strings.Contains(rows[1].Error, "no sample") {
+		t.Errorf("import rows %+v", rows)
+	}
+	var pl []app.ResultView
+	if get(t, b.base+"/api/points/P09/lab", &pl); len(pl) != 2 || pl[0].LabID != "LAB-2" || pl[0].Indicators.Explosive.H2Measured {
+		t.Errorf("point lab %+v", pl)
+	}
+
+	// Cancel: the route ends.
+	var c historian.Sample
+	if code := post(t, op, b.base+"/api/samples", `{"point":"P03"}`, &c); code != http.StatusCreated {
+		t.Fatalf("second request: %d", code)
+	}
+	smp = c
+	waitRoute(true)
+	if code := post(t, op, b.base+"/api/samples/"+c.ID+"/cancel", `{"reason":"bag split"}`, nil); code != http.StatusOK {
+		t.Errorf("cancel: %d", code)
+	}
+	waitRoute(false)
+}
+
+func mustLatest(b *bench, point string) (any, bool) {
+	for _, p := range b.app.State().Points {
+		if p.ID == point && p.LastSampled != nil {
+			return p.LastSampled, true
+		}
+	}
+	return nil, false
+}

@@ -82,3 +82,44 @@ const (
 // tube volume.
 // VERIFY: margin (and whether it should be a factor, a fixed time, or both).
 const RestartPurgeMargin = 1.25
+
+// Combined combustibles (PLAN.md §10, "Ellicott"): the explosive triangle
+// of a CH4 + CO + H2 mixture in air, from each gas's lower and upper
+// explosive limits in air (% fuel) and its nose (the least O2 that can
+// support an explosion, with the fuel % there), mixed by Le Chatelier's
+// rule. Each gas's limits are on the air line; the nose is a point.
+// Source: approximate values from the flammability literature for each
+// gas in air at ambient conditions (CH4 as for the Coward triangle above).
+// VERIFY: every value, the mixing rule (including Le Chatelier for the
+// nose O2), and the domain team's preferred published method.
+const (
+	LELCOPct  = 12.5
+	UELCOPct  = 74.0
+	NoseCOPct = 13.5
+	NoseCOO2  = 5.6
+
+	LELH2Pct  = 4.0
+	UELH2Pct  = 75.0
+	NoseH2Pct = 4.2
+	NoseH2O2  = 5.0
+)
+
+// Lab and GC results (PLAN.md §9, M6).
+// Source: none yet; placeholders.
+// VERIFY: all of these with the domain team and the lab.
+const (
+	// C2H4PresentPpm: ethylene at or above this is "present", a sign of
+	// heating well advanced (it doesn't come from coal at low temperature).
+	C2H4PresentPpm = 1.0
+	// LabSumTolerancePct: a lab analysis whose gases don't add up to
+	// 100 % within this is flagged (missing a gas, or a typing error).
+	LabSumTolerancePct = 2.0
+	// Lab versus analyser at fill: flagged when they differ by more than
+	// the absolute tolerance or the fraction of the lab value, whichever
+	// is larger.
+	LabCheckCOPpm    = 5.0
+	LabCheckCO2Pct   = 0.05
+	LabCheckCH4Pct   = 0.1
+	LabCheckO2Pct    = 0.3
+	LabCheckFraction = 0.10
+)

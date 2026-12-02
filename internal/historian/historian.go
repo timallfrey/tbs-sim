@@ -186,6 +186,7 @@ type Store interface {
 	Users
 	Packages
 	Settings
+	Samples
 
 	TouchStatus(ctx context.Context, now time.Time) error
 	SetShutdown(ctx context.Context, reason string, at time.Time) error // reason "" clears it
@@ -220,6 +221,8 @@ type Memory struct {
 	pkgs     []ConfigPackage
 	ops      []OpSetting
 	reqs     []OpRequest
+	samples  []Sample
+	lab      []LabResult
 }
 
 // NewMemory returns an in-memory store.

@@ -52,7 +52,13 @@ var (
 // constants.go). Adding air moves a mixture in a straight line
 // toward FreshAir; adding methane, toward PureMethane. A mixture that is not
 // explosive is fuel-rich or fuel-lean if that line crosses the triangle.
-func Coward(ch4, o2 float64) CowardZone {
+func Coward(ch4, o2 float64) CowardZone { return zoneIn(ch4, o2, CowardTriangle()) }
+
+// zoneIn classifies a mixture against an explosive triangle whose LEL and
+// UEL lie on the air line, with fuel % on x and O2 % on y: methane alone
+// (Coward), or a combustible mixture (Explosibility). Adding air moves
+// toward FreshAir, adding the same fuel toward PureMethane (100 % fuel).
+func zoneIn(ch4, o2 float64, tri [3]Pt) CowardZone {
 	if math.IsNaN(ch4) || math.IsNaN(o2) {
 		return ZoneUnknown
 	}
@@ -62,7 +68,6 @@ func Coward(ch4, o2 float64) CowardZone {
 	ch4 = max(ch4, 0)
 	raw := Pt{ch4, o2}
 	p := Pt{ch4, min(o2, AirLineO2(ch4)-airLineEps)}
-	tri := CowardTriangle()
 	switch {
 	case inTriangle(raw, tri) || inTriangle(p, tri): // boundary counts as explosive
 		return ZoneExplosive
@@ -119,8 +124,9 @@ func segmentHitsTriangle(a, b Pt, t [3]Pt) bool {
 // line and the ray from FreshAir through the nose; its shadow from pure
 // methane by the air line and the ray from PureMethane through the nose.
 // Everything else on the diagram is not explosive.
-func CowardRegions() map[CowardZone][]Pt {
-	tri := CowardTriangle()
+func CowardRegions() map[CowardZone][]Pt { return regionsOf(CowardTriangle()) }
+
+func regionsOf(tri [3]Pt) map[CowardZone][]Pt {
 	lel, uel, nose := tri[0], tri[1], tri[2]
 	return map[CowardZone][]Pt{
 		ZoneExplosive: {lel, uel, nose},
