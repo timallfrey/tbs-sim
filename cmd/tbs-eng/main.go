@@ -2,9 +2,12 @@
 // internal app, never shipped to sites. It specs a system, generates its
 // engineering config and P&ID, and exports a signed config package.
 //
-//	tbs-eng keygen [-out-pub keys/]     make the dev signing key (once per machine)
-//	tbs-eng pack -config FILE -out PKG  sign a package from an engineering config
-//	tbs-eng verify -trust DIR PKG       check a package as a site server would
+//	tbs-eng keygen [-out-pub keys/]          make the dev signing key (once per machine)
+//	tbs-eng export -spec FILE -out PKG       generate everything from a spec and sign the package
+//	tbs-eng simtest -spec FILE [-scenario]   run the candidate config on the bench sim
+//	tbs-eng spec-from-config -config FILE    describe an existing config as a spec
+//	tbs-eng pack -config FILE -out PKG       sign a package straight from a config (bench)
+//	tbs-eng verify -trust DIR PKG            check a package as a site server would
 package main
 
 import (
@@ -16,6 +19,10 @@ import (
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/cfgpkg"
+	"github.com/timallfrey/tbs-sim/internal/config"
+	"github.com/timallfrey/tbs-sim/internal/design"
+	"github.com/timallfrey/tbs-sim/internal/eng"
+	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
 )
 
 const tool = "tbs-eng (PoC)"
@@ -32,6 +39,12 @@ func main() {
 		err = pack(os.Args[2:])
 	case "verify":
 		err = verify(os.Args[2:])
+	case "export":
+		err = export(os.Args[2:])
+	case "simtest":
+		err = simtest(os.Args[2:])
+	case "spec-from-config":
+		err = specFromConfig(os.Args[2:])
 	default:
 		usage()
 	}
@@ -42,7 +55,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: tbs-eng keygen | pack | verify  (-h on each for flags)")
+	fmt.Fprintln(os.Stderr, "usage: tbs-eng keygen | export | simtest | spec-from-config | pack | verify  (-h on each for flags)")
 	os.Exit(2)
 }
 
@@ -134,5 +147,122 @@ func verify(args []string) error {
 	for _, w := range c.Warnings {
 		fmt.Println("warning:", w)
 	}
+	return nil
+}
+
+func loadSpec(path string) (*eng.Spec, *design.Design, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := eng.ParseSpec(b)
+	if err != nil {
+		return nil, nil, err
+	}
+	d, err := design.Get(s.Design)
+	return s, d, err
+}
+
+func whoAmI() string {
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return "unknown"
+}
+
+func export(args []string) error {
+	fs := flag.NewFlagSet("export", flag.ExitOnError)
+	specPath := fs.String("spec", "", "spec (YAML)")
+	out := fs.String("out", "", "package to write (.tbspkg)")
+	key := fs.String("key", cfgpkg.DevKeyPath(), "signing key")
+	note := fs.String("note", "", "note recorded in the manifest")
+	fs.Parse(args)
+	if *specPath == "" || *out == "" {
+		return fmt.Errorf("export needs -spec and -out")
+	}
+	s, d, err := loadSpec(*specPath)
+	if err != nil {
+		return err
+	}
+	priv, err := cfgpkg.LoadPrivateKey(*key)
+	if err != nil {
+		return fmt.Errorf("%w (make one with: tbs-eng keygen, or make dev-key)", err)
+	}
+	o, err := eng.Build(s, d, tool, whoAmI(), *note, time.Now())
+	if err != nil {
+		return err
+	}
+	b, err := o.Export(priv)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, b, 0o644); err != nil {
+		return err
+	}
+	m := o.Manifest
+	fmt.Printf("%s: site %s config v%d (%s), design %s, program v%d, params %s\n", *out, m.SiteID, m.ConfigVersion, s.Arrangement(), m.Design, m.ProgramVersion, m.ParamsChecksum)
+	return nil
+}
+
+func simtest(args []string) error {
+	fs := flag.NewFlagSet("simtest", flag.ExitOnError)
+	specPath := fs.String("spec", "", "spec (YAML)")
+	scen := fs.String("scenario", "", "scenario file (default: fresh air)")
+	dur := fs.Duration("duration", 0, "plant time to run (default: the scenario's length, or 3h)")
+	fs.Parse(args)
+	s, d, err := loadSpec(*specPath)
+	if err != nil {
+		return err
+	}
+	c, _, err := eng.Generate(s, d)
+	if err != nil {
+		return err
+	}
+	var sc *scenario.Scenario
+	if *scen != "" {
+		if sc, err = scenario.Load(*scen); err != nil {
+			return err
+		}
+	}
+	r, err := eng.SimTest(c, sc, *dur)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s on %s, %s of plant time: %s\n", r.Scenario, s.Arrangement(), r.SimTime, r.Verdict)
+	for _, b := range r.Banks {
+		fmt.Printf("  bank %s: %s, %d/%d points sampled, %d valid readings\n", b.ID, b.State, b.PointsSampled, b.Points, b.ValidReadings)
+	}
+	for _, f := range r.Faults {
+		fmt.Println("  fault:", f)
+	}
+	if !r.Pass {
+		return fmt.Errorf("sim test failed")
+	}
+	return nil
+}
+
+func specFromConfig(args []string) error {
+	fs := flag.NewFlagSet("spec-from-config", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "engineering config (YAML)")
+	rev := fs.Int("design", 1, "TBS-STD design revision")
+	fs.Parse(args)
+	c, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
+	d, err := design.Get(design.Ref{Name: "TBS-STD", Revision: *rev})
+	if err != nil {
+		return err
+	}
+	s, err := eng.SpecFromConfig(c, d)
+	if err != nil {
+		return err
+	}
+	b, err := s.Marshal()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("# Engineering Tool spec for %s (%s), from %s.\n", c.Site.Name, s.Arrangement(), *cfgPath)
+	os.Stdout.Write(b)
 	return nil
 }

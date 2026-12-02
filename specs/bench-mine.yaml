@@ -1,0 +1,813 @@
+# Engineering Tool spec for Bench Mine (2x20) (2×20), from configs/2x20.yaml.
+design:
+  name: TBS-STD
+  revision: 1
+version: 1
+site:
+  id: bench-mine
+  name: Bench Mine (2x20)
+  cabinets:
+    - id: CAB1
+      name: Control Cabinet 1
+    - id: CAB2
+      name: Control Cabinet 2
+  interface_consumers:
+    - id: SITE1
+      name: Site PLC 1
+      kind: stub
+    - id: SITE2
+      name: Site PLC 2
+      kind: stub
+banks:
+  - id: A
+    cabinet: CAB1
+    points: 20
+    analysers: 2
+  - id: B
+    cabinet: CAB2
+    points: 20
+    analysers: 2
+    sequence:
+      - P21
+      - P23
+      - P25
+      - P27
+      - P29
+      - P31
+      - P33
+      - P35
+      - P37
+      - P39
+      - P22
+      - P24
+      - P26
+      - P28
+      - P30
+      - P32
+      - P34
+      - P36
+      - P38
+      - P40
+points:
+  - "n": 1
+    name: Main Intake
+    tube:
+      length_m: 300
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 100
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 100
+        "y": 200
+  - "n": 2
+    name: Main Return
+    tube:
+      length_m: 697
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 550
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 550
+        "y": 200
+  - "n": 3
+    name: MG 101 Return
+    tube:
+      length_m: 1094
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1000
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 1000
+        "y": 200
+  - "n": 4
+    name: TG 101 Intake
+    tube:
+      length_m: 1491
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1450
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 1450
+        "y": 200
+  - "n": 5
+    name: 101 Goaf Seal 1
+    tube:
+      length_m: 1888
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1900
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 1900
+        "y": 200
+    priority: 4
+    alarm_profile: seal
+  - "n": 6
+    name: 101 Goaf Seal 2
+    tube:
+      length_m: 2285
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2350
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 2350
+        "y": 200
+    alarm_profile: seal
+  - "n": 7
+    name: MG 102 Return
+    tube:
+      length_m: 2682
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2800
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 2800
+        "y": 200
+  - "n": 8
+    name: TG 102 Intake
+    tube:
+      length_m: 3079
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 3250
+      "y": 200
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 200
+      - x: 3250
+        "y": 200
+  - "n": 9
+    name: 102 Goaf Seal
+    tube:
+      length_m: 3476
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 100
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 100
+        "y": 580
+    alarm_profile: seal
+  - "n": 10
+    name: Panel 1 Bleeder
+    tube:
+      length_m: 3873
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 550
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 550
+        "y": 580
+  - "n": 11
+    name: Belt Road Drive
+    tube:
+      length_m: 4270
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1000
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 1000
+        "y": 580
+  - "n": 12
+    name: Belt Road Tail
+    tube:
+      length_m: 4667
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1450
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 1450
+        "y": 580
+  - "n": 13
+    name: Workshop
+    tube:
+      length_m: 5064
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1900
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 1900
+        "y": 580
+  - "n": 14
+    name: Fuel Bay
+    tube:
+      length_m: 5461
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2350
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 2350
+        "y": 580
+  - "n": 15
+    name: Crib Room
+    tube:
+      length_m: 358
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2800
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 2800
+        "y": 580
+  - "n": 16
+    name: Upcast Shaft
+    tube:
+      length_m: 755
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 3250
+      "y": 580
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 580
+      - x: 3250
+        "y": 580
+  - "n": 17
+    name: Downcast Shaft
+    tube:
+      length_m: 1152
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 100
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 100
+        "y": 960
+  - "n": 18
+    name: Fan Drift
+    tube:
+      length_m: 1549
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 550
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 550
+        "y": 960
+  - "n": 19
+    name: North Mains Return
+    tube:
+      length_m: 1946
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1000
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 1000
+        "y": 960
+  - "n": 20
+    name: South Mains Return
+    tube:
+      length_m: 2343
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1450
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 1450
+        "y": 960
+  - "n": 21
+    name: West Mains Intake
+    tube:
+      length_m: 2740
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1900
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 1900
+        "y": 960
+  - "n": 22
+    name: East Mains Intake
+    tube:
+      length_m: 3137
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2350
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 2350
+        "y": 960
+  - "n": 23
+    name: Seal 4A
+    tube:
+      length_m: 3534
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2800
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 2800
+        "y": 960
+    alarm_profile: seal
+  - "n": 24
+    name: Seal 4B
+    tube:
+      length_m: 3931
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 3250
+      "y": 960
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 960
+      - x: 3250
+        "y": 960
+    alarm_profile: seal
+  - "n": 25
+    name: Seal 5
+    tube:
+      length_m: 4328
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 100
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 100
+        "y": 1340
+    alarm_profile: seal
+  - "n": 26
+    name: Old Workings Seal
+    tube:
+      length_m: 4725
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    tube_faults:
+      purge_vacuum_max_kpa: 90
+    map:
+      x: 550
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 550
+        "y": 1340
+    alarm_profile: seal
+  - "n": 27
+    name: Dev Heading 1
+    tube:
+      length_m: 5122
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1000
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 1000
+        "y": 1340
+  - "n": 28
+    name: Dev Heading 2
+    tube:
+      length_m: 5519
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1450
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 1450
+        "y": 1340
+  - "n": 29
+    name: Dev Heading 3
+    tube:
+      length_m: 416
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1900
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 1900
+        "y": 1340
+  - "n": 30
+    name: Longwall Face Return
+    tube:
+      length_m: 813
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2350
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 2350
+        "y": 1340
+  - "n": 31
+    name: Longwall TG Corner
+    tube:
+      length_m: 1210
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2800
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 2800
+        "y": 1340
+    priority: 4
+  - "n": 32
+    name: Longwall MG Corner
+    tube:
+      length_m: 1607
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 3250
+      "y": 1340
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1340
+      - x: 3250
+        "y": 1340
+  - "n": 33
+    name: Pump Station
+    tube:
+      length_m: 2004
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 100
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 100
+        "y": 1720
+  - "n": 34
+    name: Substation 3
+    tube:
+      length_m: 2401
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 550
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 550
+        "y": 1720
+  - "n": 35
+    name: Substation 4
+    tube:
+      length_m: 2798
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1000
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 1000
+        "y": 1720
+  - "n": 36
+    name: Drift Bottom
+    tube:
+      length_m: 3195
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1450
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 1450
+        "y": 1720
+  - "n": 37
+    name: Panel 2 Bleeder
+    tube:
+      length_m: 3592
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 1900
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 1900
+        "y": 1720
+  - "n": 38
+    name: Panel 3 Return
+    tube:
+      length_m: 3989
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2350
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 2350
+        "y": 1720
+  - "n": 39
+    name: Sump Area
+    tube:
+      length_m: 4386
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 2800
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 2800
+        "y": 1720
+  - "n": 40
+    name: Spare Seal Monitor
+    tube:
+      length_m: 4783
+      bore_mm: 6.35
+      purge_flow_lpm: 2
+    map:
+      x: 3250
+      "y": 1720
+    route:
+      - x: 1675
+        "y": 40
+      - x: 1675
+        "y": 1720
+      - x: 3250
+        "y": 1720
+    enabled: false
+    alarm_profile: seal
+alarm_profiles:
+  default:
+    levels:
+      ch4_pct:
+        warning:
+          above: 1.25
+          deadband: 0.05
+        alarm:
+          above: 2
+          deadband: 0.05
+      co_ppm:
+        warning:
+          above: 30
+          deadband: 2
+        alarm:
+          above: 50
+          deadband: 2
+      co2_pct:
+        warning:
+          above: 0.5
+          deadband: 0.05
+        alarm:
+          above: 1.25
+          deadband: 0.05
+      graham:
+        warning:
+          above: 0.5
+          deadband: 0
+        alarm:
+          above: 1
+          deadband: 0
+      o2_pct:
+        warning:
+          below: 19.5
+          deadband: 0.1
+        alarm:
+          below: 19
+          deadband: 0.1
+    coward:
+      warning:
+        - fuel-rich
+      alarm:
+        - explosive
+    trajectory:
+      horizon_h: 12
+  seal:
+    levels:
+      co_ppm:
+        warning:
+          above: 50
+          deadband: 5
+        alarm:
+          above: 100
+          deadband: 5
+      graham:
+        warning:
+          above: 0.5
+          deadband: 0
+        alarm:
+          above: 1
+          deadband: 0
+    coward:
+      alarm:
+        - explosive
+    trajectory:
+      horizon_h: 24
+map:
+  width: 3500
+  height: 1900
+  surface:
+    x: 1675
+    "y": 40
+  roadways:
+    - name: Main Drift
+      line:
+        - x: 1675
+          "y": 40
+        - x: 1675
+          "y": 1720
+    - name: North Mains
+      line:
+        - x: 100
+          "y": 200
+        - x: 3250
+          "y": 200
+    - name: 101 Panel
+      line:
+        - x: 100
+          "y": 580
+        - x: 3250
+          "y": 580
+    - name: 102 Panel
+      line:
+        - x: 100
+          "y": 960
+        - x: 3250
+          "y": 960
+    - name: Longwall Block
+      line:
+        - x: 100
+          "y": 1340
+        - x: 3250
+          "y": 1340
+    - name: South Mains
+      line:
+        - x: 100
+          "y": 1720
+        - x: 3250
+          "y": 1720

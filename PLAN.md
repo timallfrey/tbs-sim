@@ -1025,6 +1025,7 @@ All constants live in **one package** (`calc/constants.go`), each with a source 
 - [ ] Program version scheme: one DINT, exact match between package and PLC? Or major.minor, with a package accepting any minor at or above its own?
 - [ ] Standard design revision 1: confirm the bank module's equipment list, which items are options, and the IO grouping (IO-Link masters of 8 points? valve terminals?). The §6.6 numbering assumes up to 4 purge pumps per bank slot.
 - [ ] Spare manifold ports: are they unfitted point numbers (current numbering), or does every port in a bank's block always have a tube?
+- [ ] Design revision TBS-STD rev 1 (`internal/design/designs/tbs-std-r1.yaml`): standard analyser ranges, default range switching, timings, fault bands, and the design envelope bounds are all placeholders copied from the bench configs.
 - [ ] Signing: who holds the production signing key, on what (HSM, YubiKey, offline laptop), and how a site's trust list is installed and rotated. The PoC uses a dev Ed25519 key.
 - [ ] Two-person approval (§18): exactly which changes need it (safety-gas alarm levels, disabling a point, anything else?), can the requester approve their own change from another account, and how long does a pending request live?
 - [ ] Alarm limits envelope: for each profile and gas, which bounds may operators move a level within, and who sets them (Engineer in the package)?
@@ -1183,7 +1184,7 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 3. ✅ P&ID layout functions in `internal/pid`, replacing `layouts/standard.yaml`, with the binding check and overrides. The site HMI renders them through `web/src/pid/`. *Done: §16.7.*
 4. ✅ `internal/cfgpkg`: package build, sign, verify; dev key tooling. *Done: §16.8.*
 5. ✅ Server lifecycle: package store in the historian, API, diff, approve, activate, verify, rollback; app hot-swaps the active config; HMI package pages. *Done: §16.9.*
-6. `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test.
+6. ✅ `internal/design` and `internal/eng`: design revision 1, spec format, generators (config, IO list, parameters, checklist), validation, sim test. *Done: §16.10.*
 7. `tbs-eng` backend and UI: configurator, site details, preview with overrides, outputs, sim test, export.
 8. Heating scenario and the end-to-end demo test (spec → package → server → sim → HMI), plus README.
 
@@ -1248,6 +1249,17 @@ The bench sim plant is built with the full standard hardware (4 bank slots, 2 an
 - **Tests:** `TestPackageLifecycle` runs sim → tag server → client → app: refusals at import, diff, approval gate, safe-point refusal, 2×20 → 4×10 activation, re-install, then rollback. `TestLoadActive` covers bootstrap, restart and trust removal. `TestPackageAPI` covers roles and password re-entry.
 - **Live check:** real binaries on scratch ports. A 2×20 bench took a signed 4×10 package over HTTP; the sim re-plumbed, all four banks restarted, the HMI showed four bank modules with "Config v2".
 - **Bench note:** `make db-reset` now also clears installed packages, so the next `make server` installs `CONFIG` again.
+
+### 16.10 Step 6 as built
+
+- **Design revisions** (`internal/design`, embedded `designs/tbs-std-r1.yaml`): TBS-STD rev 1 fixes the limits (4 banks, 40 points), the IO module size (8 points), the default purge grouping (10 points per pump), the analyser model and standard ranges (low, high, single), the default range switching, timings and fault bands, and the **design envelope** (tube length 10–8000 m, bore 3–12 mm, purge flow 0.5–10 L/min, flush, stabilise, read window). **Every value is a VERIFY placeholder** copied from the bench configs (§12). A revision records the PLC program version it is built for.
+- **Spec** (`internal/eng`): the design revision, the config version to generate, the site, and the banks as **counts and options** (points, analysers 1–2, bag port, GC tap, crossover, cal inlets, purge pumps, sampling order, plus optional overrides of the design's ranges, switching, timing and faults). Site details are keyed by **point number**, so re-speccing 2×20 → 4×10 keeps every point's name, tube and map position; only the bank assignment moves.
+- **Validation:** banks within the design; analysers 1 or 2; at most 40 points; every point number 1..N described once, with a name; unique IDs; tube and timing values inside the envelope. The generated config then passes the config's own validation and the P&ID check.
+- **Generators:** `Generate` (spec → engineering config YAML, with a "don't edit" header; analysers named `A-LO`/`A-HI` or `C-1`); `IOList` (rows per channel by the IO layout rule: point modules PT-M1… by point number, bank modules B1-DO/DI/AI/COM by slot, spare channels marked, unused modules listed as not fitted, i.e. inhibited) and CSV; `Checklist` (Markdown, per point, bank, analyser, cal inlet and option); parameters come from the config (`params.json`).
+- **`Build`/`Export`:** all outputs plus a manifest that records the design revision, signed as a package with `spec.yaml`, `io-list.csv` and `commissioning.md` alongside the config, P&ID and parameters.
+- **Sim test:** runs the candidate config in-process on the bench sim, flat out. Without a scenario it starts cold, so the restart purge counts, and runs long enough for two full cycles after it. It passes when every bank sampled every enabled point with no fault; faults during a scenario's scripted events are listed for review.
+- **`SpecFromConfig`** describes an existing config as a spec, keeping only what differs from the design defaults. All four example configs round-trip exactly (spec → config gives no `config.Diff`). `specs/bench-mine.yaml` is the 2×20 bench as a spec.
+- **CLI:** `tbs-eng export | simtest | spec-from-config` join `keygen | pack | verify`.
 
 ## 17. P&ID screens are generated from config (decided 2026-12-02)
 

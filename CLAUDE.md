@@ -128,7 +128,9 @@ make web-build                   # web/dist; tbs-server serves it at / (-web fla
   - operator commands and the audit (`operate.go`);
   - the config package lifecycle (`packages.go`): import, detail with diff, approve, activate (safe point, push, verify, then swap the active config, which is an atomic pointer), and `LoadActive` at start.
 - `internal/cfgpkg`: the signed config package (PLAN.md §15.3): `Build`/`Read`/`Verify` (Ed25519, file hashes), `Contents` (a package's derived files from a config) and `Validate` (config, params and P&ID agree; program version). Keys and trust directories in `keys.go`; `keys/` is the bench trust directory.
-- `cmd/tbs-eng`: the Engineering Tool (internal, never shipped): `keygen`, `pack`, `verify`.
+- `internal/design`: standard design revisions (embedded YAML, never edited once published): limits, options, defaults, envelope.
+- `internal/eng`: the Engineering Tool's engine: the spec (banks as counts and options, site details by point number), `Generate` (spec → config), `SpecFromConfig`, IO list, commissioning checklist, `Build`/`Export` (signed package), `SimTest`. `specs/` holds example specs.
+- `cmd/tbs-eng`: the Engineering Tool (internal, never shipped): `keygen`, `export`, `simtest`, `spec-from-config`, `pack`, `verify`.
 - `internal/historian`: the store interface, Postgres/TimescaleDB (embedded migrations in `migrations/`, `NNNN_name.sql`, applied on start) and an in-memory store.
 - `internal/live`: the WebSocket broadcast hub. `internal/api`: REST under `/api` (role-gated; `auth.go` has login, commands, audit, calibrations), the live feed at `/ws/live`.
 - `internal/auth`: password hashing, session tokens, roles. Users live in the historian (`users.go`).
