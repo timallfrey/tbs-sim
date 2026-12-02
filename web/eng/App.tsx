@@ -366,8 +366,8 @@ function Configurator({
             {parked > 0 && ` ${parked} point(s)' details are kept aside beyond the total.`}
           </span>
         </div>
-        <div className="row">
-          <label className="field inline" title="A local beacon/siren driven by the PLC whenever a last-resort limit is latched (site output, absent by default)">
+        <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "8px 14px" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }} title="A local beacon/siren driven by the PLC whenever a last-resort limit is latched (site output, absent by default)">
             <input type="checkbox" checked={!!spec.lr_beacon} onChange={(e) => setSpec({ ...spec, lr_beacon: e.target.checked || undefined })} />
             Last-resort beacon/siren
           </label>

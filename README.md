@@ -4,7 +4,8 @@ A supervisory app and a simulated PLC for tube bundle gas monitoring in undergro
 
 - **`tbs-sim`** is a simulated PLC and plant: it sequences sample points, runs the pumps and valves, and simulates the analysers, tubes, room safety system and UPS. It is a bench tool only, never a production controller.
 - **`tbs-server`** is the supervisory app: it reads the PLC, records readings to the historian, runs the calculations and alarms, and serves the HMI.
-- **The HMI** (`web/`) runs in a browser. It has the overview, points, mine map, Coward explosibility diagram, alarms, and the maintenance mimic.
+- **The HMI** (`web/`) runs in a browser, served by `tbs-server`. It has the overview, points, mine map, Coward explosibility diagram, alarms, samples, settings, users, config packages and the maintenance mimic.
+- **`tbs-eng`, the Norditech Engineering Tool** (`web/eng/`), is internal: it specs a system, generates its engineering config, P&ID, IO list and commissioning checklist, test-runs it on the sim, and exports a **signed config package** for the server. It never ships to sites.
 
 [PLAN.md](PLAN.md) is the design: scope, architecture, the PLC tag contract, decisions made so far, and open questions for the domain team (§12).
 
@@ -17,29 +18,43 @@ You need:
 - **PostgreSQL with TimescaleDB**, optional. Without it, run the server with `DB=memory` (nothing is kept).
 
 ```
-make web-install      # HMI dependencies
+make web-install      # web dependencies (HMI and Engineering Tool)
 make web-build        # build the HMI; tbs-server serves it
+make dev-key          # your dev signing key (~/.config/tbs-eng/), public half into keys/
 make db-setup         # optional: creates the tbs and tbs_test databases (asks for sudo)
 ```
+
+`make server` and `make eng` run `make dev-key` themselves if you haven't. Rebuild the HMI (`make web-build`) after pulling changes to `web/`; `make eng` rebuilds the Engineering Tool's UI every time.
+
+**Upgrading an existing bench.** The PLC program version is now **3** (last-resort limits). A config package installed by an earlier version is for program 2, and with Postgres the server then refuses to start ("active config package … no longer passes: package is for PLC program v2"). Stop the server and run `make db-reset` (users are kept), and the next `make server` installs the current config. `DB=memory` is never affected.
 
 ## A bench session
 
 Run each in its own terminal, from the repo root:
 
 ```
-make sim              # the simulated PLC (tag server on :8091)
-make server           # the app (on :8090), following the sim
+make sim                                  # 1. the simulated PLC and plant (:8091)
+TBS_ADMIN_PIN=640281 make server DB=memory   # 2. the site server and HMI (:8090)
+make eng                                  # 3. optional: the Engineering Tool (:8092)
 ```
 
-Then open **http://localhost:8090**.
+Then open **http://localhost:8090** (the HMI) and, if you started it, **http://127.0.0.1:8092** (the Engineering Tool).
 
-| What                                          | Where                                                           |
-| --------------------------------------------- | --------------------------------------------------------------- |
-| HMI and API                                   | http://localhost:8090 (`/api/...`, live feed at `/ws/live`) |
-| Sim tag server                                | `ws://localhost:8091/tags`                                    |
-| HMI dev server (only when working on the HMI) | `make web`, then http://localhost:5173                        |
+- Anyone can look at the HMI. To do anything, **Sign on** (top right) as `admin` with the PIN you gave in `TBS_ADMIN_PIN`. Without it, the server prints a one-time PIN in a box in its log, and you choose your own at first sign-on. See [Signing on](#signing-on).
+- Drop `DB=memory` to keep history in Postgres (after `make db-setup`). With Postgres the `admin` user persists, so `TBS_ADMIN_PIN` matters only on the first start.
+- Instead of `make sim`, run a scenario to make something happen: `make scenario S=explosive-demo SPEED=20`. See [Scenarios](#scenarios).
 
-Stopping and restarting either side is fine: the server reconnects to the sim, and the HMI reconnects to the server.
+| What                                            | Where                                                                        |
+| ----------------------------------------------- | ---------------------------------------------------------------------------- |
+| HMI and API                                     | http://localhost:8090 (`/api/...`, live feed at `/ws/live`)                |
+| Mine interface data set                         | http://localhost:8090/api/interface                                        |
+| Sim tag server (the "PLC")                      | `ws://localhost:8091/tags`                                                   |
+| Sim bench GC                                    | http://localhost:8091/gc                                                     |
+| Engineering Tool                                | http://127.0.0.1:8092 (local only: it has no login)                        |
+| HMI dev server (only when working on the HMI)   | `make web`, then http://localhost:5173 (needs `make server` running)       |
+| Engineering Tool dev server (only for its UI)   | `make eng-web`, then http://localhost:5174 (needs `make eng` running)      |
+
+Stopping and restarting any of them is fine: the server reconnects to the sim (and catches up with what the PLC did meanwhile), and the HMI reconnects to the server. The Engineering Tool talks to neither: it hands over a package file.
 
 ### Options
 
@@ -48,20 +63,40 @@ Stopping and restarting either side is fine: the server reconnects to the sim, a
 | Variable     | Default                                       | Meaning                                                                                                               |
 | ------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `SPEED`    | `60`                                        | Sim speed × real time (1–600; `0` = as fast as possible). See [Sim speed](#sim-speed-compresses-everything) below. |
-| `CONFIG`   | `configs/2x20.yaml`                         | Site config. The sim builds its bench from it; `make server` signs it into a package and installs that if no package is active yet. |
+| `CONFIG`   | `configs/2x20.yaml`                         | Site config. The sim builds its bench from it; `make server` signs it into a package and installs that if no package is active yet. `make scenario` uses the scenario's own config unless you give `CONFIG`. **Give the sim and the server the same one.** |
 | `DB`       | local Postgres                                | `DB=memory` runs the server without a database.                                                                     |
 | `DURATION` | the scenario's length (`make sim`: forever) | Sim time to run, e.g. `DURATION=24h`.                                                                               |
 
-Example configs:
+Example configs (all have the same 40 named points and mine plan, so any scenario runs on any of them):
 
-- `configs/2x20.yaml`: 2 banks of 20 points;
+- `configs/2x20.yaml`: 2 banks of 20 points (the default);
 - `configs/1x40.yaml`: 1 bank of 40;
-- `configs/4x10.yaml`: 4 banks of 10 (banks C and D have one analyser);
+- `configs/4x10.yaml`: 4 banks of 10; banks C and D have one analyser, bank A has the GC pod, and the last-resort beacon is fitted;
 - `configs/1x10.yaml`: 1 bank of 10 with one analyser and no pump-room air inlet.
+
+They're generated by `scripts/gen-example-configs.py configs`: edit the script, not the YAML. Every value in them is a placeholder (alarm levels, last-resort classes, timings, ranges).
 
 Every arrangement runs on the same simulated PLC program: the topology is part of the parameter block the server pushes (PLAN.md §4.2).
 
 All the flags are listed by `go run ./cmd/tbs-sim -h` and `go run ./cmd/tbs-server -h`.
+
+## The Engineering Tool
+
+`make eng` builds its UI and serves it on **http://127.0.0.1:8092**. It's for Norditech engineers: it has no login, listens only on this machine, and signs with your dev key. Nothing in it talks to a site server; its output is a package file.
+
+It works on a **spec**: the standard design revision, the banks as counts and options, and the site details by point number. Specs live in `specs/` (`bench-mine` is the 2×20 bench). Pick one top right; **Save spec** writes it back to `specs/<name>.yaml` (give a new name to save a copy). The pill next to it says whether the spec is valid; hover for the problems.
+
+| Tab              | What you do there                                                                                                                                                                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Configurator** | Site ID and name, the **config version** (bump it for every package), the **design revision** (TBS-STD rev 2; rev 1 is for the old PLC program and won't export). The banks: points, cabinet, 1 or 2 analysers, bag port, GC tap, crossover, cal inlets, purge pumps. Presets 1×10, 1×40, 2×20, 4×10. The **last-resort beacon/siren** option. |
+| **Site details** | Per point number: ID, name, tube length, bore and purge flow, map position, enabled, priority, alarm profile, and its **last-resort class** (every point needs one; hover a class to see its limits). Details stay with the point number when the banks change. |
+| **P&ID**         | The generated overview and bank sheets, exactly as the HMI will draw them, with the binding check.                                                                                                                                                                  |
+| **Outputs**      | IO list (by the IO layout rule; spare and not-fitted channels), commissioning checklist, PLC parameters, and the engineering config YAML, with the parameter checksum.                                                                                               |
+| **Sim test**     | Runs the generated config on the bench sim (fresh air from a cold start, or a scenario) and passes when every bank sampled every point with no faults other than those the scenario scripts. Run it before exporting.                                            |
+
+**Sign and export package** (top right, with an optional note) downloads `<site>-v<version>.tbspkg`. Install it on the server from the HMI (next section). Problems block the export: a point with no class, values outside the design envelope, last-resort limits inside the point's normal alarm levels, and so on.
+
+From the command line: `go run ./cmd/tbs-eng -h` lists `export` (spec → package), `simtest`, `spec-from-config` (describe an existing config as a spec), `pack` (config → package), `verify` and `keygen`.
 
 ## Configuration packages
 
@@ -82,7 +117,7 @@ The same simulated PLC program runs a 2×20 bench, then the site is re-specced a
 2. Terminal 1, the bench: `make scenario S=goaf-heating SPEED=120 DURATION=48h` (2×20; the heating builds over 12 h of plant time, 6 min at 120×).
 3. Terminal 2, the site server: `make web-build && make server DB=memory`. It installs `configs/2x20.yaml` as package v1. Open http://localhost:8090 and sign on as `admin` (a one-time PIN is printed in the server's log, or start it with `TBS_ADMIN_PIN=640281`).
 4. Terminal 3, the Engineering Tool: `make eng`, then open http://127.0.0.1:8092. The `bench-mine` spec is the same 2×20 site.
-   - **Configurator:** click **4×10**; set banks C and D to 1 analyser; set the config version to 2 and the site name to taste. Every point keeps its name, tube and map position, and only its bank changes.
+   - **Configurator:** click **4×10**; set banks C and D to 1 analyser; set the config version to 2 and the site name to taste. Optionally tick the GC tap on bank A and the last-resort beacon. Every point keeps its name, tube, map position and class, and only its bank changes.
    - Look at **P&ID** and **Outputs** (IO list, checklist), and run a **Sim test**.
    - **Sign and export package**: it downloads `bench-mine-v2.tbspkg`.
 5. HMI, **Configuration** → **Install a package…** → pick the file. Review what it changes ("Arrangement 2×20 → 4×10", P31 bank B → bank D, …). **Approve**, then **Activate** with your PIN.
@@ -196,11 +231,23 @@ make scenario S=explosive-demo SPEED=20 DURATION=24h
 
 ## Things that catch people out
 
+### Packages and the PLC program version
+
+The server only runs packages built for the PLC program it drives (now **3**), and only packages whose contents it regenerates exactly (config, parameters, P&ID). After pulling changes:
+
+- an old package in a Postgres bench database stops the server starting: `make db-reset` (see [Setup](#setup-once));
+- an old `.tbspkg` file is refused at install: export it again from the Engineering Tool, or `make pack`;
+- a spec on TBS-STD rev 1 won't export: switch it to rev 2 in the Configurator and give every point a class.
+
+`make server` repacks `CONFIG` every time, so it's always current.
+
 ### Sim speed compresses everything
 
 At `SPEED=60`, one real second is a minute of plant time, for everything: valve travel, fault delays, calibration settling, and the 30-minute maintenance timeout (about 30 real seconds). The HMI shows plant time ("times out in 29 min").
 
 **For maintenance work, run the sim at real time: `make sim SPEED=1`.** Use high speeds to watch sequencing and scenarios.
+
+One thing is never sped up: the PLC's **app-heartbeat watchdog** is 15 s of real time. A server outage shorter than that isn't noticed by the PLC, so `server-lost` needs `SPEED` ≤ 300 to show `ServerAlarmingLost`.
 
 ### Sped-up runs and the database
 
@@ -244,9 +291,12 @@ make check      # formatting, go vet, then the tests: what CI should run
 
 | Path                                | What                                                                                             |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `cmd/tbs-sim`, `cmd/tbs-server` | The two programs.                                                                                |
+| `cmd/tbs-sim`, `cmd/tbs-server` | The simulated PLC and the site server.                                                           |
+| `cmd/tbs-eng`                     | The Engineering Tool (internal; never shipped).                                                  |
 | `configs/`                        | Example site configs (generated by `scripts/gen-example-configs.py`: edit that, not the YAML). |
+| `specs/`                          | Engineering Tool specs.                                                                          |
+| `keys/`                           | Public keys the bench server trusts (your dev key's public half).                               |
 | `scenarios/`                      | Sim scenarios.                                                                                   |
 | `internal/`                       | The Go code; [CLAUDE.md](CLAUDE.md) has a map.                                                    |
 | `internal/contract/contract.yaml` | The PLC tag contract. Edit it, then `go generate ./internal/contract`.                           |
-| `web/`                            | The HMI (React, Vite, TypeScript).                                                               |
+| `web/`                            | The HMI (`web/src`) and the Engineering Tool UI (`web/eng`): React, Vite, TypeScript. They share the P&ID renderer. |
