@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/timallfrey/tbs-sim/internal/historian"
 )
 
 // The bench page (PoC only, PLAN.md §20): the HMI can see what the bench
@@ -72,9 +74,10 @@ func (s *Server) benchInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"available": true, "bench": b})
 }
 
-// benchRun: POST /api/bench/run. Engineer, PIN again (it restarts the
-// plant and may wipe the history). The sim switches first, then the
-// history is cleared, so nothing from the old run lands after the clear.
+// benchRun: POST /api/bench/run. No sign-on needed: it's the PoC bench
+// (audited as the signed-on user, or "bench page"). The sim switches
+// first, then the history is cleared, so nothing from the old run lands
+// after the clear.
 func (s *Server) benchRun(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Scenario     string  `json:"scenario"`
@@ -82,7 +85,6 @@ func (s *Server) benchRun(w http.ResponseWriter, r *http.Request) {
 		Duration     string  `json:"duration"`
 		KeepRunning  bool    `json:"keep_running"`
 		ClearHistory bool    `json:"clear_history"`
-		PIN          string  `json:"pin"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -95,10 +97,7 @@ func (s *Server) benchRun(w http.ResponseWriter, r *http.Request) {
 	if what == "" {
 		what = "fresh air"
 	}
-	if !s.reauth(w, r, "bench-run", what, body.PIN) {
-		return
-	}
-	user := userOf(r)
+	user := benchUser(r)
 	b, code, err := s.benchCall(r.Context(), http.MethodPost, "/run", map[string]any{
 		"scenario": body.Scenario, "speed": body.Speed, "duration": body.Duration, "keep_running": body.KeepRunning,
 	})
@@ -149,7 +148,15 @@ func (s *Server) benchControl(action string) http.HandlerFunc {
 			writeError(w, code, err.Error())
 			return
 		}
-		s.app.AuditAction(userOf(r), "bench-"+action, "bench sim", strings.TrimSpace("done "+detail), "")
+		s.app.AuditAction(benchUser(r), "bench-"+action, "bench sim", strings.TrimSpace("done "+detail), "")
 		writeJSON(w, http.StatusOK, map[string]any{"status": b})
 	}
+}
+
+// benchUser is who used the bench page: the signed-on user, else "bench page".
+func benchUser(r *http.Request) *historian.User {
+	if u := userOf(r); u != nil {
+		return u
+	}
+	return &historian.User{Username: "bench page"}
 }

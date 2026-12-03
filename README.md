@@ -174,6 +174,8 @@ Try it: `make scenario S=server-lost SPEED=120` with `make server`. For the real
 - the right role;
 - an **approved station**. On the bench, the server's own machine counts as approved (`-local-station`, on by default; turn it off behind a reverse proxy). Any other browser, such as another PC on the LAN, is view only until a Site Admin opens **Users → Approve this station** on it.
 
+A browser on the server's own PC counts as approved whether it uses `localhost` or the PC's network address (e.g. http://192.168.50.127:8090 under WSL's mirrored networking).
+
 Some actions ask for your PIN again: taking a bank into maintenance, activating a config package, and changing users or stations. Five wrong PINs lock an account for 15 minutes.
 
 | Role          | Can (and everything below it)                                                              |
@@ -235,7 +237,7 @@ The HMI's **Bench** tab drives the bench sim, so a demo can switch scenarios wit
 - **Now running:** the scenario, its state, plant time and progress, speed, and the site config the sim's plant is built from. **Pause** stops the sim's clock (the PLC stops scanning, so the HMI shows PLC comms lost) and **Resume** carries on. After a run's end, **Carry on past the end** keeps it going with the gases holding. The speed can be changed on the fly.
 - **Start a run:** pick a scenario (or fresh air), a speed, and how long to run (plant time, e.g. `90m`; empty = the scenario's length). Tick **Keep running after the end** to carry on past it, otherwise it pauses there. Then **Start**.
 - **Clear the history first** (ticked by default) wipes readings, values, events, alarms, commands, calibrations and samples, in Postgres or memory. Users, stations, config packages, operational settings and the audit log are kept, and the clear is itself audited. The HMI reloads afterwards. Leave it unticked to keep the old run's history, but see [Sped-up runs and the database](#sped-up-runs-and-the-database).
-- Needs the **Engineer** role (`admin` has it), an approved station, and your PIN again.
+- **No sign-on needed**: anyone looking at the HMI can use it (it's the bench). Runs and history clears are still in the audit log.
 - A new run starts at the current time with a fresh plant and gases, and a fresh PLC that **keeps the parameters the server pushed**, so the bank arrangement stays as installed. The scenarios offered are those in the sim's `scenarios/` directory that fit its site config.
 - The sim's plant comes from the config `tbs-sim` was started with (`make sim CONFIG=…`). To change that, restart the sim.
 

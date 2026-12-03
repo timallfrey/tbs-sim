@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { BenchInfo } from "../api/types";
 import { fmtDateTime } from "../lib/format";
-import { useAuth } from "../live/AuthContext";
 import { plantDur } from "../live/useBench";
 
 const SPEEDS = [1, 20, 60, 120, 300, 600, 0];
@@ -15,7 +14,6 @@ const speedText = (v: number) => (v === 0 ? "flat out" : `${v}×`);
  * history first. A real site has no bench, and no page.
  */
 export function Bench({ info, reload }: { info: BenchInfo | null; reload: () => void }) {
-  const { canControl, controlBlock, askPin } = useAuth();
   const [scenario, setScenario] = useState("");
   const [speed, setSpeed] = useState(60);
   const [duration, setDuration] = useState("");
@@ -47,7 +45,6 @@ export function Bench({ info, reload }: { info: BenchInfo | null; reload: () => 
     );
 
   const chosen = scens.find((s) => s.name === scenario);
-  const can = canControl("engineer");
   const control = async (action: "pause" | "resume" | "speed", v?: number) => {
     try {
       setMsg(null);
@@ -59,13 +56,11 @@ export function Bench({ info, reload }: { info: BenchInfo | null; reload: () => 
   };
   const start = async () => {
     const what = scenario || "fresh air";
-    if (clear && !window.confirm(`Start "${what}" and clear all recorded history (readings, events, alarms, samples)? Users, packages and settings are kept.`)) return;
-    const pin = await askPin(`Start the bench sim on "${what}"${clear ? " and clear the history" : ""}`);
-    if (!pin) return;
+    if (clear && !window.confirm(`Start "${what}" and clear the recorded history?`)) return;
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api.benchRun({ scenario, speed, duration: duration.trim(), keep_running: keep, clear_history: clear, pin });
+      const r = await api.benchRun({ scenario, speed, duration: duration.trim(), keep_running: keep, clear_history: clear });
       reload();
       if (r.cleared) {
         setMsg({ ok: true, text: "Started, and the history is cleared. Reloading the HMI…" });
@@ -125,17 +120,17 @@ export function Bench({ info, reload }: { info: BenchInfo | null; reload: () => 
           )}
           <div className="row">
             {st.state === "running" ? (
-              <button className="btn" disabled={!can} title={controlBlock("engineer") ?? ""} onClick={() => control("pause")}>
+              <button className="btn" onClick={() => control("pause")}>
                 <Pause size={14} /> Pause
               </button>
             ) : (
-              <button className="btn" disabled={!can} title={controlBlock("engineer") ?? ""} onClick={() => control("resume")}>
+              <button className="btn" onClick={() => control("resume")}>
                 <Play size={14} /> {st.state === "ended" ? "Carry on past the end" : "Resume"}
               </button>
             )}
             <label className="row">
               Speed
-              <select value={st.speed} disabled={!can} onChange={(e) => control("speed", Number(e.target.value))}>
+              <select value={st.speed} onChange={(e) => control("speed", Number(e.target.value))}>
                 {[...new Set([...SPEEDS, st.speed])].map((v) => (
                   <option key={v} value={v}>
                     {speedText(v)}
@@ -201,10 +196,10 @@ export function Bench({ info, reload }: { info: BenchInfo | null; reload: () => 
             arrangement stays as installed.
           </p>
           <div className="row">
-            <button className="btn primary" disabled={!can || busy} title={controlBlock("engineer") ?? ""} onClick={start}>
+            <button className="btn primary" disabled={busy} onClick={start}>
               {busy ? "Starting…" : "Start"}
             </button>
-            {controlBlock("engineer") && <span className="muted">{controlBlock("engineer")}</span>}
+            <span className="faint">No sign-on needed: it's the bench.</span>
           </div>
           {msg && <div className={msg.ok ? "ok-note" : "refusal"}>{msg.text}</div>}
         </div>

@@ -636,5 +636,4 @@ export interface BenchRun {
   duration: string;
   keep_running: boolean;
   clear_history: boolean;
-  pin: string;
 }

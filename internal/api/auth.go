@@ -68,19 +68,58 @@ func (s *Server) stationOf(r *http.Request) Station {
 			return Station{Approved: true, Name: st.Name}
 		}
 	}
-	if s.localStation && isLoopback(r) {
+	if s.localStation && isThisMachine(r) {
 		return Station{Approved: true, Name: "this machine (local)", Local: true}
 	}
 	return Station{}
 }
 
-func isLoopback(r *http.Request) bool {
+// isThisMachine reports whether a request comes from the server's own
+// machine: loopback, or one of its own addresses (a browser on the same PC
+// using its network address, e.g. WSL with mirrored networking).
+func isThisMachine(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	return ownAddrs.has(ip)
+}
+
+// ownAddrs caches the machine's interface addresses (they rarely change).
+var ownAddrs = &addrCache{}
+
+type addrCache struct {
+	mu  sync.Mutex
+	at  time.Time
+	ips []net.IP
+}
+
+func (c *addrCache) has(ip net.IP) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.at) > 30*time.Second {
+		c.ips, c.at = nil, time.Now()
+		if addrs, err := net.InterfaceAddrs(); err == nil {
+			for _, a := range addrs {
+				if n, ok := a.(*net.IPNet); ok {
+					c.ips = append(c.ips, n.IP)
+				}
+			}
+		}
+	}
+	for _, own := range c.ips {
+		if own.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // need wraps a handler with a role check: 401 without a session, 403

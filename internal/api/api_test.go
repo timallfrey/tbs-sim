@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -965,9 +966,9 @@ func TestClearLastResort(t *testing.T) {
 	t.Errorf("clear not audited: %+v", audit)
 }
 
-// The bench page (PoC): the server passes requests to the bench sim; a run
-// needs an Engineer and their PIN, and can clear the history first, which
-// keeps users and the audit log.
+// The bench page (PoC): the server passes requests to the bench sim; no
+// sign-on needed; a run can clear the history first, which keeps users and
+// the audit log.
 func TestBenchPage(t *testing.T) {
 	b := newBench(t)
 	var got []string
@@ -999,21 +1000,15 @@ func TestBenchPage(t *testing.T) {
 	}
 
 	b.store.InsertEvents(context.Background(), []historian.Event{{Time: time.Now(), Source: "app", Kind: "marker", Severity: "info", Message: "before the clear"}})
-	tech, eng := client(t, api.URL, "tech"), client(t, api.URL, "eng")
+	anon := http.DefaultClient
 	run := func(c *http.Client, body string) int { return post(t, c, api.URL+"/api/bench/run", body, nil) }
-	if code := run(tech, `{"scenario":"room-trip","speed":20,"pin":"`+pins["tech"]+`"}`); code != http.StatusForbidden {
-		t.Errorf("technician: %d", code)
-	}
-	if code := run(eng, `{"scenario":"room-trip","speed":20,"pin":"000000"}`); code != http.StatusUnauthorized {
-		t.Errorf("wrong PIN: %d", code)
-	}
-	if code := run(eng, `{"scenario":"nope","speed":20,"clear_history":true,"pin":"`+pins["eng"]+`"}`); code != http.StatusUnprocessableEntity {
+	if code := run(anon, `{"scenario":"nope","speed":20,"clear_history":true}`); code != http.StatusUnprocessableEntity {
 		t.Errorf("unknown scenario: %d", code)
 	}
 	if es, _ := b.store.Events(context.Background(), historian.EventQuery{Kind: "marker"}); len(es) != 1 {
 		t.Fatal("history cleared although the sim refused the run")
 	}
-	if code := run(eng, `{"scenario":"room-trip","speed":20,"keep_running":true,"clear_history":true,"pin":"`+pins["eng"]+`"}`); code != http.StatusOK {
+	if code := run(anon, `{"scenario":"room-trip","speed":20,"keep_running":true,"clear_history":true}`); code != http.StatusOK {
 		t.Fatalf("run: %d", code)
 	}
 	if n := len(got); n == 0 || !strings.Contains(got[n-1], `POST /bench/run {"duration":"","keep_running":true,"scenario":"room-trip","speed":20}`) {
@@ -1022,22 +1017,46 @@ func TestBenchPage(t *testing.T) {
 	if es, _ := b.store.Events(context.Background(), historian.EventQuery{Kind: "marker"}); len(es) != 0 {
 		t.Error("history not cleared")
 	}
-	if es, _ := b.store.Events(context.Background(), historian.EventQuery{Kind: "history"}); len(es) != 1 || !strings.Contains(es[0].Message, "cleared by eng") {
+	if es, _ := b.store.Events(context.Background(), historian.EventQuery{Kind: "history"}); len(es) != 1 || !strings.Contains(es[0].Message, "cleared by bench page") {
 		t.Errorf("clear event %+v", es)
 	}
 	for end := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		audit, _ := b.store.Audit(context.Background(), 50)
 		if slices.ContainsFunc(audit, func(e historian.AuditEntry) bool {
-			return e.Action == "bench-run" && strings.Contains(e.Result, "history cleared")
-		}) &&
-			slices.ContainsFunc(audit, func(e historian.AuditEntry) bool { return e.Action == "pin-check" }) {
+			return e.Action == "bench-run" && e.Username == "bench page" && strings.Contains(e.Result, "history cleared")
+		}) {
 			break
 		}
 		if time.Now().After(end) {
 			t.Fatalf("audit %+v", audit)
 		}
 	}
-	if code := post(t, eng, api.URL+"/api/bench/speed", `{"speed":120}`, nil); code != http.StatusOK || !strings.Contains(got[len(got)-1], `POST /bench/speed {"speed":120}`) {
+	if code := post(t, anon, api.URL+"/api/bench/speed", `{"speed":120}`, nil); code != http.StatusOK || !strings.Contains(got[len(got)-1], `POST /bench/speed {"speed":120}`) {
 		t.Errorf("speed: %d, sim got %v", code, got[len(got)-1])
+	}
+}
+
+// A browser on the server's own machine counts as local whether it uses
+// loopback or one of the machine's own addresses (WSL mirrored networking);
+// another machine doesn't.
+func TestThisMachine(t *testing.T) {
+	req := func(addr string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = addr
+		return r
+	}
+	if !isThisMachine(req("127.0.0.1:5000")) || !isThisMachine(req("[::1]:5000")) {
+		t.Error("loopback not local")
+	}
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil {
+			if !isThisMachine(req(net.JoinHostPort(n.IP.String(), "5000"))) {
+				t.Errorf("own address %s not local", n.IP)
+			}
+		}
+	}
+	if isThisMachine(req("203.0.113.9:5000")) {
+		t.Error("another machine counted as local")
 	}
 }
