@@ -90,6 +90,20 @@ func (s *Server) SetAvailable(up bool) {
 	}
 }
 
+// SetPLC points the server at another PLC (a new bench run): clients stay
+// connected and see the new PLC's tags from their next read.
+func (s *Server) SetPLC(p PLC) {
+	s.mu.Lock()
+	s.plc = p
+	s.mu.Unlock()
+}
+
+func (s *Server) cur() PLC {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.plc
+}
+
 // Close disconnects every client.
 func (s *Server) Close() {
 	s.mu.Lock()
@@ -178,12 +192,12 @@ func (c *client) readLoop(ctx context.Context) {
 		}
 		switch req.Op {
 		case "read":
-			vals, err := readPaths(c.srv.plc.Snapshot(), req.Paths)
+			vals, err := readPaths(c.srv.cur().Snapshot(), req.Paths)
 			c.reply(ctx, req.ID, vals, err)
 		case "write":
 			c.reply(ctx, req.ID, nil, c.srv.write(req.Path, req.Value))
 		case "subscribe":
-			if _, err := readPaths(c.srv.plc.Snapshot(), req.Paths); err != nil {
+			if _, err := readPaths(c.srv.cur().Snapshot(), req.Paths); err != nil {
 				c.reply(ctx, req.ID, nil, err)
 				continue
 			}
@@ -214,7 +228,7 @@ func (c *client) subscription(ctx context.Context, id int64, paths []string, iv 
 	t := time.NewTicker(iv)
 	defer t.Stop()
 	for {
-		vals, err := readPaths(c.srv.plc.Snapshot(), paths)
+		vals, err := readPaths(c.srv.cur().Snapshot(), paths)
 		if err != nil {
 			c.send(ctx, Response{ID: id, Op: "error", Error: err.Error()})
 			return
@@ -256,19 +270,19 @@ func (s *Server) write(path string, raw json.RawMessage) error {
 		if err := strict(&c); err != nil {
 			return err
 		}
-		s.plc.WriteCmd(c)
+		s.cur().WriteCmd(c)
 	case contract.TagAppHeartbeat:
 		var v int32
 		if err := strict(&v); err != nil {
 			return err
 		}
-		s.plc.WriteAppHeartbeat(v)
+		s.cur().WriteAppHeartbeat(v)
 	case contract.TagParamStage:
 		var p contract.Params
 		if err := strict(&p); err != nil {
 			return err
 		}
-		s.plc.WriteParamStage(p)
+		s.cur().WriteParamStage(p)
 	}
 	return nil
 }

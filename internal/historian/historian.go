@@ -188,6 +188,9 @@ type Store interface {
 	Settings
 	Samples
 
+	// ClearHistory empties the history (bench only; see clear.go).
+	ClearHistory(ctx context.Context) error
+
 	TouchStatus(ctx context.Context, now time.Time) error
 	SetShutdown(ctx context.Context, reason string, at time.Time) error // reason "" clears it
 	LoadStatus(ctx context.Context) (AppStatus, error)

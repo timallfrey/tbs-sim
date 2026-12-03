@@ -603,3 +603,38 @@ export interface ImportRow {
   error?: string;
   warning?: string;
 }
+
+/** The bench sim (PoC only, PLAN.md §20): what tbs-sim is running. */
+export interface BenchStatus {
+  run: number;
+  scenario: string; // "" = fresh air
+  description?: string;
+  site: string;
+  config: string;
+  speed: number;
+  state: "running" | "paused" | "ended";
+  begin: string;
+  now: string;
+  elapsed_s: number;
+  duration_s: number; // 0 = runs until stopped
+  keep_running: boolean;
+  started_at: string;
+}
+export interface BenchScenario {
+  name: string;
+  description: string;
+  duration_s: number;
+}
+export interface BenchInfo {
+  available: boolean;
+  error?: string;
+  bench?: { status: BenchStatus; scenarios: BenchScenario[] };
+}
+export interface BenchRun {
+  scenario: string;
+  speed: number;
+  duration: string;
+  keep_running: boolean;
+  clear_history: boolean;
+  pin: string;
+}

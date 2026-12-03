@@ -40,6 +40,7 @@ type Server struct {
 	localStation bool          // loopback requests count as an approved station (bench)
 	locks        *lockout
 	outbox       *notify.Outbox
+	benchURL     string // tbs-sim's bench API (PoC); "" = no bench page
 }
 
 // WithAccess sets the inactivity timeout and whether the server's own
@@ -130,6 +131,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /respond/{token}", s.respond) // a notification's link: the token is the credential
 	mux.HandleFunc("POST /respond/{token}", s.respond)
 	mux.HandleFunc("GET /api/interface", view(s.mineInterface))
+	mux.HandleFunc("GET /api/bench", view(s.benchInfo)) // PoC bench page (bench.go)
+	mux.HandleFunc("POST /api/bench/run", engineer(s.benchRun))
+	mux.HandleFunc("POST /api/bench/pause", engineer(s.benchControl("pause")))
+	mux.HandleFunc("POST /api/bench/resume", engineer(s.benchControl("resume")))
+	mux.HandleFunc("POST /api/bench/speed", engineer(s.benchControl("speed")))
 	mux.HandleFunc("GET /api/samples", view(s.sampleList))
 	mux.HandleFunc("POST /api/samples", operator(s.sampleRequest))
 	mux.HandleFunc("GET /api/samples/{id}", view(s.sampleDetail))

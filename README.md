@@ -43,6 +43,7 @@ Then open **http://localhost:8090** (the HMI) and, if you started it, **http://1
 - Anyone can look at the HMI. To do anything, **Sign on** (top right) as `admin` with the PIN you gave in `TBS_ADMIN_PIN`. Without it, the server prints a one-time PIN in a box in its log, and you choose your own at first sign-on. See [Signing on](#signing-on).
 - Drop `DB=memory` to keep history in Postgres (after `make db-setup`). With Postgres the `admin` user persists, so `TBS_ADMIN_PIN` matters only on the first start.
 - Instead of `make sim`, run a scenario to make something happen: `make scenario S=explosive-demo SPEED=20`. See [Scenarios](#scenarios).
+- Or switch scenarios from the HMI's **Bench** tab, without restarting anything. See [The Bench page](#the-bench-page-demos).
 
 | What                                            | Where                                                                        |
 | ----------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -50,6 +51,7 @@ Then open **http://localhost:8090** (the HMI) and, if you started it, **http://1
 | Mine interface data set                         | http://localhost:8090/api/interface                                        |
 | Sim tag server (the "PLC")                      | `ws://localhost:8091/tags`                                                   |
 | Sim bench GC                                    | http://localhost:8091/gc                                                     |
+| Sim bench control (the HMI's Bench page uses it)| http://localhost:8091/bench                                                  |
 | Engineering Tool                                | http://127.0.0.1:8092 (local only: it has no login)                        |
 | HMI dev server (only when working on the HMI)   | `make web`, then http://localhost:5173 (needs `make server` running)       |
 | Engineering Tool dev server (only for its UI)   | `make eng-web`, then http://localhost:5174 (needs `make eng` running)      |
@@ -223,11 +225,22 @@ make scenario S=explosive-demo SPEED=20
 
 Each file in `scenarios/` explains itself at the top. Scenarios use `configs/2x20.yaml`, the server's default; `CONFIG=configs/4x10.yaml` runs one on another config (every point a scenario names exists on every example config).
 
-**A scenario stops at its length.** When it ends, the sim exits and the server shows *PLC comms lost*. To keep it going (the gases hold their final values):
+**A scenario stops at its length.** When it ends, the sim pauses (it stays up, so the Bench page can start another) and the server shows *PLC comms lost*. Carry on from the Bench page, or keep it going from the start (the gases hold their final values):
 
 ```
 make scenario S=explosive-demo SPEED=20 DURATION=24h
 ```
+
+## The Bench page (demos)
+
+The HMI's **Bench** tab drives the bench sim, so a demo can switch scenarios without touching a terminal. It's a PoC convenience: a real site has no bench sim, and the tab only appears when the server can reach one (`tbs-server -bench`, default http://localhost:8091/bench). Every page also shows a striped **BENCH SIMULATION** strip under the top bar: the scenario, speed and plant time.
+
+- **Now running:** the scenario, its state, plant time and progress, speed, and the site config the sim's plant is built from. **Pause** stops the sim's clock (the PLC stops scanning, so the HMI shows PLC comms lost) and **Resume** carries on. After a run's end, **Carry on past the end** keeps it going with the gases holding. The speed can be changed on the fly.
+- **Start a run:** pick a scenario (or fresh air), a speed, and how long to run (plant time, e.g. `90m`; empty = the scenario's length). Tick **Keep running after the end** to carry on past it, otherwise it pauses there. Then **Start**.
+- **Clear the history first** (ticked by default) wipes readings, values, events, alarms, commands, calibrations and samples, in Postgres or memory. Users, stations, config packages, operational settings and the audit log are kept, and the clear is itself audited. The HMI reloads afterwards. Leave it unticked to keep the old run's history, but see [Sped-up runs and the database](#sped-up-runs-and-the-database).
+- Needs the **Engineer** role (`admin` has it), an approved station, and your PIN again.
+- A new run starts at the current time with a fresh plant and gases, and a fresh PLC that **keeps the parameters the server pushed**, so the bank arrangement stays as installed. The scenarios offered are those in the sim's `scenarios/` directory that fit its site config.
+- The sim's plant comes from the config `tbs-sim` was started with (`make sim CONFIG=…`). To change that, restart the sim.
 
 ## Things that catch people out
 

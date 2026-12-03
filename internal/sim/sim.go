@@ -35,6 +35,9 @@ type Options struct {
 	// Blank starts the PLC with no retained block at all, as after a PLC
 	// swap: it is Unconfigured and samples nothing until the app pushes one.
 	Blank bool
+	// Retained, if set and valid, is the PLC's retained parameter block
+	// instead of the config's: a new bench run keeps what the app pushed.
+	Retained *contract.Params
 	// FakeApp keeps the app heartbeat alive, standing in for the app until
 	// one connects (M2). Without it, manual mode is refused, as it should be.
 	FakeApp bool
@@ -62,6 +65,7 @@ type Sim struct {
 	appHBAcc   time.Duration
 	fakeApp    bool
 
+	clock   atomic.Int64 // plant clock (UnixNano), readable while the sim runs
 	watch   *watch.Watcher
 	onEvent func(Event)
 	onComms func(up bool)
@@ -86,6 +90,10 @@ func New(o Options) (*Sim, error) {
 	params, err := o.Config.Params()
 	if err != nil {
 		return nil, err
+	}
+	if o.Retained != nil && len(o.Retained.Validate()) == 0 {
+		r := *o.Retained
+		params = &r
 	}
 	switch {
 	case o.Blank:
@@ -125,6 +133,17 @@ func (s *Sim) Plant() *process.Plant { return s.plant }
 // PLC returns the sim PLC, e.g. for a tag server.
 func (s *Sim) PLC() *plc.PLC { return s.plc }
 
+// Clock returns the plant clock; safe to call while the sim runs.
+func (s *Sim) Clock() time.Time {
+	if n := s.clock.Load(); n != 0 {
+		return time.Unix(0, n).UTC()
+	}
+	return s.start
+}
+
+// Begin returns the plant time at t = 0.
+func (s *Sim) Begin() time.Time { return s.start }
+
 // Now returns the sim clock.
 func (s *Sim) Now() time.Time { return s.now }
 
@@ -161,6 +180,7 @@ func (s *Sim) Step() error {
 		s.plc.Scan(s.now, dt, &s.img.In, &s.img.Out)
 	}
 	s.now = s.now.Add(dt)
+	s.clock.Store(s.now.UnixNano())
 	tags := s.plc.Snapshot()
 	s.followTopology(&tags)
 	for _, e := range s.watch.Diff(s.now, tags) {

@@ -469,3 +469,38 @@ func TestSamples(t *testing.T) {
 		})
 	}
 }
+
+// ClearHistory (bench) empties the history and keeps users, packages and
+// the audit log.
+func TestClearHistory(t *testing.T) {
+	for name, s := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			if err := s.InsertEvents(ctx, []Event{{Time: t0, Source: "app", Kind: "k", Severity: "info", Message: "m"}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.InsertReadings(ctx, []Reading{{Time: t0, PointID: "P01", PointNumber: 1, BankID: "A", AnalyserID: "A-LO", Slot: 1}}); err != nil {
+				t.Fatal(err)
+			}
+			u := &User{Username: "keeper", DisplayName: "K", PasswordHash: "x"}
+			if err := s.CreateUser(ctx, u); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.InsertAudit(ctx, &AuditEntry{Time: t0, Username: "keeper", Action: "a"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ClearHistory(ctx); err != nil {
+				t.Fatal(err)
+			}
+			es, _ := s.Events(ctx, EventQuery{})
+			rs, _ := s.Readings(ctx, ReadingQuery{})
+			if len(es) != 0 || len(rs) != 0 {
+				t.Errorf("after clear: %d events, %d readings", len(es), len(rs))
+			}
+			au, _ := s.Audit(ctx, 10)
+			if _, err := s.UserByName(ctx, "keeper"); err != nil || len(au) != 1 {
+				t.Errorf("user %v, audit %d: should be kept", err, len(au))
+			}
+		})
+	}
+}

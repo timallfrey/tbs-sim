@@ -146,6 +146,14 @@ type Engine struct {
 // New returns an empty engine.
 func New() *Engine { return &Engine{alarms: map[string]*Record{}} }
 
+// Clear forgets every alarm without transitions (bench: the history they
+// belong to has been wiped).
+func (e *Engine) Clear() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.alarms = map[string]*Record{}
+}
+
 // Restore loads persisted alarms (e.g. after a restart).
 func (e *Engine) Restore(rs []Record) {
 	e.mu.Lock()

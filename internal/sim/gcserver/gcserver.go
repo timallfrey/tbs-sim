@@ -4,6 +4,7 @@ package gcserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -16,14 +17,18 @@ type GC interface {
 	Results(after int64) ([]process.GCResult, int64)
 }
 
-// Handler serves a GC's analyses. boot identifies this run of the GC.
-func Handler(gc GC) http.Handler {
-	boot := strconv.FormatInt(time.Now().UnixNano(), 36)
+// Handler serves the analyses of the GC get returns (it changes when a new
+// bench run starts). Each GC instance has its own boot ID, so a client
+// starts its numbering again when the GC changes.
+func Handler(get func() GC) http.Handler {
+	start := strconv.FormatInt(time.Now().UnixNano(), 36)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "GET only", http.StatusMethodNotAllowed)
 			return
 		}
+		gc := get()
+		boot := fmt.Sprintf("%s-%p", start, gc)
 		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 		res, latest := gc.Results(after)
 		w.Header().Set("Content-Type", "application/json")

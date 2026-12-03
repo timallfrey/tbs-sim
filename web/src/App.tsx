@@ -10,6 +10,8 @@ import { useAuth } from "./live/AuthContext";
 import { useLive, usePlcNow } from "./live/LiveContext";
 import { alarmSummary } from "./live/store";
 import { Alarms } from "./pages/Alarms";
+import { Bench, BenchStrip } from "./pages/Bench";
+import { useBench } from "./live/useBench";
 import { Explosibility } from "./pages/Explosibility";
 import { MapView } from "./pages/MapView";
 import { Configuration } from "./pages/Configuration";
@@ -70,9 +72,11 @@ export function App() {
   const { search } = useLocation();
   // Keep ?point= when switching pages so the drawer stays open.
   const to = (path: string) => ({ pathname: path, search });
+  const [bench, reloadBench] = useBench();
   return (
     <div className="app">
       <TopBar />
+      <BenchStrip info={bench} />
       <StatusBanner conn={live.conn} state={live.state} />
       <nav className="nav">
         <NavLink to={to("/")} end>
@@ -89,6 +93,7 @@ export function App() {
         </NavLink>
         {can("site_admin") && <NavLink to={to("/users")}>Users</NavLink>}
         {can("engineer") && <NavLink to={to("/configuration")}>Configuration</NavLink>}
+        {bench?.available && <NavLink to={to("/bench")}>Bench</NavLink>}
       </nav>
       <main>
         <Routes>
@@ -103,6 +108,7 @@ export function App() {
           <Route path="/users" element={<Users />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/samples" element={<Samples />} />
+          <Route path="/bench" element={<Bench info={bench} reload={reloadBench} />} />
           <Route path="*" element={<div className="empty">Not found.</div>} />
         </Routes>
       </main>

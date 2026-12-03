@@ -85,7 +85,7 @@ func newBenchWith(t *testing.T, name string, idle time.Duration, localStation bo
 	ts := tagserver.New(s.PLC(), quiet)
 	mux := http.NewServeMux()
 	mux.Handle("/", ts)
-	mux.Handle("/gc", gcserver.Handler(s.Plant().GC()))
+	mux.Handle("/gc", gcserver.Handler(func() gcserver.GC { return s.Plant().GC() }))
 	tsrv := httptest.NewServer(mux)
 	t.Cleanup(tsrv.Close)
 	t.Cleanup(ts.Close)
@@ -963,4 +963,81 @@ func TestClearLastResort(t *testing.T) {
 		}
 	}
 	t.Errorf("clear not audited: %+v", audit)
+}
+
+// The bench page (PoC): the server passes requests to the bench sim; a run
+// needs an Engineer and their PIN, and can clear the history first, which
+// keeps users and the audit log.
+func TestBenchPage(t *testing.T) {
+	b := newBench(t)
+	var got []string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(body))
+		if strings.Contains(string(body), "nope") {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			w.Write([]byte(`{"error":"no scenario \"nope\""}`))
+			return
+		}
+		w.Write([]byte(`{"status":{"state":"running","scenario":"room-trip"},"scenarios":[{"name":"room-trip"}]}`))
+	}))
+	t.Cleanup(fake.Close)
+	api := httptest.NewServer(New(b.app, live.NewHub(), quiet).WithBench(fake.URL + "/bench").Handler())
+	t.Cleanup(api.Close)
+	noBench := httptest.NewServer(New(b.app, live.NewHub(), quiet).Handler())
+	t.Cleanup(noBench.Close)
+
+	var info struct {
+		Available bool            `json:"available"`
+		Bench     json.RawMessage `json:"bench"`
+	}
+	if get(t, noBench.URL+"/api/bench", &info); info.Available {
+		t.Error("bench available without -bench")
+	}
+	if get(t, api.URL+"/api/bench", &info); !info.Available || !strings.Contains(string(info.Bench), "room-trip") {
+		t.Errorf("bench info %+v", info)
+	}
+
+	b.store.InsertEvents(context.Background(), []historian.Event{{Time: time.Now(), Source: "app", Kind: "marker", Severity: "info", Message: "before the clear"}})
+	tech, eng := client(t, api.URL, "tech"), client(t, api.URL, "eng")
+	run := func(c *http.Client, body string) int { return post(t, c, api.URL+"/api/bench/run", body, nil) }
+	if code := run(tech, `{"scenario":"room-trip","speed":20,"pin":"`+pins["tech"]+`"}`); code != http.StatusForbidden {
+		t.Errorf("technician: %d", code)
+	}
+	if code := run(eng, `{"scenario":"room-trip","speed":20,"pin":"000000"}`); code != http.StatusUnauthorized {
+		t.Errorf("wrong PIN: %d", code)
+	}
+	if code := run(eng, `{"scenario":"nope","speed":20,"clear_history":true,"pin":"`+pins["eng"]+`"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("unknown scenario: %d", code)
+	}
+	if es, _ := b.store.Events(context.Background(), historian.EventQuery{Kind: "marker"}); len(es) != 1 {
+		t.Fatal("history cleared although the sim refused the run")
+	}
+	if code := run(eng, `{"scenario":"room-trip","speed":20,"keep_running":true,"clear_history":true,"pin":"`+pins["eng"]+`"}`); code != http.StatusOK {
+		t.Fatalf("run: %d", code)
+	}
+	if n := len(got); n == 0 || !strings.Contains(got[n-1], `POST /bench/run {"duration":"","keep_running":true,"scenario":"room-trip","speed":20}`) {
+		t.Errorf("sim got %v", got)
+	}
+	if es, _ := b.store.Events(context.Background(), historian.EventQuery{Kind: "marker"}); len(es) != 0 {
+		t.Error("history not cleared")
+	}
+	if es, _ := b.store.Events(context.Background(), historian.EventQuery{Kind: "history"}); len(es) != 1 || !strings.Contains(es[0].Message, "cleared by eng") {
+		t.Errorf("clear event %+v", es)
+	}
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		audit, _ := b.store.Audit(context.Background(), 50)
+		if slices.ContainsFunc(audit, func(e historian.AuditEntry) bool {
+			return e.Action == "bench-run" && strings.Contains(e.Result, "history cleared")
+		}) &&
+			slices.ContainsFunc(audit, func(e historian.AuditEntry) bool { return e.Action == "pin-check" }) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("audit %+v", audit)
+		}
+	}
+	if code := post(t, eng, api.URL+"/api/bench/speed", `{"speed":120}`, nil); code != http.StatusOK || !strings.Contains(got[len(got)-1], `POST /bench/speed {"speed":120}`) {
+		t.Errorf("speed: %d, sim got %v", code, got[len(got)-1])
+	}
 }

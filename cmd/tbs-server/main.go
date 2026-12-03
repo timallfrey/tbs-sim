@@ -65,6 +65,7 @@ func run() error {
 		smtpFrom   = flag.String("smtp-from", "tbs@localhost", "From address for email notifications")
 		smsURL     = flag.String("sms-gateway", "", "SMS gateway URL (POST {to, text}); empty = bench outbox")
 		gcURL      = flag.String("gc", "http://localhost:8091/gc", "direct-sampling GC's results endpoint (tbs-sim's bench GC); empty = none")
+		benchURL   = flag.String("bench", "http://localhost:8091/bench", "tbs-sim's bench control, for the HMI's Bench page (PoC only); empty = no page")
 		verbose    = flag.Bool("v", false, "debug logging")
 	)
 	flag.Parse()
@@ -158,7 +159,7 @@ func run() error {
 		return err
 	}
 
-	apiSrv := api.New(svc, hub, log).WithAccess(*idle, *localSt).WithOutbox(outbox)
+	apiSrv := api.New(svc, hub, log).WithAccess(*idle, *localSt).WithOutbox(outbox).WithBench(*benchURL)
 	if *webDir != "" {
 		if st, err := os.Stat(filepath.Join(*webDir, "index.html")); err == nil && !st.IsDir() {
 			apiSrv.WithWeb(*webDir)

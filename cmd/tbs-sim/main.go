@@ -13,11 +13,15 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/timallfrey/tbs-sim/internal/config"
 	"github.com/timallfrey/tbs-sim/internal/sim"
+	"github.com/timallfrey/tbs-sim/internal/sim/bench"
 	"github.com/timallfrey/tbs-sim/internal/sim/gcserver"
 	"github.com/timallfrey/tbs-sim/internal/sim/scenario"
 	"github.com/timallfrey/tbs-sim/internal/sim/tagserver"
@@ -94,20 +98,18 @@ func run() error {
 		return fmt.Errorf("-fake-app %q: want on, off or auto", *fakeApp)
 	}
 
-	var commsHook func(up bool)
-	s, err := sim.New(sim.Options{
-		OnComms: func(up bool) {
-			if commsHook != nil {
-				commsHook(up)
-			}
-		},
-		Config:   cfg,
-		Scenario: scen,
-		Start:    start,
-		Cold:     *cold,
-		Defaults: *defaults,
-		Blank:    *blank,
-		FakeApp:  fake,
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// The bench controller owns the running sim. With a tag server (an app
+	// connected), the HMI's Bench page can start another run, pause it or
+	// change its speed (PoC, PLAN.md §20), and a run pauses at its end
+	// instead of exiting. Without one, the sim exits at the end as before.
+	var ts *tagserver.Server
+	var cur atomic.Pointer[sim.Sim]
+	ctl := bench.New(ctx, bench.Options{
+		Config: cfg, ConfigPath: *configPath, Scenarios: bench.ScenarioDir(*scenarioPath), FakeApp: fake,
+		WallWatchdog: *listen != "", StatusEvery: *status, Log: log,
 		OnEvent: func(e sim.Event) {
 			attrs := []any{"t", clock(e.Elapsed), "kind", e.Kind}
 			if e.Bank != "" {
@@ -115,68 +117,64 @@ func run() error {
 			}
 			log.Log(context.Background(), e.Level, e.Msg, attrs...)
 		},
+		OnComms: func(up bool) {
+			if ts != nil {
+				ts.SetAvailable(up)
+			}
+		},
+		OnSim: func(s *sim.Sim) {
+			cur.Store(s)
+			if ts != nil {
+				ts.SetPLC(s.PLC())
+				ts.SetAvailable(true) // a new run starts with the link up
+			}
+		},
+		OnEnd: func() {
+			if *listen == "" {
+				stop()
+			}
+		},
 	})
-	if err != nil {
-		return err
-	}
 
-	name := "(no scenario)"
-	if scen != nil {
-		name = scen.Name
-	}
-	log.Info("starting", "t", clock(0), "site", cfg.Site.Name, "scenario", name, "fake_app", fake,
-		"speed", *speed, "duration", *duration, "start", s.Now().Format(time.RFC3339))
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+	serve := func() {}
 	if *listen != "" {
-		// A real app writes its heartbeat in wall time.
-		s.PLC().UseWallClockWatchdog(time.Now)
-		ts := tagserver.New(s.PLC(), log)
-		commsHook = ts.SetAvailable
+		ts = tagserver.New(nil, log)
 		mux := http.NewServeMux()
 		mux.Handle("/tags", ts)
-		mux.Handle("/gc", gcserver.Handler(s.Plant().GC()))
+		mux.Handle("/gc", gcserver.Handler(func() gcserver.GC { return cur.Load().Plant().GC() }))
+		mux.Handle("/bench", ctl.Handler())
+		mux.Handle("/bench/", ctl.Handler())
 		srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 		ln, err := net.Listen("tcp", *listen)
 		if err != nil {
 			return fmt.Errorf("tag server: %w", err)
 		}
-		go srv.Serve(ln)
+		serve = func() { go srv.Serve(ln) } // once the first run exists
 		defer func() {
 			ts.Close()
 			srv.Close()
 		}()
-		log.Info("tag server listening", "addr", ln.Addr().String(), "path", "/tags", "gc", "/gc", "fake_app", fake)
+		log.Info("tag server listening", "addr", ln.Addr().String(), "path", "/tags", "gc", "/gc", "bench", "/bench", "fake_app", fake)
 	}
 
-	summary := func() {
-		for _, line := range s.Summary() {
-			log.Info(line, "t", clock(s.Elapsed()), "kind", "status")
-		}
+	name := ""
+	if scen != nil {
+		name = strings.TrimSuffix(filepath.Base(*scenarioPath), filepath.Ext(*scenarioPath))
 	}
-	if err := s.Step(); err != nil { // first scan sets the baseline
+	req := bench.Request{Scenario: name, Speed: *speed}
+	if *duration > 0 {
+		req.Duration = duration.String()
+	}
+	st, err := ctl.Start(req, &sim.Options{Cold: *cold, Defaults: *defaults, Blank: *blank, Start: start})
+	if err != nil {
 		return err
 	}
-	summary()
-	for ctx.Err() == nil {
-		chunk := *status
-		if *duration > 0 {
-			left := *duration - s.Elapsed()
-			if left <= 0 {
-				break
-			}
-			if chunk <= 0 || chunk > left {
-				chunk = left
-			}
-		}
-		if err := s.Run(ctx, *speed, chunk); err != nil {
-			return err
-		}
-		summary()
-	}
-	log.Info("stopped", "t", clock(s.Elapsed()))
+	serve()
+	log.Info("starting", "t", clock(0), "site", cfg.Site.Name, "scenario", st.Scenario, "fake_app", fake,
+		"speed", *speed, "duration", *duration, "start", st.Begin.Format(time.RFC3339))
+	<-ctx.Done()
+	ctl.Pause()
+	log.Info("stopped", "t", clock(time.Duration(ctl.Status().ElapsedS*float64(time.Second))))
 	return nil
 }
 

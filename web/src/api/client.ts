@@ -1,4 +1,4 @@
-import type { AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, ImportRow, LabResultView, Layout, Me, OpRequest, OutboxEntry, PackageDetail, PidIndex, PointValue, Roster, Sample, SampleDetail, SettingsView, SiteConfig, Station, User } from "./types";
+import type { BenchInfo, BenchRun, BenchStatus, AlarmLogEntry, AlarmRecord, AppEvent, CommandResult, ConfigPackage, CowardInfo, ImportRow, LabResultView, Layout, Me, OpRequest, OutboxEntry, PackageDetail, PidIndex, PointValue, Roster, Sample, SampleDetail, SettingsView, SiteConfig, Station, User } from "./types";
 
 /** An HTTP error with the server's message and status. */
 export class ApiError extends Error {
@@ -46,6 +46,10 @@ export interface OperatorCommand {
 }
 
 export const api = {
+  bench: () => get<BenchInfo>("/api/bench"),
+  benchRun: (r: BenchRun) => post<{ status: BenchStatus; cleared: boolean }>("/api/bench/run", r),
+  benchControl: (action: "pause" | "resume" | "speed", speed?: number) =>
+    post<{ status: BenchStatus }>(`/api/bench/${action}`, action === "speed" ? { speed } : {}),
   me: (poll = false) => get<Me>(poll ? "/api/auth/me?poll=1" : "/api/auth/me"),
   login: (username: string, pin: string) => post<Me>("/api/auth/login", { username, pin }),
   changePin: (old: string, pin: string) => post<Me>("/api/auth/pin", { old, new: pin }),
