@@ -24,10 +24,12 @@ scenario:
 # packs CONFIG with the dev key, and the server installs it only if no
 # package is active yet (always, with DB=memory). After that, install new
 # packages from the HMI's Configuration tab.
+# Bench sign-on: admin / $(TBS_ADMIN_PIN) on every start (PoC only).
+TBS_ADMIN_PIN ?= 640281
 server: dev-key
 	@mkdir -p bin
 	go run ./cmd/tbs-eng pack -key "$(DEV_KEY)" -config $(CONFIG) -out bin/bench.tbspkg -note "make server bootstrap"
-	go run ./cmd/tbs-server -bootstrap bin/bench.tbspkg -db $(or $(DB),$(DATABASE_URL))
+	TBS_ADMIN_PIN=$(TBS_ADMIN_PIN) go run ./cmd/tbs-server -bootstrap bin/bench.tbspkg -db $(or $(DB),$(DATABASE_URL))
 
 # This machine's dev signing key (once): ~/.config/tbs-eng/dev-signing.key,
 # public key into keys/ so the bench server trusts it (PLAN.md §15).

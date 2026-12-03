@@ -33,15 +33,15 @@ make db-setup         # optional: creates the tbs and tbs_test databases (asks f
 Run each in its own terminal, from the repo root:
 
 ```
-make sim                                  # 1. the simulated PLC and plant (:8091)
-TBS_ADMIN_PIN=640281 make server DB=memory   # 2. the site server and HMI (:8090)
-make eng                                  # 3. optional: the Engineering Tool (:8092)
+make sim             # 1. the simulated PLC and plant (:8091)
+make server          # 2. the site server and HMI (:8090); DB=memory to run without Postgres
+make eng             # 3. optional: the Engineering Tool (:8092)
 ```
 
 Then open **http://localhost:8090** (the HMI) and, if you started it, **http://127.0.0.1:8092** (the Engineering Tool).
 
-- Anyone can look at the HMI. To do anything, **Sign on** (top right) as `admin` with the PIN you gave in `TBS_ADMIN_PIN`. Without it, the server prints a one-time PIN in a box in its log, and you choose your own at first sign-on. See [Signing on](#signing-on).
-- Drop `DB=memory` to keep history in Postgres (after `make db-setup`). With Postgres the `admin` user persists, so `TBS_ADMIN_PIN` matters only on the first start.
+- Anyone can look at the HMI. To do anything, **Sign on** (top right) as **`admin`**, PIN **`640281`**. `make server` sets that up on every start, with Postgres or `DB=memory`, whatever users the database already has. Use another PIN with `make server TBS_ADMIN_PIN=…`. See [Signing on](#signing-on).
+- Without `DB=memory` the history is kept in Postgres (after `make db-setup`).
 - Instead of `make sim`, run a scenario to make something happen: `make scenario S=explosive-demo SPEED=20`. See [Scenarios](#scenarios).
 - Or switch scenarios from the HMI's **Bench** tab, without restarting anything. See [The Bench page](#the-bench-page-demos).
 
@@ -117,7 +117,7 @@ The same simulated PLC program runs a 2×20 bench, then the site is re-specced a
 
 1. Once: `make dev-key` (and `make web-install`).
 2. Terminal 1, the bench: `make scenario S=goaf-heating SPEED=120 DURATION=48h` (2×20; the heating builds over 12 h of plant time, 6 min at 120×).
-3. Terminal 2, the site server: `make web-build && make server DB=memory`. It installs `configs/2x20.yaml` as package v1. Open http://localhost:8090 and sign on as `admin` (a one-time PIN is printed in the server's log, or start it with `TBS_ADMIN_PIN=640281`).
+3. Terminal 2, the site server: `make web-build && make server DB=memory`. It installs `configs/2x20.yaml` as package v1. Open http://localhost:8090 and sign on as `admin`, PIN `640281`.
 4. Terminal 3, the Engineering Tool: `make eng`, then open http://127.0.0.1:8092. The `bench-mine` spec is the same 2×20 site.
    - **Configurator:** click **4×10**; set banks C and D to 1 analyser; set the config version to 2 and the site name to taste. Optionally tick the GC tap on bank A and the last-resort beacon. Every point keeps its name, tube, map position and class, and only its bank changes.
    - Look at **P&ID** and **Outputs** (IO list, checklist), and run a **Sim test**.
@@ -183,12 +183,9 @@ Some actions ask for your PIN again: taking a bank into maintenance, activating 
 | Site Admin    | Users and stations (Users tab), config push, second approvals.                            |
 | Engineer      | Config packages (Configuration tab). Norditech staff only; Site Admins can't manage them. |
 
-**The first account.** On first start with no users, the server creates `admin`, an Engineer meant as the way in: create named accounts, then disable it.
+**On the bench: `admin` / `640281`.** `make server` passes `TBS_ADMIN_PIN` (default `640281`; `make server TBS_ADMIN_PIN=…` for another). With it set, the server makes sure on every start that `admin` exists, is enabled, is an Engineer and has that PIN, whatever the database holds (this also fixes old M5 users, which had passwords). Other users are left alone. This is a PoC convenience; a site wouldn't set it.
 
-- With a PIN from `TBS_ADMIN_PIN`, if set: `TBS_ADMIN_PIN=640281 make server DB=memory`.
-- Otherwise with a **one-time PIN printed once** in a boxed message. It must be changed at first sign-on.
-
-With `DB=memory` there are no stored users, so this happens on every start.
+Run `tbs-server` directly without `TBS_ADMIN_PIN` and it behaves as a site would: on first start with no users it creates `admin` with a **one-time PIN printed once** in a boxed message, which must be changed at first sign-on.
 
 **Users** are added in the HMI (**Users → New user…**). The new user gets a one-time PIN and must choose their own at first sign-on. Users change their own PIN from the key icon next to their name. A Site Admin can reset a site user's PIN, again as a one-time PIN.
 

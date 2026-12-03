@@ -94,7 +94,7 @@ go run ./cmd/tbs-server pin -username admin   # Norditech reset: one-time PIN, e
 make db-reset                    # clear bench history, keep users (asks first)
 ```
 
-First start with no users creates `admin` (Engineer) from `TBS_ADMIN_PIN` (or a one-time PIN, logged once). Roles: `operator` ⊂ `technician` ⊂ `site_admin` ⊂ `engineer`; viewing needs none. Control needs the role, an approved station (loopback counts on the bench, `-local-station`) and the user's own PIN. The server takes its engineering config only from the active signed package (`-bootstrap` installs one if none is active).
+`make server` signs on as `admin` / `640281`: with `TBS_ADMIN_PIN` set (the Makefile's default), every start makes sure `admin` exists, is an Engineer and has that PIN (bench convenience). Without it, the first start with no users creates `admin` with a one-time PIN, logged once. Roles: `operator` ⊂ `technician` ⊂ `site_admin` ⊂ `engineer`; viewing needs none. Control needs the role, an approved station (loopback counts on the bench, `-local-station`) and the user's own PIN. The server takes its engineering config only from the active signed package (`-bootstrap` installs one if none is active).
 
 ```
 ```

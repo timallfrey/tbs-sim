@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -194,16 +195,44 @@ func run() error {
 
 // bootstrapAdmin creates the first account if there are none at all: an
 // Engineer called "admin" (the bench's way in; create named accounts from
-// the HMI, then disable it). Its PIN comes from $TBS_ADMIN_PIN, or a
+// the HMI, then disable it). Its PIN comes from $TBS_ADMIN_PIN (which, on the
+// bench, also resets an existing admin to that PIN on every start), or a
 // one-time PIN is generated, shown once, and must be changed at sign-on.
 func bootstrapAdmin(ctx context.Context, store historian.Store, log *slog.Logger) error {
-	n, err := store.CountUsers(ctx)
-	if err != nil || n > 0 {
-		return err
-	}
 	pin := os.Getenv("TBS_ADMIN_PIN")
 	if pin == "" {
 		pin = os.Getenv("TBS_ADMIN_PASSWORD") // M5 name
+	}
+	if pin != "" {
+		// Bench convenience (PoC): with TBS_ADMIN_PIN set, "admin" always
+		// exists, is enabled, is an Engineer and has that PIN, whatever the
+		// database already holds. make server sets it. A site would not.
+		if u, err := store.UserByName(ctx, "admin"); err == nil {
+			if err := auth.CheckPIN(u, pin); err != nil || u.MustChangePIN {
+				h, err := auth.HashPIN(pin)
+				if err != nil {
+					return fmt.Errorf("TBS_ADMIN_PIN: %w", err)
+				}
+				if err := store.SetPIN(ctx, u.ID, h, false); err != nil {
+					return err
+				}
+			}
+			if u.Disabled || !slices.Contains(u.Roles, auth.RoleEngineer) {
+				u.Disabled = false
+				if !slices.Contains(u.Roles, auth.RoleEngineer) {
+					u.Roles = append(u.Roles, auth.RoleEngineer)
+				}
+				if err := store.UpdateUser(ctx, u); err != nil {
+					return err
+				}
+			}
+			log.Info("TBS_ADMIN_PIN: user \"admin\" (engineer) signs on with it")
+			return nil
+		}
+	}
+	n, err := store.CountUsers(ctx)
+	if err != nil || n > 0 {
+		return err
 	}
 	generated := pin == ""
 	if generated {
